@@ -49,6 +49,7 @@ public final class KaizerUIPlugin extends JavaPlugin implements Listener {
     private MenuDef.Studio studio;
     private JavaMenus javaMenus;
     private BedrockMenus bedrock;
+    private LiveSync liveSync;
     private KaizerUI api;
     private final SensitivityTracker sensitivity = new SensitivityTracker();
     private final Map<UUID, Deque<String>> navHistory = new ConcurrentHashMap<>();
@@ -92,6 +93,9 @@ public final class KaizerUIPlugin extends JavaPlugin implements Listener {
         KaizerUI.Holder.set(api);
         getServer().getServicesManager().register(KaizerUI.class, api, this, ServicePriority.Normal);
 
+        liveSync = new LiveSync(this);
+        liveSync.start();
+
         KuiCommand cmd = new KuiCommand(this);
         var pc = getCommand("kui");
         if (pc != null) { pc.setExecutor(cmd); pc.setTabCompleter(cmd); }
@@ -104,6 +108,7 @@ public final class KaizerUIPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if (liveSync != null) liveSync.stop();
         getServer().getServicesManager().unregisterAll(this);
         KaizerUI.Holder.set(null);
         api = null;
@@ -158,6 +163,8 @@ public final class KaizerUIPlugin extends JavaPlugin implements Listener {
     JavaMenus java() { return javaMenus; }
 
     BedrockMenus bedrock() { return bedrock; }
+
+    LiveSync liveSync() { return liveSync; }
 
     boolean isBedrock(Player p) { return bedrock != null && bedrock.isBedrock(p); }
 

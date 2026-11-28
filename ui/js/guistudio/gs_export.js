@@ -1934,7 +1934,7 @@
         return L.join('\n') + '\n';
     }
 
-    function studioYaml(p, cursorGlyph) {
+    function studioYaml(p, cursorGlyph, signature) {
         const s = p.settings;
         return [
             '# Written by KaizerHUD Studio (GUI Studio) on every export. Do not edit: export again instead.',
@@ -1943,6 +1943,7 @@
             `font: ${q(p.namespace + ':gui')}`,
             `skin-font: ${q(p.namespace + ':' + SKIN_FONT)}`,
             `pack-version: ${p.packVersion}`,
+            `pack-signature: ${q(signature || '')}`,
             'cursor:',
             `  glyph: ${glyphEsc(cursorGlyph.cp)}`,
             `  glyph-ascent: ${cursorGlyph.ascent}`,
@@ -2017,8 +2018,8 @@ ${creditText}`;
      * Builds every export file. Changes the project only to add pack UUIDs / bump packVersion
      * (the caller saves it afterwards).
      */
-    async function build(project) {
-        const p = project;
+    /** Stops on validation errors (same check as the Export window) */
+    function assertValid(p) {
         const problems = M().validate(p);
         const errors = problems.filter(x => x.level === 'error');
         if (errors.length) {
@@ -2026,23 +2027,81 @@ ${creditText}`;
             err.problems = problems;
             throw err;
         }
-        if (!p.packUuids || !p.packUuids.header || !p.packUuids.module) p.packUuids = { header: uuid4(), module: uuid4() };
-        p.packVersion = (M().int(p.packVersion, 0) || 0) + 1;
+        return problems;
+    }
 
-        const ns = p.namespace;
-        const glyphs = new GlyphTable(ns);
+    /**
+     * The plugin YAML of every menu + studio.yml, with the glyph table they point at. The glyph numbers
+     * follow the order pictures are met, so this is the same for a full export and a Live Sync push.
+     */
+    function pluginFiles(p) {
+        const glyphs = new GlyphTable(p.namespace);
         const tilesOf = (imageId, w, h, detail) => glyphs.tiles(imageId, M().int(w, 1), M().int(h, 1), detail);
-
         // cursor glyph first so it is always U+E000
-        let cursorSrc = p.cursor.image && p.images[p.cursor.image] ? p.images[p.cursor.image] : null;
+        const cursorSrc = p.cursor.image && p.images[p.cursor.image] ? p.images[p.cursor.image] : null;
         const cursorH = M().clamp(M().int(p.cursor.height, 12), 4, 64);
         const cursorW = cursorSrc ? Math.max(1, Math.round(cursorSrc.w * cursorH / cursorSrc.h)) : Math.round(8 * cursorH / 12);
         const cursorGlyph = glyphs.get('__cursor', cursorW, cursorH);
         cursorGlyph.file = 'cursor';
+        const menus = p.menus.map(m => ({ id: m.id, yml: menuYaml(p, m, tilesOf) }));
+        const signature = packSignature(p, glyphs);
+        return { glyphs, cursorSrc, cursorGlyph, menus, signature, studio: studioYaml(p, cursorGlyph, signature) };
+    }
+
+    /* ───────────── pack signature (Live Sync) ─────────────
+       A fingerprint of everything the Java pack draws: each glyph (picture, size, piece, detail, code point,
+       ascent) and the pixels of its picture. Live Sync only pushes menus whose signature matches the pack
+       players have; a changed picture needs a new export. */
+    const imageHashCache = new Map();
+    function cyrb53(str, seed) {
+        let h1 = 0xdeadbeef ^ (seed || 0), h2 = 0x41c6ce57 ^ (seed || 0);
+        for (let i = 0; i < str.length; i++) {
+            const ch = str.charCodeAt(i);
+            h1 = Math.imul(h1 ^ ch, 2654435761);
+            h2 = Math.imul(h2 ^ ch, 1597334677);
+        }
+        h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+        h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+        return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0');
+    }
+    function imageHash(im) {
+        if (!im || !im.data) return '-';
+        const c = imageHashCache.get(im);
+        if (c && c.data === im.data) return c.h;
+        const h = cyrb53(im.data);
+        imageHashCache.set(im, { data: im.data, h });
+        return h;
+    }
+    function packSignature(p, glyphs) {
+        const parts = [p.namespace];
+        for (const g of glyphs.all()) {
+            const t = g.tile ? `${g.tile.x},${g.tile.y},${g.tile.w},${g.tile.h}` : '';
+            const pic = g.imageId === '__cursor' ? imageHash(p.cursor.image && p.images[p.cursor.image]) : imageHash(p.images[g.imageId]);
+            parts.push(`${g.cp}|${g.imageId}|${g.fullW}x${g.fullH}|${t}|${g.detail || 1}|${g.ascent}|${pic}`);
+        }
+        return cyrb53(parts.join('\n'));
+    }
+
+    /** Live Sync: the menus + studio.yml only (no pictures drawn, pack version unchanged) */
+    function buildLive(project) {
+        assertValid(project);
+        const f = pluginFiles(project);
+        return { menus: f.menus, studio: f.studio, signature: f.signature };
+    }
+
+    async function build(project) {
+        const p = project;
+        const problems = assertValid(p);
+        if (!p.packUuids || !p.packUuids.header || !p.packUuids.module) p.packUuids = { header: uuid4(), module: uuid4() };
+        p.packVersion = (M().int(p.packVersion, 0) || 0) + 1;
+
+        const ns = p.namespace;
+        const files = pluginFiles(p);
+        const { glyphs, cursorSrc } = files;
 
         const root = [];
-        p.menus.forEach(m => root.push({ path: `plugins/KaizerUI/menus/${m.id}.yml`, text: menuYaml(p, m, tilesOf) }));
-        root.push({ path: 'plugins/KaizerUI/studio.yml', text: studioYaml(p, cursorGlyph) });
+        files.menus.forEach(m => root.push({ path: `plugins/KaizerUI/menus/${m.id}.yml`, text: m.yml }));
+        root.push({ path: 'plugins/KaizerUI/studio.yml', text: files.studio });
 
         /* Java pack */
         const host = PACK_HOSTS[p.settings.packHost] || PACK_HOSTS.itemsadder;
@@ -2202,5 +2261,5 @@ ${creditText}`;
         };
     }
 
-    GS.Export = { PACK_HOSTS, bedrockScale, BEDROCK_MAX_W, BEDROCK_MAX_H, build, bedrockMarker, slotMarker, bedrockSlots, hexToRgb, defaultCursorPng, menuYaml, bedrockUiFiles, serverFormJson, bedrockMotion };
+    GS.Export = { PACK_HOSTS, buildLive, bedrockScale, BEDROCK_MAX_W, BEDROCK_MAX_H, build, bedrockMarker, slotMarker, bedrockSlots, hexToRgb, defaultCursorPng, menuYaml, bedrockUiFiles, serverFormJson, bedrockMotion };
 })();

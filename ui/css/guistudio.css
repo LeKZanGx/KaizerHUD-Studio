@@ -765,3 +765,15 @@ body.gs-body { overflow: hidden; }
     position: absolute; top: 4px; bottom: 4px; width: 1px;
     background: rgba(255, 255, 255, 0.12); pointer-events: none; z-index: 2;
 }
+
+/* Live Sync: status dot on the options bar button, link / status window */
+#gs-btn-live { position: relative; }
+#gs-btn-live::after { content: ''; width: 6px; height: 6px; border-radius: 50%; margin-left: 6px; background: var(--ink-faint); }
+#gs-btn-live[data-live="ok"]::after { background: var(--ok); }
+#gs-btn-live[data-live="warn"]::after { background: var(--warn); }
+#gs-btn-live[data-live="bad"]::after { background: var(--bad); }
+#gs-btn-live[data-live="busy"]::after { background: var(--blue-hi); }
+.gs-live-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin: 6px 0 8px; }
+.gs-live-row { display: flex; gap: 8px; align-items: center; }
+.gs-problems .gs-row-actions { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+.gs-live-row select { flex: 1; min-width: 0; height: 26px; background: var(--bg-input); color: var(--ink); border: 1px solid var(--line-soft); border-radius: 3px; }

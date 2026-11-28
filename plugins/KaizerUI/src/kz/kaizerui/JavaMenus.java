@@ -76,6 +76,33 @@ final class JavaMenus implements Listener {
         if (s != null) s.close(reason);
     }
 
+    /**
+     * Live Sync: shows the freshly loaded version of every open menu (same session: camera and cursor stay).
+     * A new studio.yml (cursor, font, camera settings) needs a fresh session, so those are reopened instead.
+     * Returns how many menus are being refreshed.
+     */
+    int refreshOpen(boolean studioChanged) {
+        int n = 0;
+        for (JavaSession s : sessions.values()) {
+            if (s.closed) continue;
+            Player p = s.player;
+            MenuDef next = plugin.menu(s.menu.id);
+            n++;
+            Sched.entity(plugin, p, () -> {
+                if (!p.isOnline() || s.closed) return;
+                if (next == null) { close(p, MenuCloseEvent.Reason.RELOAD); return; }
+                if (studioChanged) {
+                    sessions.remove(p.getUniqueId());
+                    s.closeForInput();
+                    open(p, next);
+                } else {
+                    s.switchTo(next);
+                }
+            });
+        }
+        return n;
+    }
+
     /** Temporarily hides the hologram so the player can type into chat without losing session vars. */
     void pauseForInput(Player p) {
         JavaSession s = sessions.remove(p.getUniqueId());

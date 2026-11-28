@@ -41,6 +41,7 @@
     <symbol id="g-icon" viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/></symbol>
     <symbol id="g-template" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 8h18M8 12h8M8 16h5"/></symbol>
     <symbol id="g-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></symbol>
+    <symbol id="g-live" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M8.5 15.5a5 5 0 010-7M15.5 8.5a5 5 0 010 7M5.6 18.4a9 9 0 010-12.8M18.4 5.6a9 9 0 010 12.8"/></symbol>
     <symbol id="g-flow" viewBox="0 0 24 24"><rect x="3" y="4" width="6" height="5" rx="1"/><rect x="15" y="4" width="6" height="5" rx="1"/><rect x="9" y="15" width="6" height="5" rx="1"/><path d="M9 6.5h6M6 9v3.5a2 2 0 002 2h4M18 9v3.5a2 2 0 01-2 2h-4"/></symbol>
     <symbol id="g-cmodel" viewBox="0 0 24 24"><path d="M12 2.5L4 7v10l8 4.5 8-4.5V7l-8-4.5z"/><path d="M12 22V11.5M12 11.5L20 7M12 11.5L4 7"/></symbol>
     <symbol id="g-input" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10v4M10 12h7"/></symbol>
@@ -182,6 +183,10 @@
       <button class="icon-btn with-label" id="gs-btn-grid" data-cmd="grid" title="Snap to 4px grid (G)"><svg><use href="#g-grid"/></svg><span>Snap</span></button>
       <button class="icon-btn with-label" id="gs-btn-preview" data-cmd="preview" title="Play preview: hover and click like in game (P)"><svg><use href="#g-play"/></svg><span>Preview</span></button>
     </div>
+    <div class="ob-sep"></div>
+    <div class="ob-group">
+      <button class="icon-btn with-label" id="gs-btn-live" data-cmd="live" data-live="off" title="Live Sync — send menu changes to your server while you edit"><svg><use href="#g-live"/></svg><span>Live</span></button>
+    </div>
     <div class="ob-spacer"></div>
     <div class="ob-group">
       <button class="ghost-btn" data-cmd="save" title="Save (Ctrl+S)"><svg><use href="#g-save"/></svg><span>Save</span></button>
@@ -311,6 +316,7 @@
   <script src="js/guistudio/gs_assets.js"></script>
   <script src="js/guistudio/gs_shell.js"></script>
   <script src="js/guistudio/gs_template_dialog.js"></script>
+  <script src="js/guistudio/gs_live_sync.js"></script>
   <script src="js/mcp_live.js"></script>
   <script src="js/updater.js"></script>
 </body>

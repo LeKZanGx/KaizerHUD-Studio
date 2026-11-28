@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** /kui open|close|list|reload|fov|speed */
+/** /kui open|close|list|reload|fov|speed|link|unlink|live */
 final class KuiCommand implements TabExecutor {
     private final KaizerUIPlugin plugin;
 
@@ -44,6 +44,7 @@ final class KuiCommand implements TabExecutor {
                 if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
                 for (Player p : Bukkit.getOnlinePlayers()) if (plugin.java().isOpen(p)) plugin.close(p);
                 int n = plugin.reloadAll();
+                if (plugin.liveSync() != null) plugin.liveSync().start();
                 sender.sendMessage(plugin.msg("reloaded", "%count%", String.valueOf(n)));
             }
             case "fov" -> {
@@ -74,6 +75,30 @@ final class KuiCommand implements TabExecutor {
                 plugin.setSpeed(p, v);
                 sender.sendMessage(plugin.msg("speed-set", "%speed%", String.valueOf(v)));
             }
+            case "link" -> {
+                if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
+                LiveSync ls = plugin.liveSync();
+                if (ls == null || !ls.listening()) {
+                    sender.sendMessage(Texts.component("&cLive Sync is off. &7Set &flive-sync.enabled: true&7 in config.yml, then &f/" + label + " reload&7."));
+                    return true;
+                }
+                String code = ls.newPairCode();
+                sender.sendMessage(Texts.component("&bLive Sync &7pairing code: &f&l" + code + " &7(5 minutes)\n"
+                        + "&7In KaizerHUD Studio press &fLive&7, enter &f" + ls.address() + "&7 (your server's address and port) and this code."));
+            }
+            case "unlink" -> {
+                if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
+                int n = plugin.liveSync() == null ? 0 : plugin.liveSync().unlinkAll();
+                sender.sendMessage(Texts.component("&7Live Sync: removed &f" + n + "&7 linked Studio" + (n == 1 ? "" : "s") + ". Link again with &f/" + label + " link&7."));
+            }
+            case "live" -> {
+                if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
+                LiveSync ls = plugin.liveSync();
+                boolean on = ls != null && ls.listening();
+                sender.sendMessage(Texts.component("&bLive Sync: " + (on ? "&aon &7(listening on &f" + ls.listenAddress() + "&7, Studio uses &f" + ls.address() + "&7)" : "&coff")
+                        + " &8· &7linked: &f" + (ls == null ? 0 : ls.linkedCount())
+                        + " &8· &7pack signature: &f" + (plugin.studio() == null || plugin.studio().packSignature.isEmpty() ? "none (export once)" : plugin.studio().packSignature)));
+            }
             default -> usage(sender, label);
         }
         return true;
@@ -100,14 +125,15 @@ final class KuiCommand implements TabExecutor {
                 + "&b/" + label + " close [player] &7— close it\n"
                 + "&b/" + label + " fov <degrees> &7— size menus for your FOV\n"
                 + "&b/" + label + " speed <x> &7— cursor speed\n"
-                + "&b/" + label + " list &7| &b/" + label + " reload"));
+                + "&b/" + label + " list &7| &b/" + label + " reload\n"
+                + "&b/" + label + " link &7| &b/" + label + " unlink &7| &b/" + label + " live &7— KaizerHUD Studio Live Sync"));
     }
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         List<String> out = new ArrayList<>();
         if (args.length == 1) {
-            for (String s : List.of("open", "close", "fov", "speed", "list", "reload")) if (s.startsWith(args[0].toLowerCase(Locale.ROOT))) out.add(s);
+            for (String s : List.of("open", "close", "fov", "speed", "list", "reload", "link", "unlink", "live")) if (s.startsWith(args[0].toLowerCase(Locale.ROOT))) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("open")) {
             for (MenuDef m : plugin.menus()) if (m.id.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(m.id);
         } else if ((args.length == 3 && args[0].equalsIgnoreCase("open")) || (args.length == 2 && args[0].equalsIgnoreCase("close"))) {

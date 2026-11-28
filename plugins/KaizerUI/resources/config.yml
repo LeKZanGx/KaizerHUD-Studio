@@ -45,6 +45,22 @@ java:
 bedrock:
   enabled: true
 
+# KaizerLive Sync: KaizerHUD Studio sends menu changes straight to this server, and menus players have open
+# update at once (no export / upload / restart). Link Studio with /kui link, see the status with /kui live.
+live-sync:
+  enabled: false
+  # Which network card of THIS machine listens (an IP, not a domain):
+  # 127.0.0.1 = only this machine (Studio on the same PC, or through an SSH tunnel).
+  # 0.0.0.0   = reachable from other machines too (VPS / host panel: open or ask for this port).
+  #             Requests are signed with a secret from /kui link (cannot be faked or replayed), but not encrypted.
+  bind: "127.0.0.1"
+  port: 28420
+  # The address you type in Studio (your domain or public IP, e.g. "mc.example.net"); only shown by /kui link.
+  public-address: ""
+  # Also reload when menu files are uploaded another way (SFTP, a panel's file manager) — for hosts that
+  # cannot give you another port. Open menus update the same way.
+  watch-folder: false
+
 # Java resource pack with the menu pictures (KaizerUI_<namespace>_java_pack.zip from the export).
 # Leave url empty if ItemsAdder / Nexo / Oraxen or server.properties already sends it.
 resource-pack:

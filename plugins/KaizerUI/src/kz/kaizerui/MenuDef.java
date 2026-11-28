@@ -381,6 +381,8 @@ public final class MenuDef {
         public final double distance, fill, sensitivity;
         public final String clickSound, hoverSound;
         public final int packVersion;
+        /** Fingerprint of the exported pictures (glyph table); Live Sync only pushes menus that match it */
+        public final String packSignature;
 
         public Studio(YamlConfiguration y) {
             this.font = y.getString("font", y.getString("namespace", "kaizerui") + ":gui");
@@ -400,6 +402,7 @@ public final class MenuDef {
             this.clickSound = y.getString("sounds.click", "minecraft:ui.button.click");
             this.hoverSound = y.getString("sounds.hover", "");
             this.packVersion = y.getInt("pack-version", 0);
+            this.packSignature = y.getString("pack-signature", "").trim();
         }
     }
 }

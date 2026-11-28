@@ -5,6 +5,7 @@ mod guistudio;
 mod javaexport;
 mod javahud;
 mod js;
+mod live_sync;
 mod mcp_bridge;
 mod overrides;
 mod storage;
@@ -260,6 +261,7 @@ pub fn run() {
             guistudio::gui_delete_project,
             guistudio::gui_open_projects_folder,
             guistudio::gui_export,
+            live_sync::live_request,
             updater::get_app_version,
             updater::check_app_update,
             updater::download_app_update,
