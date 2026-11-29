@@ -2,6 +2,26 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.0.8 (2026-11-29)
+
+### English
+- Update `KaizerUI-1.2.3.jar` to match `KaizerHUD Studio 1.0.8` (`KaizerMultiBar` remains `2.2.0` — unchanged)
+- **KaizerLive Sync (GUI Studio ↔ KaizerUI 1.2.3)**: link the Studio to a running server with `/kui link` (6-digit code, HMAC-SHA256 signed requests with replay guard, `allowed-ips`, works across machines via `public-address`) and edit menus live without Export or restart
+- **Draft & Publish**: drafts are shown only to players with `kaizerui.live` (op by default) while everyone else keeps the published menus; open menus refresh in place without replaying the intro, keep their scroll, and wait for a spinning roulette. **Publish** writes menus + `studio.yml` with timestamped backups (last 10 in `plugins/KaizerUI/backups/`), moves removed pages into the backup and logs to `live-sync.log`
+- **Draft pictures (Java)**: changed images are zipped by the plugin and sent as a temporary resource pack to testers only — no Export, no `/iazip`
+- **Bedrock at next join**: Publish places the `.mcpack` in `plugins/Geyser-Spigot/packs/` and hands it to Bedrock players on their next join through Geyser's `SessionLoadResourcePacksEvent` (no Geyser restart); online Bedrock players are told to rejoin
+- **Pack host & Pull**: Publish writes the Java pack into the ItemsAdder / CraftEngine folder and runs `iazip` / `ce reload all` (Nexo/Oraxen commands configurable in `publish-commands`); **Pull from server** merges menus edited on the server back into the Studio project
+- New `live-sync:` config keys: `public-address`, `allowed-ips`, `send-published-pack`, `publish-commands.*`
+
+### ภาษาไทย
+- อัปเดตปลั๊กอิน **`KaizerUI-1.2.3.jar`** ให้ตรงกับ **KaizerHUD Studio 1.0.8** (ส่วน `KaizerMultiBar` ยังเป็น `2.2.0` ไม่มีการแก้ไข)
+- **KaizerLive Sync (GUI Studio ↔ KaizerUI 1.2.3)**: เชื่อม Studio เข้ากับเซิร์ฟเวอร์ที่กำลังรันด้วย `/kui link` (รหัส 6 หลัก, ทุกคำขอเซ็นด้วย HMAC-SHA256 กันส่งซ้ำ, จำกัด IP ด้วย `allowed-ips`, ใช้ข้ามเครื่องได้ผ่าน `public-address`) แล้วแก้เมนูแบบสดได้ทันทีโดยไม่ต้อง Export หรือรีสตาร์ท
+- **Draft & Publish**: Draft จะเห็นเฉพาะผู้เล่นที่มีสิทธิ์ `kaizerui.live` (op มีอยู่แล้ว) ผู้เล่นทั่วไปยังเห็นเมนูเดิม เมนูที่เปิดค้างอยู่จะอัปเดตทันทีโดยไม่เล่นแอนิเมชันเปิดซ้ำ ตำแหน่ง scroll คงเดิม และรอ roulette หมุนเสร็จก่อน ส่วน **Publish** จะเขียนเมนูและ `studio.yml` ลงเซิร์ฟพร้อม backup ตามเวลา (เก็บ 10 ชุดใน `plugins/KaizerUI/backups/`) ย้ายหน้าที่ถูกลบเข้า backup และบันทึกลง `live-sync.log`
+- **เปลี่ยนรูประหว่าง Draft (Java)**: ปลั๊กอินแพ็กรูปที่เปลี่ยนเป็น resource pack ชั่วคราวส่งให้เฉพาะผู้ทดสอบ ไม่ต้อง Export และไม่ต้อง `/iazip`
+- **Bedrock อัปเดตเมื่อเข้าเซิร์ฟใหม่**: Publish จะวาง `.mcpack` ลง `plugins/Geyser-Spigot/packs/` และส่งให้ผู้เล่น Bedrock ตอนเข้าเซิร์ฟครั้งถัดไปผ่าน `SessionLoadResourcePacksEvent` ของ Geyser (ไม่ต้องรีสตาร์ท Geyser) ผู้เล่น Bedrock ที่ออนไลน์อยู่จะได้ข้อความให้ออกแล้วเข้าใหม่
+- **Pack Host & Pull**: Publish เขียน Java pack ลงโฟลเดอร์ ItemsAdder / CraftEngine แล้วรัน `iazip` / `ce reload all` ให้อัตโนมัติ (Nexo/Oraxen ตั้งคำสั่งได้ใน `publish-commands`) และปุ่ม **Pull from server** ดึงเมนูที่ถูกแก้บนเซิร์ฟกลับมารวมในโปรเจกต์
+- คีย์ config ใหม่ในส่วน `live-sync:`: `public-address`, `allowed-ips`, `send-published-pack`, `publish-commands.*`
+
 ## v1.0.7 (2026-11-28)
 
 ### English
