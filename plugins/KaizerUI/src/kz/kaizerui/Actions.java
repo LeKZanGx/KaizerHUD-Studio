@@ -53,17 +53,19 @@ public final class Actions {
             if (!el.toggleVar.isEmpty()) plugin.setToggle(p, el.toggleVar, nowOn);
             List<String> combined = new ArrayList<>(el.actions);
             combined.addAll(nowOn ? el.onActions : el.offActions);
-            return runList(plugin, p, menu, combined, bedrock, el.closeOnClick);
+            return runList(plugin, p, menu, combined, bedrock, el.closeOnClick, menu.id + "." + el.id);
         }
-        return runList(plugin, p, menu, el.actions, bedrock, el.closeOnClick);
+        return runList(plugin, p, menu, el.actions, bedrock, el.closeOnClick, menu.id + "." + el.id);
     }
 
     static After runList(KaizerUIPlugin plugin, Player p, MenuDef menu, List<String> actionList, boolean bedrock) {
-        return runList(plugin, p, menu, actionList, bedrock, false);
+        return runList(plugin, p, menu, actionList, bedrock, false, menu == null ? "menu" : menu.id);
     }
 
-    private static After runList(KaizerUIPlugin plugin, Player p, MenuDef menu, List<String> actionList, boolean bedrock, boolean closeDefault) {
+    private static After runList(KaizerUIPlugin plugin, Player p, MenuDef menu, List<String> actionList, boolean bedrock, boolean closeDefault, String gateKey) {
         After after = closeDefault ? After.CLOSE : After.STAY;
+        // cooldown / limit lines passed: counted once every action went through
+        List<UseLimits.Gate> passedGates = new ArrayList<>(1);
         boolean willClose = closeDefault || has(actionList, "close");
         List<String> deferredPlayerCmds = new ArrayList<>();
         List<String> deferredConsoleCmds = new ArrayList<>();
@@ -101,6 +103,20 @@ public final class Actions {
                         if (bedrock) Sched.entityLater(plugin, p, 1, () -> plugin.open(p, prev, false));
                         else plugin.open(p, prev, false);
                     }
+                }
+                case "cooldown", "limit" -> {
+                    UseLimits.Gate g = UseLimits.parse(kind, arg, gateKey);
+                    if (g == null) {
+                        plugin.getLogger().warning("Bad " + kind + " action in menu " + (menu == null ? "?" : menu.id) + ": " + a);
+                        break;
+                    }
+                    String deny = UseLimits.check(plugin, p, g);
+                    if (deny != null) {
+                        if (!deny.isEmpty()) p.sendMessage(Texts.component(plugin.resolveText(p, deny)));
+                        playSound(p, "minecraft:entity.villager.no;0.9;1.0");
+                        return After.STAY;
+                    }
+                    passedGates.add(g);
                 }
                 case "require" -> {
                     int bar = arg.indexOf('|');
@@ -242,6 +258,7 @@ public final class Actions {
                 }
             }
         }
+        if (!passedGates.isEmpty()) UseLimits.record(plugin, p, passedGates);
         if (!deferredPlayerCmds.isEmpty() || !deferredConsoleCmds.isEmpty()) {
             Sched.entityLater(plugin, p, 2, () -> {
                 if (!p.isOnline()) return;

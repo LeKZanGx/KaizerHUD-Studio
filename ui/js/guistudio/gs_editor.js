@@ -252,6 +252,16 @@
 
         resolvePreviewVars(text, varsOverride) {
             let s = samplePapi(text);
+            // cooldowns / usage limits: Preview shows them ready
+            if (s.includes(':')) {
+                s = s.replace(/\{(cooldown|ready|uses):([A-Za-z0-9_.-]+)\}/g, (full, what, key) => {
+                    if (what === 'cooldown') return '';
+                    if (what === 'ready') return 'true';
+                    const g = (this.project.menus || []).flatMap(mm => mm.elements).flatMap(el => el.actions || [])
+                        .map(a => /^limit:\s*(\d+)[^@|]*@\s*([A-Za-z0-9_.-]+)/i.exec(String(a))).find(mm => mm && mm[2] === key);
+                    return g ? g[1] : '';
+                });
+            }
             if (!s.includes('{')) return s;
             const vars = Object.create(null);
             (this.project && this.project.menus || []).forEach(mm => {

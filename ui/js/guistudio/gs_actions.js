@@ -136,6 +136,13 @@
         if ((m = /^require:(.*)$/i.exec(s))) {
             return parseRequire(m[1]);
         }
+        if ((m = /^cooldown:\s*(\d+(?:\.\d+)?)\s*([smhdw]?)\s*(?:@\s*([A-Za-z0-9_.\-]+))?\s*(?:\|(.*))?$/i.exec(s))) {
+            return { kind: 'cooldown', amount: m[1], unit: (m[2] || 's').toLowerCase(), key: m[3] || '', failMsg: (m[4] || '').trim() };
+        }
+        if ((m = /^limit:\s*(\d+)\s*(?:\/\s*([a-z]+))?\s*(?:@\s*([A-Za-z0-9_.\-]+))?\s*(?:\|(.*))?$/i.exec(s))) {
+            const per = String(m[2] || 'ever').toLowerCase();
+            return { kind: 'limit', max: m[1], period: /^d/.test(per) ? 'day' : /^w/.test(per) ? 'week' : /^m/.test(per) ? 'month' : 'ever', key: m[3] || '', failMsg: (m[4] || '').trim() };
+        }
         if ((m = /^points:(take|give):(.*)$/i.exec(s))) {
             return { kind: 'currency', cMode: 'points_' + m[1].toLowerCase(), currencyId: 'points', amount: m[2].trim() || '1' };
         }
@@ -200,6 +207,14 @@
                 ? `perm:${String(a.left || '').trim()}`
                 : `${String(a.left || '%player_level%').trim()} ${a.op || '>='} ${String(a.right || '1').trim()}`;
             return a.failMsg && String(a.failMsg).trim() ? `require:${expr} | ${String(a.failMsg).trim()}` : `require:${expr}`;
+        }
+        if (a.kind === 'cooldown' || a.kind === 'limit') {
+            const key = String(a.key || '').trim().replace(/[^A-Za-z0-9_.-]/g, '_');
+            const head = a.kind === 'cooldown'
+                ? `cooldown:${Math.max(0, Number(a.amount) || 1)}${['s', 'm', 'h', 'd', 'w'].includes(a.unit) ? (a.unit === 's' ? '' : a.unit) : ''}`
+                : `limit:${Math.max(1, parseInt(a.max, 10) || 1)}/${a.period || 'ever'}`;
+            const msg = String(a.failMsg || '').trim();
+            return `${head}${key ? '@' + key : ''}${msg ? ' | ' + msg : ''}`;
         }
         if (a.kind === 'currency') {
             const amt = String(a.amount || '1').trim();
@@ -328,6 +343,8 @@
               <optgroup label="Requirements (PAPI Gate)">
                 <option value="req">Require Placeholder Condition</option>
                 <option value="req:perm">Require Permission Node</option>
+                <option value="gate:cooldown">Cooldown (wait between uses)</option>
+                <option value="gate:limit">Usage Limit (times per day / week / ever)</option>
               </optgroup>
               <optgroup label="Navigation &amp; Windows">
                 <option value="open">Open Menu Page</option>
@@ -369,7 +386,7 @@
         if (rawMode) {
             return topBar + editor.field('Actions (one per line)', 'actions', (el.actions || []).join('\n'), {
                 type: 'textarea', rows: 6,
-                hint: 'Supported: <code>require:</code> · <code>points:</code> · <code>currency:</code> · <code>open:</code> · <code>buy/sell/trade:</code> · <code>player/console:</code> · <code>toggle:</code> · <code>sound:</code> · <code>message:</code>'
+                hint: 'Supported: <code>require:</code> · <code>cooldown:24h@key</code> · <code>limit:3/day@key</code> · <code>points:</code> · <code>currency:</code> · <code>open:</code> · <code>buy/sell/trade:</code> · <code>player/console:</code> · <code>toggle:</code> · <code>sound:</code> · <code>message:</code>'
             });
         }
 
@@ -397,6 +414,26 @@
                         ${a.op === 'perm' ? '<div></div>' : `<input type="text" data-ab-set="${idx}:right" value="${esc(a.right)}" placeholder="1" />`}
                     </div>
                     <input type="text" data-ab-set="${idx}:failMsg" value="${esc(a.failMsg || '')}" placeholder="Denied msg (e.g. &cNeed 1 Skill Point!)" />
+                </div>`;
+            }
+
+            if (a.kind === 'cooldown' || a.kind === 'limit') {
+                const isCd = a.kind === 'cooldown';
+                const key = String(a.key || '').trim();
+                const units = [['s', 'seconds'], ['m', 'minutes'], ['h', 'hours'], ['d', 'days'], ['w', 'weeks']];
+                const pers = [['day', 'per day'], ['week', 'per week'], ['month', 'per month'], ['ever', 'ever (once only)']];
+                return `<div class="gs-ab-card kind-req">
+                    <div class="gs-ab-head"><b>${isCd ? 'Cooldown' : 'Usage Limit'}</b>${headBtns}</div>
+                    <div class="gs-grid2">
+                        ${isCd
+                            ? `<input type="number" min="1" step="1" data-ab-set="${idx}:amount" value="${esc(a.amount || '1')}" title="Wait time" />
+                               <select data-ab-set="${idx}:unit">${units.map(([v, l]) => `<option value="${v}" ${v === (a.unit || 's') ? 'selected' : ''}>${l}</option>`).join('')}</select>`
+                            : `<input type="number" min="1" step="1" data-ab-set="${idx}:max" value="${esc(a.max || '1')}" title="Times" />
+                               <select data-ab-set="${idx}:period">${pers.map(([v, l]) => `<option value="${v}" ${v === (a.period || 'ever') ? 'selected' : ''}>${l}</option>`).join('')}</select>`}
+                    </div>
+                    <input type="text" data-ab-set="${idx}:key" value="${esc(key)}" placeholder="Key (buttons with the same key share it)" title="Key: buttons with the same key share one ${isCd ? 'cooldown' : 'counter'}" />
+                    <input type="text" data-ab-set="${idx}:failMsg" value="${esc(a.failMsg || '')}" placeholder="${isCd ? 'Denied msg (default: You can use this again in …)' : 'Denied msg (default: No uses left)'}" />
+                    <div class="gs-hint">Per player, kept after restarts. Counted only when the other actions work (a failed purchase is not counted).${key ? ` Show it in text: <code>{${isCd ? 'cooldown' : 'uses'}:${esc(key)}}</code> · <code>{ready:${esc(key)}}</code>` : ' Set a key to show it in text.'}</div>
                 </div>`;
             }
 
@@ -606,6 +643,8 @@
             const menus = editor.project.menus || [];
             if (v === 'req') parsed.unshift({ kind: 'require', left: '%mmocore_skill_points%', op: '>=', right: '1', failMsg: '&cNeed 1 Skill Point!' });
             else if (v === 'req:perm') parsed.unshift({ kind: 'require', left: 'kaizer.vip', op: 'perm', right: '', failMsg: '&cRequires VIP rank!' });
+            else if (v === 'gate:cooldown') parsed.unshift({ kind: 'cooldown', amount: '24', unit: 'h', key: String(el.id || ''), failMsg: '' });
+            else if (v === 'gate:limit') parsed.unshift({ kind: 'limit', max: '3', period: 'day', key: String(el.id || ''), failMsg: '' });
             else if (v === 'cur:points_take') parsed.push({ kind: 'currency', cMode: 'points_take', currencyId: 'points', amount: '100' });
             else if (v === 'cur:points_give') parsed.push({ kind: 'currency', cMode: 'points_give', currencyId: 'points', amount: '50' });
             else if (v === 'cur:ce_take') parsed.push({ kind: 'currency', cMode: 'ce_take', currencyId: 'gems', amount: '10' });

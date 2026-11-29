@@ -147,6 +147,7 @@ public final class KaizerUIPlugin extends JavaPlugin implements Listener {
                 }
             }
         }
+        UseLimits.index(menus.values());
         String url = getConfig().getString("resource-pack.url", "");
         packId = url.isBlank() ? null : UUID.nameUUIDFromBytes(("kaizerui:" + url).getBytes(StandardCharsets.UTF_8));
         return menus.size();
@@ -330,7 +331,7 @@ public final class KaizerUIPlugin extends JavaPlugin implements Listener {
 
     String resolveText(Player p, String raw) {
         if (raw == null || raw.isEmpty()) return "";
-        String out = raw;
+        String out = UseLimits.fill(this, p, raw);
         Map<String, String> ph = p == null ? null : customPlaceholders.get(p.getUniqueId());
         Map<String, String> vars = p == null ? null : sessionVars.get(p.getUniqueId());
         for (int pass = 0; pass < 2; pass++) {
