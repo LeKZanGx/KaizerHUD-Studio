@@ -15,8 +15,8 @@
 
 | Plugin | Version | Used with | Put in |
 |---|---|---|---|
-| `KaizerMultiBar-2.2.0.jar` | `2.2.0` | **HUD Studio** *(Bedrock HUDs)* | `plugins/` on Paper / Purpur / Folia `1.21.x–26.x` |
-| `KaizerUI-1.1.0.jar` | `1.1.0` | **GUI Studio** *(Interactive menus)* | `plugins/` on Paper / Purpur / Folia `1.21.x–26.x` |
+| `KaizerMultiBar-2.2.1.jar` | `2.2.1` | **HUD Studio** *(Bedrock HUDs)* | `plugins/` on Paper / Purpur / Folia `1.21.x–26.x` |
+| `KaizerUI-1.2.4.jar` | `1.2.4` | **GUI Studio** *(Interactive menus)* | `plugins/` on Paper / Purpur / Folia `1.21.x–26.x` |
 
 ---
 
@@ -29,7 +29,7 @@ Streams HUD data (HP / Food / Armor / Oxygen / EXP / PlaceholderAPI text / visib
 - **Recommended:** [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/) (for PAPI placeholders & custom bars)
 
 **Installation:**
-1. Download `KaizerMultiBar-2.2.0.jar` from **[GitHub Releases](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)** and place it into your server's `plugins/` folder (remove any older `KaizerMultiBar-*.jar`).
+1. Download `KaizerMultiBar-2.2.1.jar` from **[GitHub Releases](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)** and place it into your server's `plugins/` folder (remove any older `KaizerMultiBar-*.jar`).
 2. Export your HUD from **KaizerHUD Studio** (`Ctrl+E` → `output.zip`):
    - Copy `GeyserMC/packs/<namespace>.mcpack` into your Geyser `packs/` folder.
    - Copy `plugins/KaizerMultiBar/config.yml` into your server's `plugins/KaizerMultiBar/` folder.
@@ -84,11 +84,11 @@ A cooldown or limit counts only when every action of the button went through (a 
 - **Prerequisites:** JDK 21+ and Maven 3.9+ (Windows helpers `build_kaizermultibar.bat` and `build_kaizerui.bat` detect JDK 21+ and download portable Maven into `plugins/.tools/` automatically).
 - **Commands:**
   ```powershell
-  # KaizerMultiBar -> plugins/KaizerMultiBar/target/KaizerMultiBar-2.2.0.jar
+  # KaizerMultiBar -> plugins/KaizerMultiBar/target/KaizerMultiBar-2.2.1.jar
   cd plugins/KaizerMultiBar
   mvn -B clean package
 
-  # KaizerUI -> plugins/KaizerUI/target/KaizerUI-1.1.0.jar
+  # KaizerUI -> plugins/KaizerUI/target/KaizerUI-1.2.4.jar
   cd ../KaizerUI
   mvn -B clean package
   ```
@@ -104,8 +104,8 @@ A cooldown or limit counts only when every action of the button went through (a 
 
 | ปลั๊กอิน | เวอร์ชัน | ใช้คู่กับ | นำไปวางที่ |
 |---|---|---|---|
-| `KaizerMultiBar-2.2.0.jar` | `2.2.0` | **HUD Studio** *(HUD ฝั่ง Bedrock)* | โฟลเดอร์ `plugins/` บน Paper / Purpur / Folia `1.21.x–26.x` |
-| `KaizerUI-1.1.0.jar` | `1.1.0` | **GUI Studio** *(เมนูเคอร์เซอร์)* | โฟลเดอร์ `plugins/` บน Paper / Purpur / Folia `1.21.x–26.x` |
+| `KaizerMultiBar-2.2.1.jar` | `2.2.1` | **HUD Studio** *(HUD ฝั่ง Bedrock)* | โฟลเดอร์ `plugins/` บน Paper / Purpur / Folia `1.21.x–26.x` |
+| `KaizerUI-1.2.4.jar` | `1.2.4` | **GUI Studio** *(เมนูเคอร์เซอร์)* | โฟลเดอร์ `plugins/` บน Paper / Purpur / Folia `1.21.x–26.x` |
 
 ---
 
@@ -118,7 +118,7 @@ A cooldown or limit counts only when every action of the button went through (a 
 - **แนะนำ:** [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/) (สำหรับแสดงค่า PAPI / Custom bar)
 
 **วิธีติดตั้ง:**
-1. ดาวน์โหลด `KaizerMultiBar-2.2.0.jar` จากหน้า **[GitHub Releases](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)** ไปใส่ในโฟลเดอร์ `plugins/` ของเซิร์ฟเวอร์ (ลบ `.jar` เวอร์ชันเก่าออก)
+1. ดาวน์โหลด `KaizerMultiBar-2.2.1.jar` จากหน้า **[GitHub Releases](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)** ไปใส่ในโฟลเดอร์ `plugins/` ของเซิร์ฟเวอร์ (ลบ `.jar` เวอร์ชันเก่าออก)
 2. กด Export จาก **KaizerHUD Studio** (`Ctrl+E` → `output.zip`):
    - นำ `GeyserMC/packs/<namespace>.mcpack` ไปใส่ในโฟลเดอร์ `packs/` ของ Geyser
    - นำ `plugins/KaizerMultiBar/config.yml` ไปใส่ในโฟลเดอร์ `plugins/KaizerMultiBar/` ของเซิร์ฟเวอร์
@@ -173,11 +173,11 @@ A cooldown or limit counts only when every action of the button went through (a 
 - **เครื่องมือที่ต้องมี:** JDK 21+ และ Maven 3.9+ (บน Windows สามารถดับเบิลคลิก `build_kaizermultibar.bat` หรือ `build_kaizerui.bat` ได้เลย สคริปต์จะหา JDK 21+ และโหลด Maven พกพาไว้ใน `plugins/.tools/` ให้อัตโนมัติ)
 - **คำสั่ง Build:**
   ```powershell
-  # KaizerMultiBar -> plugins/KaizerMultiBar/target/KaizerMultiBar-2.2.0.jar
+  # KaizerMultiBar -> plugins/KaizerMultiBar/target/KaizerMultiBar-2.2.1.jar
   cd plugins/KaizerMultiBar
   mvn -B clean package
 
-  # KaizerUI -> plugins/KaizerUI/target/KaizerUI-1.1.0.jar
+  # KaizerUI -> plugins/KaizerUI/target/KaizerUI-1.2.4.jar
   cd ../KaizerUI
   mvn -B clean package
   ```

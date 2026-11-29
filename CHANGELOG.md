@@ -5,24 +5,40 @@
 ## v1.0.9 (2026-11-29)
 
 ### English
-- Update `KaizerUI-1.2.4.jar` to match `KaizerHUD Studio 1.0.9` (`KaizerMultiBar` remains `2.2.0` — unchanged)
-- **Element Groups (GUI Studio)**: select elements and press `Ctrl+G` (or **Group**) to make a group — a folder in Layers that folds, hides and locks all members at once. Give the group **PAPI Visibility** conditions once instead of on every element; each member also keeps its own conditions (all must pass). `Ctrl+Shift+G` / **Ungroup** copies the group's conditions onto each member, so nothing changes in game. Exported as plain per-element conditions, so the plugin needs nothing new
-- **MCP `gui_group` tool**: create / update / ungroup / list groups with their visibility conditions, in the open app or on saved projects
-- **Longer Crate Roulette spins**: **Spin Time** now goes up to 60 s (Java, Studio preview and Bedrock). Longer spins run over a longer tape so they keep their speed; the Near-Miss tail and the Mystery Cards reveal keep a fixed length
-- **Easier Reward Pool**: one compact row per reward with weight and real chance %, a share bar, **Make total 100**, rarity presets (Common → Mythic), **Give Amount** that edits the give command and the "x16" in the win message, duplicate, and the give command / name following a newly chosen item
-- **AuraSkills action bar hidden while a Java menu is open**: AuraSkills sends its action bar past packet listeners; KaizerUI now makes it pause while a menu is open. New `java.hide-hud.debug` logs which packets a player gets for 10 s after opening a menu
-- Fixed Thai text in the GUI Studio preview: English letters, numbers and symbols in a Thai line no longer look raised (Minecraftia sits above the baseline; Thai now lines up with it)
-- Multi-select buttons (Group / Hide all / Duplicate / Delete) laid out two per row so none are cut off
+- Update `KaizerUI-1.2.4.jar` and `KaizerMultiBar-2.2.1.jar` to match `KaizerHUD Studio 1.0.9`
+- **AuraSkills Suite template (GUI Studio)**: a ready-made 8-page set in **Menu from Template → Complete Sets** that mirrors AuraSkills' own menus with its PlaceholderAPI placeholders — Skills (`/skills`), Skill details (level, rank, XP, stats it raises, mana ability, top 3), Abilities, a horizontal **Level road 1-100**, Stats & Traits (`/stats`), Top 10 and Profile. One detail page serves every skill (`open:as_skill?skill=mining`)
+- **Button cooldowns & usage limits**: `cooldown:24h@daily | message` and `limit:3/day@spins | message` (day / week / month / ever), kept per player after restarts and counted only when every action of the button went through. Show them with `{cooldown:key}`, `{uses:key}`, `{ready:key}`
+- **Progress bars & countdowns in any text**: `{bar:%value%/%max%:20:&a■:&8■}` and `{countdown:2026-12-31 20:00|Started!}`, `{countdown:daily 20:00}`, `{countdown:weekly sat 20:00}`; new **Progress Bar** and **Countdown** Smart Blocks
+- **Repeat**: draw a group as a list or grid (count, per row, step); `{i}` / `{i0}` in texts, placeholders, items, actions and conditions become the copy number — a top-10 in one row
+- **Components**: make a group a component, insert it on any page, edit one use and every use updates; **Detach** to make it independent again. Canvas click selects the whole group, double-click enters it; copy / paste / duplicate keep groups
+- **Preview with PAPI**: Preview hides elements whose conditions fail, with test values for every placeholder and permission of the page; with KaizerLive Sync, **Use their values** takes a real online player's placeholders
+- **HUD Live Sync**: **Live** in HUD Studio sends the HUD to the linked server — KaizerUI writes the KaizerMultiBar config (with backup), reloads it and hands the `.mcpack` to Bedrock players at their next join
+- **Update check**: KaizerUI and KaizerMultiBar tell the console and ops (`kaizerui.update` / `kaizermultibar.update`) when a newer jar is on GitHub Releases (`update-check: false` to turn off)
+- **MCP**: `export_plugin_yaml` now runs GUI Studio's own exporter (same YAML as the app); server instructions and prompts; new `gui_review_menu` (design review) and `gui_live` (Live Sync) tools; `gui_group` takes `repeat`
+- **Element Groups**: `Ctrl+G` groups elements into a Layers folder with shared **PAPI Visibility** conditions; MCP `gui_group` tool
+- **Longer Crate Roulette spins** (up to 60 s) and an easier **Reward Pool** editor (real chance %, Make total 100, rarity presets, Give Amount)
+- **AuraSkills action bar hidden while a Java menu is open**; `java.hide-hud.debug` logs the packets a player gets after opening a menu
+- Fixed: Bedrock item icons of items shown by a condition (e.g. beds) showed the missing texture; the menu file now carries the picture packed by the export
+- GUI Studio uses the same layout as HUD Studio (Live next to Save / Export, Layers footer, panel sizes, status bar); Thai text in the preview no longer looks raised
+- Export regression tests for every template set run in CI
 
 ### ภาษาไทย
-- อัปเดตปลั๊กอิน **`KaizerUI-1.2.4.jar`** ให้ตรงกับ **KaizerHUD Studio 1.0.9** (ส่วน `KaizerMultiBar` ยังเป็น `2.2.0` ไม่มีการแก้ไข)
-- **จัดกลุ่มองค์ประกอบ (GUI Studio)**: เลือกหลายชิ้นแล้วกด `Ctrl+G` (หรือปุ่ม **Group**) จะได้กลุ่มเป็นโฟลเดอร์ในหน้า Layers พับ/ซ่อน/ล็อกทั้งกลุ่มได้ในคลิกเดียว ใส่เงื่อนไข **PAPI Visibility** ที่กลุ่มครั้งเดียวใช้กับทุกชิ้น ไม่ต้องใส่ทีละชิ้น (แต่ละชิ้นยังมีเงื่อนไขของตัวเองเพิ่มได้ ต้องผ่านทั้งหมด) กด `Ctrl+Shift+G` / **Ungroup** แล้วแต่ละชิ้นจะเก็บเงื่อนไขของกลุ่มไว้ ในเกมจึงไม่เปลี่ยน ตอน Export ระบบใส่เงื่อนไขให้แต่ละชิ้นเอง ปลั๊กอินไม่ต้องแก้อะไร
-- **เครื่องมือ MCP `gui_group`**: สร้าง / แก้ไข / ยกเลิก / ดูรายการกลุ่มพร้อมเงื่อนไข ใช้ได้ทั้งตอนเปิดแอปและกับไฟล์โปรเจกต์
-- **วงล้อหมุนได้นานขึ้น**: ช่อง **Spin Time** ตั้งได้ถึง 60 วินาที (Java, preview ใน Studio และ Bedrock) ยิ่งตั้งนานแถบการ์ดยิ่งยาว วงล้อจึงยังหมุนเร็วแล้วค่อยๆ ช้าลง ส่วนช่วงเลยแล้วถอยกลับของ Near-Miss และช่วงเปิดการ์ดของ Mystery Cards ยาวเท่าเดิม
-- **ตั้งค่า Reward Pool ง่ายขึ้น**: รางวัลละหนึ่งแถว แสดง weight และ % โอกาสจริง มีแถบสีสัดส่วน ปุ่ม **Make total 100** เลือกระดับความหายากจากรายการ (Common → Mythic) ช่อง **Give Amount** ที่แก้คำสั่ง give และเลข "x16" ในข้อความให้เอง ปุ่มทำสำเนา และเมื่อเลือกไอเทมใหม่ คำสั่ง give กับชื่อรางวัลจะเปลี่ยนตามให้
-- **ซ่อน action bar ของ AuraSkills ตอนเปิดเมนู Java**: AuraSkills ส่ง action bar แบบข้ามตัวดัก packet ตอนนี้ KaizerUI ทำให้ AuraSkills หยุดส่งระหว่างเปิดเมนู และเพิ่ม `java.hide-hud.debug` สำหรับดูว่าผู้เล่นได้รับ packet อะไรบ้างใน 10 วินาทีหลังเปิดเมนู
-- แก้ตัวหนังสือไทยใน preview ของ GUI Studio: อังกฤษ ตัวเลข และสัญลักษณ์ในบรรทัดภาษาไทยไม่ลอยสูงแบบตัวยกอีกแล้ว
-- ปุ่มตอนเลือกหลายชิ้น (Group / Hide all / Duplicate / Delete) วาง 2 ปุ่มต่อแถว ไม่ล้นขอบแล้ว
+- อัปเดตปลั๊กอิน **`KaizerUI-1.2.4.jar`** และ **`KaizerMultiBar-2.2.1.jar`** ให้ตรงกับ **KaizerHUD Studio 1.0.9**
+- **เทมเพลต AuraSkills Suite (GUI Studio)**: ชุดเมนูสำเร็จรูป 8 หน้าใน **Menu from Template → Complete Sets** ทำเลียนแบบเมนูของ AuraSkills โดยใช้ PAPI ของปลั๊กอิน — หน้า Skills (`/skills`), รายละเอียดสกิล (เลเวล อันดับ XP stat ที่ได้ mana ability และ top 3), Abilities, **ถนนเลเวล 1-100** แบบเลื่อนซ้ายขวา, Stats พร้อมค่า Trait (`/stats`), Top 10 และ Profile หน้ารายละเอียดหน้าเดียวใช้ได้กับทุกสกิล (`open:as_skill?skill=mining`)
+- **คูลดาวน์และจำกัดจำนวนครั้งของปุ่ม**: `cooldown:24h@daily | ข้อความ` และ `limit:3/day@spins | ข้อความ` (วัน / สัปดาห์ / เดือน / ตลอดไป) จำแยกต่อผู้เล่นแม้รีสตาร์ท และนับเฉพาะเมื่อทุก action ของปุ่มทำสำเร็จ แสดงผลด้วย `{cooldown:key}`, `{uses:key}`, `{ready:key}`
+- **แถบความคืบหน้าและนับถอยหลังในข้อความ**: `{bar:%value%/%max%:20:&a■:&8■}` และ `{countdown:2026-12-31 20:00|Started!}`, `{countdown:daily 20:00}`, `{countdown:weekly sat 20:00}` พร้อม Smart Block ใหม่ **Progress Bar** และ **Countdown**
+- **Repeat**: วาดกลุ่มซ้ำเป็นรายการหรือตาราง (จำนวน, ต่อแถว, ระยะห่าง) ใส่ `{i}` / `{i0}` ในข้อความ placeholder ไอเทม action และเงื่อนไข แล้วจะกลายเป็นเลขลำดับ — ทำ top 10 ได้จากแถวเดียว
+- **Components**: ทำกลุ่มเป็น component ใส่ได้ทุกหน้า แก้ที่เดียวอัปเดตทุกที่ กด **Detach** เพื่อแยกออก คลิกบน canvas เลือกทั้งกลุ่ม ดับเบิลคลิกเข้าไปในกลุ่ม และคัดลอก / วาง / ทำสำเนายังคงเป็นกลุ่ม
+- **Preview แบบมี PAPI**: Preview ซ่อนชิ้นที่เงื่อนไขไม่ผ่าน พร้อมช่องใส่ค่าทดสอบของทุก placeholder และสิทธิ์ในหน้านั้น และเมื่อเชื่อม KaizerLive Sync กด **Use their values** เพื่อใช้ค่าจริงของผู้เล่นที่ออนไลน์อยู่
+- **HUD Live Sync**: ปุ่ม **Live** ใน HUD Studio ส่ง HUD ขึ้นเซิร์ฟที่เชื่อมไว้ — KaizerUI เขียน config ของ KaizerMultiBar (มี backup) รีโหลด และส่ง `.mcpack` ให้ผู้เล่น Bedrock ตอนเข้าเซิร์ฟครั้งถัดไป
+- **เช็คอัปเดต**: KaizerUI และ KaizerMultiBar แจ้งใน console และแจ้ง op (`kaizerui.update` / `kaizermultibar.update`) เมื่อมี jar ใหม่บน GitHub Releases (ปิดได้ด้วย `update-check: false`)
+- **MCP**: `export_plugin_yaml` ใช้ตัว export ของ GUI Studio เอง (YAML ตรงกับแอป) มีคำแนะนำและ prompt ของเซิร์ฟเวอร์ และเครื่องมือใหม่ `gui_review_menu` (ตรวจดีไซน์) กับ `gui_live` (Live Sync) ส่วน `gui_group` รับ `repeat` ได้
+- **จัดกลุ่มองค์ประกอบ**: `Ctrl+G` จัดหลายชิ้นเป็นโฟลเดอร์ใน Layers ใส่เงื่อนไข **PAPI Visibility** ที่กลุ่มครั้งเดียว และมีเครื่องมือ MCP `gui_group`
+- **วงล้อหมุนได้นานขึ้น** (สูงสุด 60 วินาที) และตั้งค่า **Reward Pool** ง่ายขึ้น (% โอกาสจริง, Make total 100, ระดับความหายาก, Give Amount)
+- **ซ่อน action bar ของ AuraSkills ตอนเปิดเมนู Java** และเพิ่ม `java.hide-hud.debug` สำหรับดู packet ที่ผู้เล่นได้รับหลังเปิดเมนู
+- แก้: ไอคอนไอเทมบน Bedrock ของไอเทมที่โชว์ตามเงื่อนไข (เช่น เตียง) ขึ้นรูปม่วงดำ ตอนนี้ไฟล์เมนูบอกรูปที่ export แพ็กไว้ให้ปลั๊กอินด้วย
+- GUI Studio จัด layout เหมือน HUD Studio (ปุ่ม Live อยู่ข้าง Save / Export, footer ของ Layers, ขนาดแผง, status bar) และตัวหนังสือไทยใน preview ไม่ลอยสูงแล้ว
+- เพิ่มเทสต์ export ของเทมเพลตทุกชุด รันใน CI
 
 ## v1.0.8 (2026-11-29)
 
