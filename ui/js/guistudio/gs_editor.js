@@ -1066,7 +1066,6 @@
             this.applyZoom();
             if (this.previewMode) this.motionAttach(); else this.motionStop();
             this.dollsSpin();
-            $('#gs-canvas-info').textContent = `${m.id} · ${m.width} × ${m.height} px` + (this.platform === 'bedrock' ? ' · Bedrock form view' : ' · Java hologram view');
             const meta = $('#gs-doc-meta');
             const kB = GS.Export.bedrockScale(m);
             if (meta) meta.textContent = this.platform === 'bedrock'
@@ -1201,7 +1200,12 @@
                   </li>`;
                 if (!g.collapsed) members.forEach(x => { html += row(x, true); });
             });
-            ul.innerHTML = html || '<li class="gs-empty">No elements yet — add a Smart Block or element from the left toolbar, or <button class="link-btn" data-cmd="templates">start from a template</button> (M).</li>';
+            ul.innerHTML = html || '<li class="gs-empty">No elements yet. Add one from the left toolbar, or <button class="link-btn" data-cmd="templates">start from a template</button> (M).</li>';
+            const info = $('#gs-layer-info');
+            if (info) {
+                const n = m.elements.length, ng = (m.groups || []).length;
+                info.textContent = `${n} element${n === 1 ? '' : 's'}` + (ng ? ` · ${ng} group${ng === 1 ? '' : 's'}` : '');
+            }
         },
 
         renderStatus() {
@@ -1212,6 +1216,8 @@
             const m = this.menu();
             $('#gs-sb-menu').textContent = `Menu ${this.menuIndex + 1}/${this.project.menus.length}: ${m.id}`;
             $('#gs-sb-zoom').textContent = Math.round(this.zoom * 100) + '%';
+            const sbNs = $('#gs-sb-namespace');
+            if (sbNs) sbNs.textContent = this.project.namespace || 'kaizerui';
             $('#gs-zoom').textContent = Math.round(this.zoom * 100) + '%';
             $('#gs-btn-grid').classList.toggle('active', this.snap);
             $('#gs-btn-preview').classList.toggle('active', this.previewMode);

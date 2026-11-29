@@ -46,7 +46,7 @@ body.gs-body { overflow: hidden; }
 
 /* ───────────── options bar extras ───────────── */
 #optionsbar #gs-namespace {
-    width: 150px;
+    width: 170px;
     height: 24px;
     padding: 0 8px;
     font-family: Consolas, "Cascadia Mono", monospace;
@@ -302,17 +302,10 @@ body.gs-body { overflow: hidden; }
     image-rendering: pixelated;
     z-index: 100000;
 }
-.gs-canvas-info {
-    position: absolute;
-    left: 10px; bottom: 8px;
-    font-size: 11px;
-    color: var(--ink-faint);
-    pointer-events: none;
-}
 
 /* ───────────── dock ───────────── */
-.gs-dock .dock-properties { flex: 1 1 65%; }
-.gs-layers-panel { flex: 0 0 260px; }
+.gs-dock .dock-properties { flex: 1 1 60%; }
+.gs-layers-panel { flex: 0 0 300px; }
 .gs-props { flex: 1; overflow: auto; padding: 8px 10px 16px; user-select: none; }
 .gs-prop-title {
     display: flex; align-items: center; gap: 6px;
@@ -374,7 +367,7 @@ body.gs-body { overflow: hidden; }
 .gs-layer-badge { font-size: 9.5px; line-height: 14px; padding: 0 4px; border-radius: 3px; color: #cfe3fb; background: var(--blue-soft); flex-shrink: 0; }
 .gs-layer-list li.active { background: var(--bg-selected); }
 .gs-layer-list li.is-hidden { opacity: .45; }
-.gs-layer-list li.gs-empty { color: var(--ink-faint); font-size: 11px; cursor: default; line-height: 1.5; }
+.gs-layer-list li.gs-empty { display: block; padding: 10px; color: var(--ink-faint); font-size: 11px; cursor: default; line-height: 1.6; background: none; }
 .gs-layer-ico { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; color: var(--ink-dim); flex-shrink: 0; }
 .gs-layer-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -602,6 +595,9 @@ body.gs-body { overflow: hidden; }
 /* pictures drawn finer than 1 GUI px (Detail 2–8×): show them smooth like in game */
 .gs-el.smooth { image-rendering: auto; }
 /* pan with Space + drag / middle button */
+/* pan room around the menu stays, but without scroll bars: the HUD editor's canvas shows none either (pan with Space / middle mouse) */
+.gs-pasteboard { scrollbar-width: none; }
+.gs-pasteboard::-webkit-scrollbar { display: none; }
 .gs-pasteboard.panning, .gs-pasteboard.panning * { cursor: grab !important; }
 .gs-pasteboard.grabbing, .gs-pasteboard.grabbing * { cursor: grabbing !important; }
 
@@ -802,12 +798,12 @@ body.gs-body { overflow: hidden; }
 }
 
 /* Live Sync: status dot on the options bar button, link / status window */
-#gs-btn-live { position: relative; }
-#gs-btn-live::after { content: ''; width: 6px; height: 6px; border-radius: 50%; margin-left: 6px; background: var(--ink-faint); }
-#gs-btn-live[data-live="ok"]::after { background: var(--ok); }
-#gs-btn-live[data-live="warn"]::after { background: var(--warn); }
-#gs-btn-live[data-live="bad"]::after { background: var(--bad); }
-#gs-btn-live[data-live="busy"]::after { background: var(--blue-hi); }
+/* Live button: same ghost button + status dot as HUD Studio (shell.css .hud-live-dot) */
+#gs-btn-live[data-live="ok"] .hud-live-dot { background: var(--ok); }
+#gs-btn-live[data-live="warn"] .hud-live-dot { background: var(--warn); }
+#gs-btn-live[data-live="bad"] .hud-live-dot { background: var(--bad); }
+#gs-btn-live[data-live="busy"] .hud-live-dot { background: var(--blue-hi); }
+#gs-btn-live.active { border-color: var(--blue-line); }
 .gs-live-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin: 6px 0 8px; }
 .gs-live-row { display: flex; gap: 8px; align-items: center; }
 .gs-problems .gs-row-actions { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }

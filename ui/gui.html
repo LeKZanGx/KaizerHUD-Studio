@@ -183,13 +183,10 @@
       <button class="icon-btn with-label" id="gs-btn-grid" data-cmd="grid" title="Snap to 4px grid (G)"><svg><use href="#g-grid"/></svg><span>Snap</span></button>
       <button class="icon-btn with-label" id="gs-btn-preview" data-cmd="preview" title="Play preview: hover and click like in game (P)"><svg><use href="#g-play"/></svg><span>Preview</span></button>
     </div>
-    <div class="ob-sep"></div>
-    <div class="ob-group">
-      <button class="icon-btn with-label" id="gs-btn-live" data-cmd="live" data-live="off" title="Live Sync — send menu changes to your server while you edit"><svg><use href="#g-live"/></svg><span>Live</span></button>
-    </div>
     <div class="ob-spacer"></div>
     <div class="ob-group">
       <button class="ghost-btn" data-cmd="save" title="Save (Ctrl+S)"><svg><use href="#g-save"/></svg><span>Save</span></button>
+      <button class="ghost-btn" id="gs-btn-live" data-cmd="live" data-live="off" title="Live Sync — send menu changes to your server while you edit"><span class="hud-live-dot"></span><span>Live</span></button>
       <button class="primary-btn" data-cmd="export" title="Export (Ctrl+E)"><svg><use href="#g-export"/></svg><span>Export</span></button>
     </div>
   </div>
@@ -259,7 +256,6 @@
           </div>
         </div>
       </div>
-      <div class="gs-canvas-info" id="gs-canvas-info"></div>
     </main>
 
     <div class="kz-resizer-v" id="gs-dock-resizer" title="Drag to resize · Double-click to reset"></div>
@@ -273,12 +269,15 @@
       <section class="dock-panel gs-layers-panel" id="gs-layers-panel">
         <div class="dock-head">
           <div class="dock-tab active"><svg><use href="#g-layers"/></svg>Layers</div>
-          <div class="gs-head-actions">
-            <button class="icon-btn small" data-cmd="layer-up" title="Bring forward"><svg><use href="#g-up"/></svg></button>
-            <button class="icon-btn small" data-cmd="layer-down" title="Send backward"><svg><use href="#g-down"/></svg></button>
-          </div>
         </div>
         <ul class="gs-layer-list" id="gs-layer-list"></ul>
+        <div class="pane-footer">
+          <span class="pane-footer-info" id="gs-layer-info">0 elements</span>
+          <div class="pane-footer-actions">
+            <button class="icon-btn small" data-cmd="layer-down" title="Send backward"><svg><use href="#g-down"/></svg></button>
+            <button class="icon-btn small" data-cmd="layer-up" title="Bring forward"><svg><use href="#g-up"/></svg></button>
+          </div>
+        </div>
       </section>
     </aside>
   </div>
@@ -289,6 +288,7 @@
     <span class="sb-spacer"></span>
     <span class="sb-item" id="gs-sb-cursor"></span>
     <span class="sb-item" id="gs-sb-menu"></span>
+    <span class="sb-item" id="gs-sb-namespace">kaizerui</span>
     <span class="sb-item" id="gs-sb-zoom">100%</span>
     <span class="sb-item" id="gs-sb-size"></span>
     <span class="sb-item sb-brand">KaizerHUD Studio 1.0 · GUI</span>
