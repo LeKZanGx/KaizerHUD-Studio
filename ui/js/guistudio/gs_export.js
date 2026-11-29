@@ -1986,7 +1986,7 @@ ${javaLine}
 
 Install
 -------
-1. Put KaizerUI-1.2.3.jar in plugins/ (from plugins/KaizerUI/target).
+1. Put KaizerUI-1.2.4.jar in plugins/ (from plugins/KaizerUI/target).
    Needed: Paper / Purpur / Folia 1.21+.
    Recommended: PacketEvents (locks the camera so the mouse moves a cursor),
                 PlaceholderAPI (placeholders in texts and labels),

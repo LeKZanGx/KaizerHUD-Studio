@@ -2,6 +2,28 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.0.9 (2026-11-29)
+
+### English
+- Update `KaizerUI-1.2.4.jar` to match `KaizerHUD Studio 1.0.9` (`KaizerMultiBar` remains `2.2.0` — unchanged)
+- **Element Groups (GUI Studio)**: select elements and press `Ctrl+G` (or **Group**) to make a group — a folder in Layers that folds, hides and locks all members at once. Give the group **PAPI Visibility** conditions once instead of on every element; each member also keeps its own conditions (all must pass). `Ctrl+Shift+G` / **Ungroup** copies the group's conditions onto each member, so nothing changes in game. Exported as plain per-element conditions, so the plugin needs nothing new
+- **MCP `gui_group` tool**: create / update / ungroup / list groups with their visibility conditions, in the open app or on saved projects
+- **Longer Crate Roulette spins**: **Spin Time** now goes up to 60 s (Java, Studio preview and Bedrock). Longer spins run over a longer tape so they keep their speed; the Near-Miss tail and the Mystery Cards reveal keep a fixed length
+- **Easier Reward Pool**: one compact row per reward with weight and real chance %, a share bar, **Make total 100**, rarity presets (Common → Mythic), **Give Amount** that edits the give command and the "x16" in the win message, duplicate, and the give command / name following a newly chosen item
+- **AuraSkills action bar hidden while a Java menu is open**: AuraSkills sends its action bar past packet listeners; KaizerUI now makes it pause while a menu is open. New `java.hide-hud.debug` logs which packets a player gets for 10 s after opening a menu
+- Fixed Thai text in the GUI Studio preview: English letters, numbers and symbols in a Thai line no longer look raised (Minecraftia sits above the baseline; Thai now lines up with it)
+- Multi-select buttons (Group / Hide all / Duplicate / Delete) laid out two per row so none are cut off
+
+### ภาษาไทย
+- อัปเดตปลั๊กอิน **`KaizerUI-1.2.4.jar`** ให้ตรงกับ **KaizerHUD Studio 1.0.9** (ส่วน `KaizerMultiBar` ยังเป็น `2.2.0` ไม่มีการแก้ไข)
+- **จัดกลุ่มองค์ประกอบ (GUI Studio)**: เลือกหลายชิ้นแล้วกด `Ctrl+G` (หรือปุ่ม **Group**) จะได้กลุ่มเป็นโฟลเดอร์ในหน้า Layers พับ/ซ่อน/ล็อกทั้งกลุ่มได้ในคลิกเดียว ใส่เงื่อนไข **PAPI Visibility** ที่กลุ่มครั้งเดียวใช้กับทุกชิ้น ไม่ต้องใส่ทีละชิ้น (แต่ละชิ้นยังมีเงื่อนไขของตัวเองเพิ่มได้ ต้องผ่านทั้งหมด) กด `Ctrl+Shift+G` / **Ungroup** แล้วแต่ละชิ้นจะเก็บเงื่อนไขของกลุ่มไว้ ในเกมจึงไม่เปลี่ยน ตอน Export ระบบใส่เงื่อนไขให้แต่ละชิ้นเอง ปลั๊กอินไม่ต้องแก้อะไร
+- **เครื่องมือ MCP `gui_group`**: สร้าง / แก้ไข / ยกเลิก / ดูรายการกลุ่มพร้อมเงื่อนไข ใช้ได้ทั้งตอนเปิดแอปและกับไฟล์โปรเจกต์
+- **วงล้อหมุนได้นานขึ้น**: ช่อง **Spin Time** ตั้งได้ถึง 60 วินาที (Java, preview ใน Studio และ Bedrock) ยิ่งตั้งนานแถบการ์ดยิ่งยาว วงล้อจึงยังหมุนเร็วแล้วค่อยๆ ช้าลง ส่วนช่วงเลยแล้วถอยกลับของ Near-Miss และช่วงเปิดการ์ดของ Mystery Cards ยาวเท่าเดิม
+- **ตั้งค่า Reward Pool ง่ายขึ้น**: รางวัลละหนึ่งแถว แสดง weight และ % โอกาสจริง มีแถบสีสัดส่วน ปุ่ม **Make total 100** เลือกระดับความหายากจากรายการ (Common → Mythic) ช่อง **Give Amount** ที่แก้คำสั่ง give และเลข "x16" ในข้อความให้เอง ปุ่มทำสำเนา และเมื่อเลือกไอเทมใหม่ คำสั่ง give กับชื่อรางวัลจะเปลี่ยนตามให้
+- **ซ่อน action bar ของ AuraSkills ตอนเปิดเมนู Java**: AuraSkills ส่ง action bar แบบข้ามตัวดัก packet ตอนนี้ KaizerUI ทำให้ AuraSkills หยุดส่งระหว่างเปิดเมนู และเพิ่ม `java.hide-hud.debug` สำหรับดูว่าผู้เล่นได้รับ packet อะไรบ้างใน 10 วินาทีหลังเปิดเมนู
+- แก้ตัวหนังสือไทยใน preview ของ GUI Studio: อังกฤษ ตัวเลข และสัญลักษณ์ในบรรทัดภาษาไทยไม่ลอยสูงแบบตัวยกอีกแล้ว
+- ปุ่มตอนเลือกหลายชิ้น (Group / Hide all / Duplicate / Delete) วาง 2 ปุ่มต่อแถว ไม่ล้นขอบแล้ว
+
 ## v1.0.8 (2026-11-29)
 
 ### English
