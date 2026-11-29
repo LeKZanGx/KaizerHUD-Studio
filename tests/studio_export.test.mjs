@@ -91,6 +91,34 @@ for (const file of fs.readdirSync(SETS).filter((f) => f.endsWith('.json')).sort(
   if (a.visibility.length !== 1) fail('groups: export changed the project');
 }
 
+/* Studio preview conditions answer like the plugin's ConditionEval */
+{
+  const vals = { '%rank%': 'VIP', '%lvl%': '12', '%bal%': '$1,250', '%empty%': '' };
+  const resolve = (t) => String(t).replace(/%[^%\s]+%/g, (k) => (k in vals ? vals[k] : k));
+  const perm = (n) => n === 'kz.vip';
+  const cases = [
+    [{ papi: '%rank%', op: '==', value: 'vip' }, true],
+    [{ papi: '%rank%', op: '!=', value: 'VIP' }, false],
+    [{ papi: '%lvl%', op: '>=', value: '12' }, true],
+    [{ papi: '%lvl%', op: '>', value: '12' }, false],
+    [{ papi: '%bal%', op: '>=', value: '1000' }, true],
+    [{ papi: '%lvl%', op: '==', value: '12.0' }, true],
+    [{ papi: '%rank%', op: '<', value: '5' }, false],
+    [{ papi: '%rank%', op: 'contains', value: 'ip' }, true],
+    [{ papi: '%rank%', op: '!contains', value: 'ip' }, false],
+    [{ papi: '%empty%', op: 'empty', value: '' }, true],
+    [{ papi: '%rank%', op: '!empty', value: '' }, true],
+    [{ papi: 'kz.vip', op: 'perm', value: '' }, true],
+    [{ papi: 'kz.mvp', op: 'perm', value: '' }, false],
+    [{ papi: '%lvl%', op: '>=', value: '20', invert: true }, true],
+    [{ papi: '', op: '==', value: 'x' }, true],
+  ];
+  cases.forEach(([c, want], i) => {
+    checked++;
+    if (M.evalCondition(c, resolve, perm) !== want) fail(`condition #${i + 1} ${JSON.stringify(c)} should be ${want}`);
+  });
+}
+
 if (UPDATE) console.log(`\nwrote ${written} snapshot file(s)`);
 console.log(`\n${checked} checks, ${failures} failure(s)`);
 process.exit(failures ? 1 : 0);

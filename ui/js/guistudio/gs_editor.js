@@ -189,6 +189,67 @@
             return e.toggleDefault !== false;
         },
 
+        /* ───────────── preview: PAPI test values ───────────── */
+
+        /** project.previewPapi: { "%vault_rank%": "VIP", "perm:kaizer.vip": "false" } — test values for Preview */
+        previewTestValues() {
+            if (!this.project.previewPapi || typeof this.project.previewPapi !== 'object') this.project.previewPapi = {};
+            return this.project.previewPapi;
+        },
+
+        /** a placeholder text as Preview sees it: test values first, then the built-in sample values */
+        resolvePreviewPapi(text) {
+            const tv = this.previewTestValues();
+            const s = String(text == null ? '' : text).replace(/%[^%\s]+%/g, tok => (tok in tv ? String(tv[tok]) : tok));
+            return this.resolvePreviewVars(s);
+        },
+
+        /** shown in Preview: not hidden, and its (and its group's) PAPI conditions pass with the test values */
+        shownInPreview(e) {
+            if (!e || e.hidden) return false;
+            if (!this.previewMode) return true;
+            const vis = M.effectiveVisibility(this.menu(), e);
+            if (!vis.length) return true;
+            const tv = this.previewTestValues();
+            return M.evalConditions(vis, t => this.resolvePreviewPapi(t), node => tv['perm:' + node] !== 'false');
+        },
+
+        /** placeholders and permission nodes the page's conditions use */
+        previewConditionInputs(m) {
+            const papi = new Set(), perms = new Set();
+            const add = (list) => (list || []).forEach(c => {
+                if (!c || !String(c.papi || '').trim()) return;
+                if (/^perm(ission)?$/i.test(c.op || '')) { perms.add(String(c.papi).trim()); return; }
+                [c.papi, c.value].forEach(t => String(t || '').replace(/%[^%\s]+%/g, tok => { papi.add(tok); return tok; }));
+            });
+            m.elements.forEach(e => add(e.visibility));
+            (m.groups || []).forEach(g => add(g.visibility));
+            return { papi: [...papi].sort(), perms: [...perms].sort() };
+        },
+
+        previewValuesHtml() {
+            const m = this.menu();
+            const { papi, perms } = this.previewConditionInputs(m);
+            const tv = this.previewTestValues();
+            const hidden = m.elements.filter(e => !e.hidden && !this.shownInPreview(e));
+            let h = `<div class="gs-prop-title"><svg><use href="#g-play"/></svg>Preview · test values</div>`;
+            h += `<div class="gs-section"><div class="gs-hint">Elements with PAPI Visibility show here the way they would for a player with these values. Empty = the sample value.</div>`;
+            if (!papi.length && !perms.length) h += `<div class="gs-hint">This page has no PAPI conditions.</div>`;
+            papi.forEach(tok => {
+                const sample = this.resolvePreviewVars(tok);
+                h += this.field(tok, `ppapi.${tok}`, tok in tv ? tv[tok] : '', { placeholder: sample === tok ? '(no sample value)' : sample });
+            });
+            perms.forEach(node => {
+                h += this.field(`Has permission ${esc(node)}`, `pperm.${node}`, tv['perm:' + node] !== 'false', { type: 'checkbox' });
+            });
+            h += `</div>`;
+            h += `<div class="gs-section"><div class="gs-sec-head">Hidden by conditions (${hidden.length})</div>${hidden.length
+                ? hidden.map(e => `<div class="gs-hint">• ${esc(e.name || e.id)}</div>`).join('')
+                : '<div class="gs-hint">Every element shows.</div>'}
+                ${Object.keys(tv).length ? '<button class="ghost-btn small" data-action="preview-values-reset">Clear test values</button>' : ''}</div>`;
+            return h;
+        },
+
         resolvePreviewVars(text, varsOverride) {
             let s = samplePapi(text);
             if (!s.includes('{')) return s;
@@ -764,7 +825,7 @@
             if (tipBox) tipBox.style.display = 'none';
             const selIds = this.selIds();
             m.elements.forEach((e, i) => {
-                if (e.hidden) return;
+                if (e.hidden || (this.previewMode && !this.shownInPreview(e))) return;
                 const d = document.createElement('div');
                 d.className = `gs-el gs-${e.type}` + (selIds.includes(e.id) && !this.previewMode ? ' selected' : '') + (e.locked && !this.previewMode ? ' locked' : '');
                 // layer order stays as in the Layers list even when selected (the frame is drawn on top separately)
@@ -1324,6 +1385,7 @@
         renderProps() {
             const box = $('#gs-props');
             const e = this.element();
+            if (this.previewMode) { box.innerHTML = this.previewValuesHtml(); return; }
             if (this.propsMode === 'cursor') { box.innerHTML = this.cursorPropsHtml(); return; }
             if (!e) { box.innerHTML = this.menuPropsHtml(); return; }
             const ag = this.activeGroupDef();
@@ -1729,6 +1791,20 @@
                 }
                 return;
             }
+            if (key.startsWith('ppapi.') || key.startsWith('pperm.')) {
+                const tv = this.previewTestValues();
+                if (key.startsWith('ppapi.')) {
+                    const tok = key.slice(6), v = String(val == null ? '' : val);
+                    if (v === '') delete tv[tok]; else tv[tok] = v;
+                } else {
+                    const node = key.slice(6);
+                    if (val) delete tv['perm:' + node]; else tv['perm:' + node] = 'false';
+                }
+                if (this.onChange) this.onChange();
+                this.renderCanvas();
+                this.renderProps();
+                return;
+            }
             const e = this.element();
             if (!e) return;
             this.checkpoint();
@@ -1745,7 +1821,6 @@
             if (key === 'group.name' || key.startsWith('gvis.')) {
                 const g = this.activeGroupDef();
                 if (!g) return;
-                this.checkpoint();
                 if (key === 'group.name') g.name = String(val || '').trim() || g.name;
                 else {
                     const [, idxS, field] = key.split('.');
@@ -2845,6 +2920,12 @@
                         this.changed();
                     }
                 }
+                else if (a === 'preview-values-reset') {
+                    this.project.previewPapi = {};
+                    if (this.onChange) this.onChange();
+                    this.renderCanvas();
+                    this.renderProps();
+                }
                 else if (a === 'group') this.groupSelection();
                 else if (a === 'ungroup') this.ungroupSelection();
                 else if (a === 'add-reward') {
@@ -3070,7 +3151,7 @@
             const els = this.menu().elements;
             for (let i = els.length - 1; i >= 0; i--) {
                 const e = els[i];
-                if (e.hidden || (e.type !== 'button' && e.type !== 'input')) continue;
+                if (!this.shownInPreview(e) || (e.type !== 'button' && e.type !== 'input')) continue;
                 const eff = this.effectivePos(e);
                 if (eff.area && (p.x < eff.area.x || p.y < eff.area.y || p.x >= eff.area.x + eff.area.w || p.y >= eff.area.y + eff.area.h)) continue;
                 if (p.x >= eff.x && p.y >= eff.y && p.x < eff.x + e.w && p.y < eff.y + e.h) return e;
@@ -3081,7 +3162,7 @@
             const els = this.menu().elements;
             for (let i = els.length - 1; i >= 0; i--) {
                 const e = els[i];
-                if (e.hidden || !e.tooltip || !String(e.tooltip).trim()) continue;
+                if (!this.shownInPreview(e) || !e.tooltip || !String(e.tooltip).trim()) continue;
                 if (p.x >= e.x && p.y >= e.y && p.x < e.x + e.w && p.y < e.y + e.h) return e;
             }
             return null;
@@ -3360,7 +3441,8 @@
             if (!this.previewMode) this.previewHistory = [];
             this.renderCanvas();
             this.renderStatus();
-            if (this.previewMode) GS.toast('Preview: hover and click the buttons (wheel turns linked pages). Press P or Esc to edit again.');
+            this.renderProps();
+            if (this.previewMode) GS.toast('Preview: hover and click the buttons (wheel turns linked pages). PAPI test values are in Properties. Press P or Esc to edit again.');
         },
 
         /* ───────────── UI-to-UI linking, pagination & flow map ───────────── */

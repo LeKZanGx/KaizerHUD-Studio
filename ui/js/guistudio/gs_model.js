@@ -438,6 +438,51 @@
     throw new Error(`Unknown group action: ${action} (create, update, ungroup, list)`);
     }
 
+    /* ───────────── PAPI conditions (same rules as KaizerUI ConditionEval) ───────────── */
+    function condNum(s) {
+        const c = String(s == null ? '' : s).trim().replace(/,/g, '').replace(/\$/g, '');
+        if (!c) return null;
+        const v = Number(c);
+        return Number.isFinite(v) ? v : null;
+    }
+
+    function compareCond(left, op, right) {
+        const ln = condNum(left), rn = condNum(right), both = ln != null && rn != null;
+        const L = left.toLowerCase(), R = right.toLowerCase();
+        switch (op) {
+            case '==': return both ? Math.abs(ln - rn) < 1e-6 : L === R;
+            case '!=': return both ? Math.abs(ln - rn) >= 1e-6 : L !== R;
+            case '>=': return both && ln >= rn;
+            case '<=': return both && ln <= rn;
+            case '>': return both && ln > rn;
+            case '<': return both && ln < rn;
+            case 'contains': return L.includes(R);
+            case '!contains': return !L.includes(R);
+            case 'starts': return L.startsWith(R);
+            case 'ends': return L.endsWith(R);
+            case 'empty': return left === '';
+            case '!empty': return left !== '';
+            default: return L === R;
+        }
+    }
+
+    /**
+     * One visibility condition. resolve(text) fills placeholders; hasPerm(node) answers permission checks.
+     * An empty placeholder passes, like on the server.
+     */
+    function evalCondition(c, resolve, hasPerm) {
+        if (!c || !String(c.papi || '').trim()) return true;
+        const op = String(c.op || '==').toLowerCase();
+        let res;
+        if (op === 'perm' || op === 'permission') res = !!hasPerm(String(resolve(c.papi)).trim());
+        else res = compareCond(String(resolve(c.papi)).trim(), op, String(resolve(c.value == null ? '' : c.value)).trim());
+        return c.invert ? !res : res;
+    }
+
+    function evalConditions(list, resolve, hasPerm) {
+        return (list || []).every(c => evalCondition(c, resolve, hasPerm));
+    }
+
     /** Drops groups with no members and memberships of groups that are gone */
     function pruneGroups(menu) {
         if (!menu) return;
@@ -629,6 +674,6 @@
         exportZip(payload) { return invoke('gui_export', { payload }); }
     };
 
-    GS.Model = { TYPES, isPlayer, showsViewer, dollBox, ID_RE, DEFAULT_W, DEFAULT_H, MAX_SIDE, uid, clamp, int, num, slug, newMenu, newProject, newElement, normalize, validate, readImageFile, groupOf, effectiveVisibility, pruneGroups, normVisibility, groupOp, addImage, imageGuiSize, pruneImages, History };
+    GS.Model = { TYPES, isPlayer, showsViewer, dollBox, ID_RE, DEFAULT_W, DEFAULT_H, MAX_SIDE, uid, clamp, int, num, slug, newMenu, newProject, newElement, normalize, validate, readImageFile, groupOf, effectiveVisibility, pruneGroups, normVisibility, groupOp, evalCondition, evalConditions, addImage, imageGuiSize, pruneImages, History };
     GS.Backend = Backend;
 })();
