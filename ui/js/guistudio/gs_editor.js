@@ -208,8 +208,14 @@
         shownInPreview(e) {
             if (!e || e.hidden) return false;
             if (!this.previewMode) return true;
-            const vis = M.effectiveVisibility(this.menu(), e);
+            let vis = M.effectiveVisibility(this.menu(), e);
             if (!vis.length) return true;
+            // a copy of a repeated group: {i} in the group's conditions is its number
+            const g = M.groupOf(this.menu(), e);
+            if (g && g.repeat && JSON.stringify(vis).includes('{i')) {
+                const i = e._i != null ? e._i : M.normRepeat(g.repeat).start, i0 = e._i0 != null ? e._i0 : 0;
+                vis = JSON.parse(JSON.stringify(vis).replace(/\{i\}/g, String(i)).replace(/\{i0\}/g, String(i0)));
+            }
             const tv = this.previewTestValues();
             return M.evalConditions(vis, t => this.resolvePreviewPapi(t), node => tv['perm:' + node] !== 'false');
         },
@@ -835,12 +841,13 @@
             const tipBox = $('#gs-tooltip');
             if (tipBox) tipBox.style.display = 'none';
             const selIds = this.selIds();
-            m.elements.forEach((e, i) => {
+            M.expandRepeats(m).forEach((e, i) => {
                 if (e.hidden || (this.previewMode && !this.shownInPreview(e))) return;
                 const d = document.createElement('div');
-                d.className = `gs-el gs-${e.type}` + (selIds.includes(e.id) && !this.previewMode ? ' selected' : '') + (e.locked && !this.previewMode ? ' locked' : '');
+                const ghost = !!e._copyOf && !this.previewMode;
+                d.className = `gs-el gs-${e.type}` + (selIds.includes(e.id) && !this.previewMode ? ' selected' : '') + (e.locked && !this.previewMode ? ' locked' : '') + (ghost ? ' gs-repeat-copy' : '');
                 // layer order stays as in the Layers list even when selected (the frame is drawn on top separately)
-                d.dataset.id = e.id;
+                d.dataset.id = e._copyOf && !this.previewMode ? '' : e.id;
                 const eff = this.effectivePos(e);
                 Object.assign(d.style, { left: eff.x + 'px', top: eff.y + 'px', width: e.w + 'px', height: e.h + 'px', zIndex: i + 1 });
                 if (eff.area) {
@@ -1175,6 +1182,7 @@
                     <svg class="gs-layer-ico"><use href="#g-layers"/></svg>
                     <span class="gs-layer-name">${esc(g.name || 'Group')} <em>${members.length}</em></span>
                     ${g.visibility && g.visibility.length ? `<span class="gs-layer-badge" title="${g.visibility.length} PAPI condition(s) for the whole group">if</span>` : ''}
+                    ${g.repeat && g.repeat.count > 1 ? `<span class="gs-layer-badge" title="Repeated ${g.repeat.count} times ({i})">×${g.repeat.count}</span>` : ''}
                     <button class="icon-btn small gs-lock ${allLocked ? 'active' : ''}" data-glock="${esc(g.id)}" title="${allLocked ? 'Unlock group' : 'Lock group'}"><svg><use href="#g-${allLocked ? 'lock' : 'unlock'}"/></svg></button>
                     <button class="icon-btn small gs-eye" data-geye="${esc(g.id)}" title="Show / hide the group"><svg><use href="#g-eye"/></svg></button>
                   </li>`;
@@ -1245,6 +1253,13 @@
             const members = m.elements.filter(e => e.group === g.id).map(e => e.id);
             const sel = this.selIds();
             return members.length && members.length === sel.length && members.every(id => sel.includes(id)) ? g : null;
+        },
+
+        groupBounds(gid) {
+            const els = this.menu().elements.filter(e => e.group === gid);
+            if (!els.length) return null;
+            const x = Math.min(...els.map(e => e.x)), y = Math.min(...els.map(e => e.y));
+            return { x, y, w: Math.max(...els.map(e => e.x + e.w)) - x, h: Math.max(...els.map(e => e.y + e.h)) - y };
         },
 
         selectGroup(gid) {
@@ -1322,6 +1337,11 @@
                 </div>`;
             });
             h += `<div class="gs-hint">${g.visibility.length ? 'Every element of the group shows only when all of these pass (and its own conditions, if any).' : 'Add a condition here once instead of on each element (Java &amp; Bedrock).'}</div></div>`;
+            const r = M.normRepeat(g.repeat);
+            h += `<div class="gs-section"><div class="gs-sec-head gs-head-row"><span>Repeat (list / grid)</span>${r.count > 1 ? '<button class="ghost-btn small" data-action="repeat-fit" title="Step = the group size + 4 px">Fit step</button>' : ''}</div>
+                <div class="gs-grid3">${this.field('Copies', 'grepeat.count', r.count, { type: 'number', min: 1, max: 100 })}${this.field('Per row', 'grepeat.cols', r.cols, { type: 'number', min: 1, max: 100 })}${this.field('First {i}', 'grepeat.start', r.start, { type: 'number' })}</div>
+                ${r.count > 1 ? `<div class="gs-grid2">${this.field('Step X (px)', 'grepeat.dx', r.dx, { type: 'number' })}${this.field('Step Y (px)', 'grepeat.dy', r.dy, { type: 'number' })}</div>` : ''}
+                <div class="gs-hint">Draws the group several times. Write <code>{i}</code> in texts, placeholders, items, actions or conditions: it becomes 1, 2, 3… in each copy (<code>{i0}</code> starts at 0). E.g. a top-10 list: <code>%ajlb_lb_kills_{i}_alltime_name%</code>.</div></div>`;
             h += `<div class="gs-section gs-row-actions">
                     <button class="ghost-btn" data-action="ungroup" title="Ctrl+Shift+G — each element keeps the group's conditions"><span>Ungroup</span></button>
                   </div>`;
@@ -1829,9 +1849,21 @@
                 }
                 return;
             }
-            if (key === 'group.name' || key.startsWith('gvis.')) {
+            if (key === 'group.name' || key.startsWith('gvis.') || key.startsWith('grepeat.')) {
                 const g = this.activeGroupDef();
                 if (!g) return;
+                if (key.startsWith('grepeat.')) {
+                    const r = M.normRepeat(g.repeat);
+                    r[key.slice(8)] = M.int(val, r[key.slice(8)]);
+                    if (key === 'grepeat.count' && r.count > 1 && !r.dx && !r.dy) {
+                        // first time: one copy under the other
+                        const b = this.groupBounds(g.id);
+                        if (b) r.dy = b.h + 4;
+                    }
+                    g.repeat = M.normRepeat(r);
+                    this.changed();
+                    return;
+                }
                 if (key === 'group.name') g.name = String(val || '').trim() || g.name;
                 else {
                     const [, idxS, field] = key.split('.');
@@ -2937,6 +2969,18 @@
                     this.renderCanvas();
                     this.renderProps();
                 }
+                else if (a === 'repeat-fit') {
+                    const g = this.activeGroupDef();
+                    const b = g && this.groupBounds(g.id);
+                    if (g && b) {
+                        this.checkpoint();
+                        const r = M.normRepeat(g.repeat);
+                        if (r.cols > 1) r.dx = b.w + 4;
+                        if (r.count > r.cols || r.cols === 1) r.dy = b.h + 4;
+                        g.repeat = r;
+                        this.changed();
+                    }
+                }
                 else if (a === 'group') this.groupSelection();
                 else if (a === 'ungroup') this.ungroupSelection();
                 else if (a === 'add-reward') {
@@ -3159,7 +3203,7 @@
         /* ───────────── play preview ───────────── */
 
         hitTest(p) {
-            const els = this.menu().elements;
+            const els = this.previewMode ? M.expandRepeats(this.menu()) : this.menu().elements;
             for (let i = els.length - 1; i >= 0; i--) {
                 const e = els[i];
                 if (!this.shownInPreview(e) || (e.type !== 'button' && e.type !== 'input')) continue;
@@ -3170,7 +3214,7 @@
             return null;
         },
         tooltipAt(p) {
-            const els = this.menu().elements;
+            const els = this.previewMode ? M.expandRepeats(this.menu()) : this.menu().elements;
             for (let i = els.length - 1; i >= 0; i--) {
                 const e = els[i];
                 if (!this.shownInPreview(e) || !e.tooltip || !String(e.tooltip).trim()) continue;

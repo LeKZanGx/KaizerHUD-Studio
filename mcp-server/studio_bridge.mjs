@@ -287,7 +287,7 @@ export function groupOp(menu, args) {
       const used = new Set(menu.elements.map((e) => e.group).filter(Boolean));
       menu.groups = menu.groups.filter((g) => used.has(g.id));
     };
-    const info = (g) => ({ group_id: g.id, name: g.name, visibility: g.visibility, element_ids: menu.elements.filter((e) => e.group === g.id).map((e) => e.id) });
+    const info = (g) => ({ group_id: g.id, name: g.name, visibility: g.visibility, repeat: g.repeat || null, element_ids: menu.elements.filter((e) => e.group === g.id).map((e) => e.id) });
     const action = args.action || 'create';
     if (action === 'list') return { menu_id: menu.id, groups: menu.groups.map(info) };
     if (action === 'create') {
@@ -313,6 +313,11 @@ export function groupOp(menu, args) {
       const g = findGroup(args.group_id);
       if (args.name != null) g.name = String(args.name);
       if (args.visibility !== undefined) g.visibility = normVis(args.visibility);
+      if (args.repeat !== undefined) {
+        const r = args.repeat || {};
+        const n = (v, d, lo, hi) => Math.max(lo, Math.min(hi, Number.isFinite(Number(v)) ? Math.round(Number(v)) : d));
+        g.repeat = { count: n(r.count, 1, 1, 100), cols: n(r.cols, 1, 1, 100), dx: n(r.dx, 0, -2000, 2000), dy: n(r.dy, 0, -2000, 2000), start: n(r.start, 1, -100000, 100000) };
+      }
       (args.add_element_ids || []).forEach((id) => { elById(id).group = g.id; });
       (args.remove_element_ids || []).forEach((id) => { const e = elById(id); if (e.group === g.id) e.group = ''; });
       prune();

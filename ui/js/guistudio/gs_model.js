@@ -336,9 +336,58 @@
                 });
             mm.groups = (Array.isArray(mm.groups) ? mm.groups : [])
                 .filter(g => g && typeof g === 'object' && typeof g.id === 'string' && g.id)
-                .map(g => ({ id: g.id, name: String(g.name || 'Group'), collapsed: !!g.collapsed, visibility: normVisibility(g.visibility) }));
+                .map(g => ({ id: g.id, name: String(g.name || 'Group'), collapsed: !!g.collapsed, visibility: normVisibility(g.visibility), repeat: normRepeat(g.repeat) }));
             pruneGroups(mm);
             return mm;
+        });
+        return out;
+    }
+
+    /* ───────────── repeater: a group drawn N times, {i} = copy number ───────────── */
+    function normRepeat(r) {
+        r = r && typeof r === 'object' ? r : {};
+        return {
+            count: clamp(int(r.count, 1), 1, 100),
+            cols: clamp(int(r.cols, 1), 1, 100),
+            dx: clamp(int(r.dx, 0), -2000, 2000),
+            dy: clamp(int(r.dy, 0), -2000, 2000),
+            start: clamp(int(r.start, 1), -100000, 100000)
+        };
+    }
+
+    /** {i} = start + k, {i0} = k (0-based) in every text of the element */
+    function fillIndex(e, i, i0) {
+        const json = JSON.stringify(e);
+        if (!json.includes('{i')) return e;
+        return JSON.parse(json.replace(/\{i\}/g, String(i)).replace(/\{i0\}/g, String(i0)));
+    }
+
+    /**
+     * The page's elements with every repeated group laid out: the first copy keeps the members' ids, the others
+     * get "<id>_r<n>" and _copyOf = the original id (Studio draws them faded, the export writes them as elements).
+     */
+    function expandRepeats(menu) {
+        const groups = (menu.groups || []).filter(g => g.repeat && (g.repeat.count > 1 || g.repeat.start !== 1));
+        const els = menu.elements || [];
+        if (!groups.length) return els;
+        const byGroup = new Map(groups.map(g => [g.id, g]));
+        const out = [];
+        const emitted = new Set();
+        els.forEach(e => {
+            const g = e.group && byGroup.get(e.group);
+            if (!g) { out.push(e); return; }
+            if (emitted.has(g.id)) return;
+            emitted.add(g.id);
+            const members = els.filter(x => x.group === g.id);
+            const r = normRepeat(g.repeat);
+            for (let k = 0; k < r.count; k++) {
+                const col = k % r.cols, row = Math.floor(k / r.cols);
+                members.forEach(mbr => {
+                    const c = fillIndex(mbr, r.start + k, k);
+                    if (k === 0) { out.push(c === mbr ? mbr : Object.assign(c, { _orig: mbr, _i: r.start, _i0: 0 })); return; }
+                    out.push(Object.assign(c, { id: `${mbr.id}_r${k + 1}`, x: mbr.x + col * r.dx, y: mbr.y + row * r.dy, _copyOf: mbr.id, _i: r.start + k, _i0: k }));
+                });
+            }
         });
         return out;
     }
@@ -394,7 +443,7 @@
       const used = new Set(menu.elements.map((e) => e.group).filter(Boolean));
       menu.groups = menu.groups.filter((g) => used.has(g.id));
     };
-    const info = (g) => ({ group_id: g.id, name: g.name, visibility: g.visibility, element_ids: menu.elements.filter((e) => e.group === g.id).map((e) => e.id) });
+    const info = (g) => ({ group_id: g.id, name: g.name, visibility: g.visibility, repeat: g.repeat || null, element_ids: menu.elements.filter((e) => e.group === g.id).map((e) => e.id) });
     const action = args.action || 'create';
     if (action === 'list') return { menu_id: menu.id, groups: menu.groups.map(info) };
     if (action === 'create') {
@@ -420,6 +469,11 @@
       const g = findGroup(args.group_id);
       if (args.name != null) g.name = String(args.name);
       if (args.visibility !== undefined) g.visibility = normVis(args.visibility);
+      if (args.repeat !== undefined) {
+        const r = args.repeat || {};
+        const n = (v, d, lo, hi) => Math.max(lo, Math.min(hi, Number.isFinite(Number(v)) ? Math.round(Number(v)) : d));
+        g.repeat = { count: n(r.count, 1, 1, 100), cols: n(r.cols, 1, 1, 100), dx: n(r.dx, 0, -2000, 2000), dy: n(r.dy, 0, -2000, 2000), start: n(r.start, 1, -100000, 100000) };
+      }
       (args.add_element_ids || []).forEach((id) => { elById(id).group = g.id; });
       (args.remove_element_ids || []).forEach((id) => { const e = elById(id); if (e.group === g.id) e.group = ''; });
       prune();
@@ -744,6 +798,6 @@
         exportZip(payload) { return invoke('gui_export', { payload }); }
     };
 
-    GS.Model = { TYPES, isPlayer, showsViewer, dollBox, ID_RE, DEFAULT_W, DEFAULT_H, MAX_SIDE, uid, clamp, int, num, slug, newMenu, newProject, newElement, normalize, validate, readImageFile, groupOf, effectiveVisibility, pruneGroups, normVisibility, groupOp, evalCondition, evalConditions, applyTextTokens, addImage, imageGuiSize, pruneImages, History };
+    GS.Model = { TYPES, isPlayer, showsViewer, dollBox, ID_RE, DEFAULT_W, DEFAULT_H, MAX_SIDE, uid, clamp, int, num, slug, newMenu, newProject, newElement, normalize, validate, readImageFile, groupOf, effectiveVisibility, pruneGroups, normVisibility, groupOp, evalCondition, evalConditions, applyTextTokens, expandRepeats, normRepeat, addImage, imageGuiSize, pruneImages, History };
     GS.Backend = Backend;
 })();

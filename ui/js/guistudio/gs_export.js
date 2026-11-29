@@ -2091,14 +2091,22 @@ ${creditText}`;
     function exportView(project) {
         let touched = false;
         const menus = project.menus.map(m => {
-            if (!Array.isArray(m.groups) || !m.groups.some(g => g.visibility && g.visibility.length)) return m;
+            if (!Array.isArray(m.groups) || !m.groups.length) return m;
             touched = true;
-            return Object.assign({}, m, {
+            const merged = Object.assign({}, m, {
                 elements: m.elements.map(e => {
                     const vis = M().effectiveVisibility(m, e);
                     return vis === e.visibility ? e : Object.assign({}, e, { visibility: vis });
                 })
             });
+            // repeated groups: every copy becomes an element of its own ({i} filled in)
+            merged.elements = M().expandRepeats(merged).map(e => {
+                if (!e._copyOf && !e._orig) return e;
+                const c = Object.assign({}, e);
+                delete c._copyOf; delete c._orig; delete c._i; delete c._i0;
+                return c;
+            });
+            return merged;
         });
         return touched ? Object.assign({}, project, { menus }) : project;
     }

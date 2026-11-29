@@ -643,6 +643,11 @@ const TOOLS = [
           items: { type: 'object', properties: { papi: { type: 'string' }, op: { type: 'string' }, value: { type: 'string' }, invert: { type: 'boolean' } }, required: ['papi'] },
         },
         keep_conditions: { type: 'boolean' },
+        repeat: {
+          type: 'object',
+          description: 'update: draw the group several times (lists / grids). {i} in any text, placeholder, item, action or condition of the members becomes the copy number (start, start+1, …); {i0} counts from 0. E.g. a top-10: count 10, dy 22, text "%ajlb_lb_kills_{i}_alltime_name%".',
+          properties: { count: { type: 'number' }, cols: { type: 'number' }, dx: { type: 'number' }, dy: { type: 'number' }, start: { type: 'number' } },
+        },
       },
       required: ['menu_id', 'action'],
     },

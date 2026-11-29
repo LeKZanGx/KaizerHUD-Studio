@@ -91,6 +91,30 @@ for (const file of fs.readdirSync(SETS).filter((f) => f.endsWith('.json')).sort(
   if (a.visibility.length !== 1) fail('groups: export changed the project');
 }
 
+/* repeated group: each copy is its own element, {i} filled in, laid out by step */
+{
+  const p = M.newProject();
+  const m = p.menus[0];
+  const t = M.newElement('text', m); Object.assign(t, { id: 'row', x: 10, y: 20, w: 100, h: 12, text: 'Top {i}: %lb_{i}_name%' });
+  const b = M.newElement('button', m); Object.assign(b, { id: 'rowbtn', x: 120, y: 20, w: 40, h: 12, label: '#{i}', actions: ['open:profile?rank={i}'] });
+  m.elements.push(t, b);
+  const g = M.groupOp(m, { action: 'create', element_ids: ['row', 'rowbtn'], visibility: [{ papi: '%lb_{i}_name%', op: '!empty', value: '' }] });
+  M.groupOp(m, { action: 'update', group_id: g.group_id, repeat: { count: 3, cols: 1, dy: 16, start: 1 } });
+  const yml = GS.Export.buildLive(M.normalize(p)).menus[0].yml;
+  checked++;
+  const ids = [...yml.matchAll(/^  - id: "?([^"\n]+)"?$/gm)].map((x) => x[1]);
+  const want = ['row', 'rowbtn', 'row_r2', 'rowbtn_r2', 'row_r3', 'rowbtn_r3'];
+  if (JSON.stringify(ids) !== JSON.stringify(want)) fail(`repeat: element ids ${JSON.stringify(ids)}`);
+  for (const k of [1, 2, 3]) {
+    if (!yml.includes(`Top ${k}: %lb_${k}_name%`)) fail(`repeat: no text for copy ${k}`);
+    if (!yml.includes(`open:profile?rank=${k}`)) fail(`repeat: no action for copy ${k}`);
+    if (!yml.includes(`"papi":"%lb_${k}_name%"`)) fail(`repeat: group condition not filled for copy ${k}`);
+  }
+  if (/\{i\}/.test(yml)) fail('repeat: an unfilled {i} is left');
+  if (!/y: 52\b/.test(yml)) fail('repeat: third copy should sit at y 52');
+  if (m.elements.length !== 2) fail('repeat: export changed the project');
+}
+
 /* Studio preview conditions answer like the plugin's ConditionEval */
 {
   const vals = { '%rank%': 'VIP', '%lvl%': '12', '%bal%': '$1,250', '%empty%': '' };

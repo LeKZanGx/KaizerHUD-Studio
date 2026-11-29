@@ -367,6 +367,7 @@ body.gs-body { overflow: hidden; }
 .gs-gfold { width: 18px; height: 18px; padding: 0; }
 .gs-gfold svg { width: 10px; height: 10px; transform: rotate(-90deg); transition: transform .12s; }
 .gs-gfold svg.open { transform: none; }
+.gs-screen:not(.preview) .gs-el.gs-repeat-copy { opacity: .45; pointer-events: none; }
 .gs-layer-badge { font-size: 9.5px; line-height: 14px; padding: 0 4px; border-radius: 3px; color: #cfe3fb; background: var(--blue-soft); flex-shrink: 0; }
 .gs-layer-list li.active { background: var(--bg-selected); }
 .gs-layer-list li.is-hidden { opacity: .45; }
