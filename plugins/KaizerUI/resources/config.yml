@@ -4,6 +4,9 @@
 #  plugins/KaizerUI/menus/*.yml and studio.yml here, then /kui reload.
 # ─────────────────────────────────────────────────────────────
 
+# Tell the console and ops (kaizerui.update) when a newer KaizerUI is on GitHub Releases
+update-check: true
+
 java:
   enabled: true
   # Field of view the menu is sized for, when the player has not set their own with /kui fov.

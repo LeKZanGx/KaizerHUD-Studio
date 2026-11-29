@@ -74,6 +74,7 @@ public final class KaizerUIPlugin extends JavaPlugin implements Listener {
         hintKey = new NamespacedKey(this, "fov_hint");
         new File(getDataFolder(), "menus").mkdirs();
         reloadAll();
+        UpdateCheck.start(this);
 
         javaMenus = new JavaMenus(this);
         getServer().getPluginManager().registerEvents(javaMenus, this);

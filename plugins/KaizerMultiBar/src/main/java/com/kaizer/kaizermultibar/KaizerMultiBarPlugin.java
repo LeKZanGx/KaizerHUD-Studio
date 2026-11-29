@@ -14,6 +14,7 @@ public final class KaizerMultiBarPlugin extends JavaPlugin {
     public void onEnable() {
         core = new KaizerMultiBarCore(this);
         core.onEnable();
+        UpdateCheck.start(this);
     }
 
     @Override

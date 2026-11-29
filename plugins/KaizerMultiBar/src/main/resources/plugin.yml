@@ -16,6 +16,9 @@ commands:
     permission: kaizermultibar.command
 
 permissions:
+  kaizermultibar.update:
+    description: Told on join when a newer KaizerMultiBar jar is on GitHub Releases.
+    default: op
   kaizermultibar.command:
     description: Allows use of the /kzbos command (toggle/reload).
     default: op
