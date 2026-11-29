@@ -222,6 +222,21 @@ async fn export_project(
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
+/// KaizerLive Sync (HUD): { namespace, mcpack (base64), configYml } for /api/hud/publish
+#[tauri::command]
+async fn hud_live_bundle(data: Value) -> Result<Value, String> {
+    use base64::Engine;
+    let (ns, mcpack, yml) = tauri::async_runtime::spawn_blocking(move || export::build_live_bundle(export::ExportInput { data: &data }))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(serde_json::json!({
+        "namespace": ns,
+        "mcpack": base64::engine::general_purpose::STANDARD.encode(&mcpack),
+        "size": mcpack.len(),
+        "configYml": yml,
+    }))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -262,6 +277,7 @@ pub fn run() {
             guistudio::gui_open_projects_folder,
             guistudio::gui_export,
             live_sync::live_request,
+            hud_live_bundle,
             updater::get_app_version,
             updater::check_app_update,
             updater::download_app_update,

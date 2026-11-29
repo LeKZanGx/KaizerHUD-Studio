@@ -1900,3 +1900,8 @@ body[data-doc-view="split"] .code-tree { width: 180px; }
 .kz-mcp-flash {
   animation: kzMcpFlash 1.4s ease-out;
 }
+
+/* KaizerLive Sync (HUD): send button next to Export, dot = linked (same look as GUI Studio's Live) */
+.hud-live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-faint); }
+.hud-live-dot.on { background: var(--ok, #3fb950); }
+#btn-live-hud.busy { opacity: .6; pointer-events: none; }

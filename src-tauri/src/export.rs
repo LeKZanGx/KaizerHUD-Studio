@@ -367,6 +367,18 @@ pub fn build_export_zip_with(input: ExportInput, extra: Vec<(String, Vec<u8>)>) 
     output.finish()
 }
 
+/// KaizerLive Sync for the HUD: the Bedrock pack (.mcpack bytes) and KaizerMultiBar's config.yml,
+/// the same two files output.zip carries.
+pub fn build_live_bundle(input: ExportInput) -> Result<(String, Vec<u8>, String), String> {
+    let view = ProjectView::new(input.data);
+    let mut mcpack = ZipBuilder::new();
+    for (path, bytes) in build_pack_files(&view) {
+        mcpack.file(&path, &bytes)?;
+    }
+    let (_, yml) = view.config_yml();
+    Ok((view.namespace.clone(), mcpack.finish()?, yml))
+}
+
 /// Live code view: readable text files with both the generated
 /// base and the final text (after the user's overrides), plus the list of
 /// binary files that will be in the pack.
@@ -532,6 +544,27 @@ mod tests {
         }
         let clash = vec![("plugins/KaizerMultiBar/config.yml".to_string(), b"x".to_vec())];
         assert!(build_export_zip_with(ExportInput { data: &data }, clash).is_err());
+    }
+
+    /// Live Sync (HUD): the same .mcpack and config.yml output.zip carries
+    #[test]
+    fn live_bundle_matches_output_zip() {
+        let data = serde_json::json!({
+            "namespace": "live_test",
+            "elements": [
+                { "id": 1, "type": "player_head", "name": "Head", "anchor_from": "top_left", "anchor_to": "top_left",
+                  "offset": [1, 18], "size": [35, 31], "layer": 101, "alpha": 1 }
+            ]
+        });
+        let (ns, mcpack, yml) = build_live_bundle(ExportInput { data: &data }).unwrap();
+        assert_eq!(ns, "live_test");
+        let mut pack = zip::ZipArchive::new(std::io::Cursor::new(mcpack.clone())).unwrap();
+        assert!((0..pack.len()).any(|i| pack.by_index(i).unwrap().name() == "manifest.json"));
+        let out = build_export_zip(ExportInput { data: &data }).unwrap();
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(out)).unwrap();
+        let mut cfg = String::new();
+        std::io::Read::read_to_string(&mut z.by_name("plugins/KaizerMultiBar/config.yml").unwrap(), &mut cfg).unwrap();
+        assert_eq!(cfg, yml);
     }
 
     /// Overrides reach readable output, the live preview

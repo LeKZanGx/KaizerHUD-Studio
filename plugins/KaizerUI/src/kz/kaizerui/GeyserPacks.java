@@ -16,7 +16,8 @@ final class GeyserPacks {
 
     private GeyserPacks() {}
 
-    private static volatile Path current;
+    /** the packs handed out at join, by name ("menus", "hud:<namespace>") */
+    private static final java.util.Map<String, Path> PACKS = new java.util.concurrent.ConcurrentHashMap<>();
     private static volatile boolean subscribed;
 
     static boolean available() {
@@ -30,9 +31,14 @@ final class GeyserPacks {
         }
     }
 
-    /** The .mcpack Bedrock players get from their next join on; true when Geyser will hand it out */
+    /** The menu .mcpack Bedrock players get from their next join on; true when Geyser will hand it out */
     static boolean use(KaizerUIPlugin plugin, Path mcpack) {
-        current = mcpack;
+        return use(plugin, "menus", mcpack);
+    }
+
+    /** Another pack (the HUD) handed out the same way, under its own name */
+    static boolean use(KaizerUIPlugin plugin, String name, Path mcpack) {
+        PACKS.put(name, mcpack);
         if (!available()) return false;
         if (subscribed) return true;
         try {
@@ -51,15 +57,16 @@ final class GeyserPacks {
                     org.geysermc.geyser.api.event.EventRegistrar.of(plugin),
                     org.geysermc.geyser.api.event.bedrock.SessionLoadResourcePacksEvent.class,
                     event -> {
-                        Path p = current;
-                        if (p == null || !p.toFile().isFile()) return;
-                        try {
-                            org.geysermc.geyser.api.pack.ResourcePack pack =
-                                    org.geysermc.geyser.api.pack.ResourcePack.create(org.geysermc.geyser.api.pack.PackCodec.path(p));
-                            event.unregister(pack.uuid());   // the copy Geyser loaded at start-up, if any
-                            event.register(pack);
-                        } catch (Throwable t) {
-                            plugin.getLogger().warning("Live Sync: could not give the Bedrock menu pack to a player: " + t);
+                        for (Path p : PACKS.values()) {
+                            if (p == null || !p.toFile().isFile()) continue;
+                            try {
+                                org.geysermc.geyser.api.pack.ResourcePack pack =
+                                        org.geysermc.geyser.api.pack.ResourcePack.create(org.geysermc.geyser.api.pack.PackCodec.path(p));
+                                event.unregister(pack.uuid());   // the copy Geyser loaded at start-up, if any
+                                event.register(pack);
+                            } catch (Throwable t) {
+                                plugin.getLogger().warning("Live Sync: could not give " + p.getFileName() + " to a Bedrock player: " + t);
+                            }
                         }
                     });
         }

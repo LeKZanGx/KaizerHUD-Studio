@@ -292,6 +292,7 @@ final class LiveSync {
                 case "POST /api/publish" -> publish(ex, body, key);
                 case "POST /api/open" -> open(ex, body);
             case "POST /api/papi" -> papi(ex, body);
+            case "POST /api/hud/publish" -> hudPublish(ex, body, key);
                 default -> error(ex, 404, "not_found", "Unknown request " + path);
             }
         } catch (Throwable t) {
@@ -663,6 +664,78 @@ final class LiveSync {
         } catch (Exception e) {
             error(ex, 500, "papi_failed", "Could not read the placeholders: " + e.getMessage());
         }
+    }
+
+    /**
+     * POST /api/hud/publish {namespace, mcpack (base64), configYml} — from HUD Studio: KaizerMultiBar's config.yml
+     * (old one backed up) + reload, and the HUD's Bedrock pack in Geyser's packs folder, handed out at next join.
+     */
+    private void hudPublish(HttpExchange ex, String body, String key) throws IOException {
+        JsonObject in = parse(body);
+        String ns = in != null && in.has("namespace") ? in.get("namespace").getAsString() : "";
+        if (!ns.matches("[a-z0-9_]{1,40}")) { error(ex, 400, "bad_namespace", "Bad HUD namespace \"" + ns + "\""); return; }
+        String yml = in.has("configYml") ? in.get("configYml").getAsString() : "";
+        if (!yml.isBlank()) {
+            try { new org.bukkit.configuration.file.YamlConfiguration().loadFromString(yml); } catch (Exception e) { error(ex, 400, "bad_yaml", "config.yml could not be read: " + e.getMessage()); return; }
+        }
+        byte[] mcpack;
+        try {
+            mcpack = in.has("mcpack") ? java.util.Base64.getDecoder().decode(in.get("mcpack").getAsString()) : null;
+        } catch (IllegalArgumentException e) { error(ex, 400, "bad_pack", "The HUD pack is not valid base64"); return; }
+
+        Path data = plugin.getDataFolder().toPath().toAbsolutePath().normalize();
+        Path serverDir = data.getParent().getParent();
+        String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
+        Path backup = data.resolve("backups").resolve("hud-" + stamp);
+        JsonObject out = new JsonObject();
+        synchronized (this) {
+            Path kmbDir = serverDir.resolve("plugins/KaizerMultiBar");
+            if (!yml.isBlank()) {
+                if (Files.isDirectory(kmbDir)) {
+                    Path cfg = kmbDir.resolve("config.yml");
+                    if (Files.isRegularFile(cfg)) {
+                        Files.createDirectories(backup);
+                        Files.copy(cfg, backup.resolve("KaizerMultiBar-config.yml"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    }
+                    writeAtomic(cfg, yml.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    out.addProperty("config", "KaizerMultiBar config.yml written");
+                } else {
+                    out.addProperty("config", "KaizerMultiBar is not installed here (config.yml not written)");
+                }
+            }
+            if (mcpack != null && mcpack.length > 0) {
+                Path packsDir = serverDir.resolve("plugins/Geyser-Spigot/packs");
+                Path mc = Files.isDirectory(packsDir) ? packsDir.resolve(ns + ".mcpack") : data.resolve("live-pack/" + ns + ".mcpack");
+                if (Files.isRegularFile(mc)) {
+                    Files.createDirectories(backup);
+                    Files.copy(mc, backup.resolve(ns + ".mcpack"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+                Files.createDirectories(mc.getParent());
+                writeAtomic(mc, mcpack);
+                boolean live = GeyserPacks.use(plugin, "hud:" + ns, mc);
+                out.addProperty("bedrock", live ? "Bedrock players get it at their next join"
+                        : (Files.isDirectory(packsDir) ? "Bedrock pack saved (restart Geyser to load it)" : "saved to plugins/KaizerUI/live-pack (copy it to your proxy's Geyser packs folder)"));
+            }
+            pruneBackups(data.resolve("backups"));
+            log("hud-publish", key, ex, "namespace=" + ns + " pack=" + (mcpack == null ? 0 : mcpack.length) + " config=" + !yml.isBlank());
+        }
+        String reloaded = onMain(() -> {
+            org.bukkit.plugin.Plugin kmb = Bukkit.getPluginManager().getPlugin("KaizerMultiBar");
+            String cmd = "";
+            if (kmb != null && kmb.isEnabled() && !yml.isBlank()) {
+                cmd = kmb.getConfig().getString("bossbar.toggle-command", "/kzbos").replaceFirst("^/", "").trim();
+                if (cmd.isEmpty()) cmd = "kzbos";
+                Bukkit.dispatchCommand(Bukkit.getConsoleSender(), cmd + " reload");
+            }
+            for (Player p : Bukkit.getOnlinePlayers()) {
+                if (plugin.isBedrock(p)) p.sendMessage(Texts.component("&7[KaizerUI] The HUD was updated — rejoin to see it."));
+            }
+            return cmd.isEmpty() ? "" : "/" + cmd + " reload";
+        });
+        out.addProperty("ok", true);
+        if (!reloaded.isEmpty()) out.addProperty("reload", reloaded);
+        if (Files.isDirectory(backup)) out.addProperty("backup", "plugins/KaizerUI/backups/hud-" + stamp);
+        send(ex, 200, out);
     }
 
     /* ───────────── packs ───────────── */
