@@ -1854,7 +1854,13 @@
                 L.push(`    glint: ${!!e.glint}`);
                 L.push(`    look: ${q(e.look === '3d' ? '3d' : 'flat')}`);
                 L.push(`    spin: ${!!e.spin}`);
-                if (slots.has(e.id)) L.push(`    bedrock-slot: ${slots.get(e.id)}`);
+                if (slots.has(e.id)) {
+                    L.push(`    bedrock-slot: ${slots.get(e.id)}`);
+                    // the picture packed into the Bedrock pack (item pictures from the game files / plugin packs,
+                    // or the Bedrock texture override): the plugin cannot know these paths by itself
+                    const tex = GS.Items ? GS.Items.bedrockTexture(e) : null;
+                    if (tex && (String(e.bedrockTexture || '').trim() || tex.startsWith('textures/kaizerui/'))) L.push(`    bedrock-texture: ${q(tex)}`);
+                }
             }
             if (e.type === 'roulette') {
                 L.push(`    slot-size: ${M().int(e.slotSize, 44)}`);

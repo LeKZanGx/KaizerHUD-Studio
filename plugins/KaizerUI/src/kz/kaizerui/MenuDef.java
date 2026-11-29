@@ -107,6 +107,8 @@ public final class MenuDef {
         public final int bedrockSlot;
         /** Optional hover tooltip text (Java) */
         public final String tooltip;
+        /** Bedrock picture Studio packed for this item (bedrock-texture), "" = work it out from the item */
+        public final String bedrockTexture;
         /** Animated picture: every frame laid out like {@link #tiles} (empty = still picture) */
         public final List<List<Tile>> frames;
         public final double fps;
@@ -245,6 +247,7 @@ public final class MenuDef {
             }
             this.rewards = Collections.unmodifiableList(rws);
             this.bedrockSlot = num(m.get("bedrock-slot"), -1);
+            this.bedrockTexture = str(m.get("bedrock-texture"), "").trim();
             this.tooltip = str(m.get("tooltip"), "");
             List<List<Tile>> fr = new ArrayList<>();
             if (m.get("frames") instanceof List<?> list) {

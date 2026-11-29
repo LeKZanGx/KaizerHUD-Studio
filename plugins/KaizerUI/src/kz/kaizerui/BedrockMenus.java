@@ -89,7 +89,7 @@ final class BedrockMenus {
             }
             if (e.type == MenuDef.Type.ITEM) {
                 slots[e.bedrockSlot] = String.format("kzs%02d|", e.bedrockSlot);
-                slotImages[e.bedrockSlot] = Items.bedrockTextureOf(plugin, p, e.item);
+                slotImages[e.bedrockSlot] = !e.bedrockTexture.isEmpty() ? e.bedrockTexture : Items.bedrockTextureOf(plugin, p, e.item);
                 continue;
             }
             if (e.type != MenuDef.Type.BUTTON && e.type != MenuDef.Type.TEXT && e.type != MenuDef.Type.INPUT) {

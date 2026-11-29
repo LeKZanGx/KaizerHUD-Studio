@@ -240,6 +240,11 @@ final class Items {
             String key = mat.getKey().getKey().toLowerCase(Locale.ROOT);
             if (BEDROCK_ITEMS.containsKey(key)) return "textures/items/" + BEDROCK_ITEMS.get(key);
             if (BEDROCK_BLOCKS.containsKey(key)) return "textures/blocks/" + BEDROCK_BLOCKS.get(key);
+            // beds are blocks in Java, but Bedrock draws them with an item icon (light gray = silver)
+            if (key.endsWith("_bed")) {
+                String colour = key.substring(0, key.length() - 4);
+                return "textures/items/bed_" + ("light_gray".equals(colour) ? "silver" : colour);
+            }
             if (mat.isBlock()) return "textures/blocks/" + key;
             return "textures/items/" + key;
         }

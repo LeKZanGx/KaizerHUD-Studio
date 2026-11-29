@@ -117,6 +117,8 @@
         if (cPack) return cPack;
         const n = vanillaName(el.item);
         if (!n) return null;
+        const bed = /^([a-z_]+)_bed$/.exec(n);
+        if (bed) return 'textures/items/bed_' + (bed[1] === 'light_gray' ? 'silver' : bed[1]);
         restore();
         const isBlock = state.blocks[n] || state.texNames.blocks[n], isItem = state.items[n] || state.texNames.items[n];
         if (isBlock && !isItem) return 'textures/blocks/' + n;

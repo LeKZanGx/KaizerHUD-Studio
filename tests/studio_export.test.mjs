@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { loadStudio } from '../mcp-server/studio_export.mjs';
 
@@ -192,6 +193,32 @@ for (const file of fs.readdirSync(SETS).filter((f) => f.endsWith('.json')).sort(
     const got = M.applyTextTokens(inp, now);
     if (got !== want) fail(`text token ${inp}: got "${got}", want "${want}"`);
   });
+}
+
+/* Bedrock item pictures: beds use the item icon, and a slot item (shown by a condition) tells the plugin
+   which picture was packed for it (the plugin used to guess textures/blocks/red_bed: missing texture) */
+{
+  // the item picture code only runs in the app (it is not part of the MCP exporter): load it next to it here
+  const itemsSrc = fs.readFileSync(path.join(ROOT, 'ui', 'js', 'guistudio', 'gs_items.js'), 'utf8');
+  vm.runInNewContext(itemsSrc, { window: { GS }, console, localStorage: { getItem: () => null, setItem: () => {} },
+    document: { createElement: () => ({ getContext: () => null, style: {} }), querySelector: () => null, addEventListener: () => {} } });
+  assert.ok(GS.Items, 'gs_items.js did not load');
+  const tex = (item) => GS.Items.bedrockTexture({ item });
+  [['minecraft:red_bed', 'textures/items/bed_red'], ['light_gray_bed', 'textures/items/bed_silver'],
+   ['minecraft:golden_apple', 'textures/items/apple_golden']].forEach(([item, want]) => {
+    checked++;
+    if (tex(item) !== want) fail(`Bedrock texture of ${item}: got ${tex(item)}, want ${want}`);
+  });
+  const vis = (n) => [{ papi: '%essentials_homes_set%', op: '>=', value: String(n) }];
+  const p = M.normalize({ name: 't', namespace: 'kzt', menus: [{ id: 'homes', title: 'Homes', elements: [
+    { type: 'item', id: 'icon_a', x: 10, y: 10, w: 24, h: 24, item: 'minecraft:red_bed', bedrockTexture: 'textures/kaizerui/vanilla/red_bed', visibility: vis(1) },
+    { type: 'item', id: 'icon_b', x: 40, y: 10, w: 24, h: 24, item: 'minecraft:blue_bed', visibility: vis(2) }] }] });
+  const yml = GS.Export.buildLive(p).menus[0].yml;
+  const block = (id) => { const i = yml.indexOf(id); if (i < 0) return ''; const j = yml.indexOf('\n  - ', i); return yml.slice(i, j < 0 ? undefined : j); };
+  checked++;
+  if (!/bedrock-slot: \d+\n\s*bedrock-texture: "?textures\/kaizerui\/vanilla\/red_bed"?/.test(block('icon_a'))) fail('slot item with a packed picture has no bedrock-texture in its menu file:\n' + block('icon_a'));
+  checked++;
+  if (!/bedrock-slot:/.test(block('icon_b')) || /bedrock-texture/.test(block('icon_b'))) fail('slot item without a packed picture should have a slot and leave the picture to the plugin:\n' + block('icon_b'));
 }
 
 if (UPDATE) console.log(`\nwrote ${written} snapshot file(s)`);
