@@ -359,7 +359,10 @@
         /** call BEFORE changing the project */
         checkpoint() { this.history.push(this.project); },
         changed() {
-            if (this.project) this.project.menus.forEach(m => M.pruneGroups(m));
+            if (this.project) {
+                M.syncComponents(this.project, this.menu());
+                this.project.menus.forEach(m => M.pruneGroups(m));
+            }
             if (this.onChange) this.onChange();
             this.renderAll();
         },
@@ -1183,6 +1186,7 @@
                     <span class="gs-layer-name">${esc(g.name || 'Group')} <em>${members.length}</em></span>
                     ${g.visibility && g.visibility.length ? `<span class="gs-layer-badge" title="${g.visibility.length} PAPI condition(s) for the whole group">if</span>` : ''}
                     ${g.repeat && g.repeat.count > 1 ? `<span class="gs-layer-badge" title="Repeated ${g.repeat.count} times ({i})">×${g.repeat.count}</span>` : ''}
+                    ${g.component ? '<span class="gs-layer-badge comp" title="Component: edit one use, all update">◆</span>' : ''}
                     <button class="icon-btn small gs-lock ${allLocked ? 'active' : ''}" data-glock="${esc(g.id)}" title="${allLocked ? 'Unlock group' : 'Lock group'}"><svg><use href="#g-${allLocked ? 'lock' : 'unlock'}"/></svg></button>
                     <button class="icon-btn small gs-eye" data-geye="${esc(g.id)}" title="Show / hide the group"><svg><use href="#g-eye"/></svg></button>
                   </li>`;
@@ -1253,6 +1257,20 @@
             const members = m.elements.filter(e => e.group === g.id).map(e => e.id);
             const sel = this.selIds();
             return members.length && members.length === sel.length && members.every(id => sel.includes(id)) ? g : null;
+        },
+
+        /** page settings: the project's components, to put on this page */
+        componentsHtml() {
+            const comps = this.project.components || [];
+            let h = `<div class="gs-section"><div class="gs-sec-head">Components (${comps.length})</div>`;
+            if (!comps.length) h += `<div class="gs-hint">Group elements, then <b>Make component</b> in the group's settings to reuse them on other pages.</div>`;
+            comps.forEach(c => {
+                const n = M.componentUses(this.project, c.id).length;
+                h += `<div class="gs-comp-row"><span title="${esc(c.name)}">◆ ${esc(c.name)} <em class="gs-hint">· ${n} use${n === 1 ? '' : 's'}</em></span>
+                    <button class="ghost-btn small" data-action="insert-component" data-insert-component="${esc(c.id)}">Insert</button>
+                    ${n ? '' : `<button class="icon-btn small danger" data-action="delete-component" data-delete-component="${esc(c.id)}" title="Delete (not used)"><svg><use href="#g-close"/></svg></button>`}</div>`;
+            });
+            return h + `</div>`;
         },
 
         groupBounds(gid) {
@@ -1337,6 +1355,17 @@
                 </div>`;
             });
             h += `<div class="gs-hint">${g.visibility.length ? 'Every element of the group shows only when all of these pass (and its own conditions, if any).' : 'Add a condition here once instead of on each element (Java &amp; Bedrock).'}</div></div>`;
+            const comp = g.component && (this.project.components || []).find(c => c.id === g.component);
+            if (comp) {
+                const uses = M.componentUses(this.project, comp.id).length;
+                h += `<div class="gs-section"><div class="gs-sec-head">Component</div>
+                    <div class="gs-hint"><b>${esc(comp.name)}</b> · used ${uses} time${uses === 1 ? '' : 's'}. Edit any use and every other one updates (each keeps its own place, hide / lock and group conditions).</div>
+                    <div class="gs-row-actions"><button class="ghost-btn small" data-action="detach-component" title="This use stops following the component">Detach</button></div></div>`;
+            } else {
+                h += `<div class="gs-section"><div class="gs-sec-head">Component</div>
+                    <div class="gs-hint">Use this group on other pages (a header, a nav bar, a player card) and edit it once.</div>
+                    <div class="gs-row-actions"><button class="ghost-btn small" data-action="make-component"><span>Make component</span></button></div></div>`;
+            }
             const r = M.normRepeat(g.repeat);
             h += `<div class="gs-section"><div class="gs-sec-head gs-head-row"><span>Repeat (list / grid)</span>${r.count > 1 ? '<button class="ghost-btn small" data-action="repeat-fit" title="Step = the group size + 4 px">Fit step</button>' : ''}</div>
                 <div class="gs-grid3">${this.field('Copies', 'grepeat.count', r.count, { type: 'number', min: 1, max: 100 })}${this.field('Per row', 'grepeat.cols', r.cols, { type: 'number', min: 1, max: 100 })}${this.field('First {i}', 'grepeat.start', r.start, { type: 'number' })}</div>
@@ -1418,7 +1447,7 @@
             const e = this.element();
             if (this.previewMode) { box.innerHTML = this.previewValuesHtml(); return; }
             if (this.propsMode === 'cursor') { box.innerHTML = this.cursorPropsHtml(); return; }
-            if (!e) { box.innerHTML = this.menuPropsHtml(); return; }
+            if (!e) { box.innerHTML = this.menuPropsHtml() + this.componentsHtml(); return; }
             const ag = this.activeGroupDef();
             if (ag) { box.innerHTML = this.groupPropsHtml(ag) + (this.isMulti() ? this.multiPropsHtml() : ''); return; }
             if (this.isMulti()) { box.innerHTML = this.multiPropsHtml(); return; }
@@ -2364,21 +2393,55 @@
                 return c;
             });
             m.elements.splice(top + 1, 0, ...copies);
+            this.regroupCopies(m, m, els, copies);
             this.setSel(made);
             this.changed();
+        },
+
+        /**
+         * Copies of grouped elements: a group copied whole becomes a new group (same conditions, repeat and
+         * component); a part of a group stays in that group when it is on the same page.
+         */
+        regroupCopies(fromMenu, toMenu, originals, copies, groupDefs) {
+            const defs = new Map(((groupDefs || fromMenu.groups) || []).map(g => [g.id, g]));
+            const fresh = new Map();
+            const copySet = new Set(copies);
+            toMenu.groups = toMenu.groups || [];
+            originals.forEach((o, i) => {
+                const c = copies[i];
+                if (!o.group || !defs.has(o.group)) { c.group = ''; delete c.cid; return; }
+                const whole = fromMenu === toMenu
+                    ? fromMenu.elements.filter(e => e.group === o.group && !copySet.has(e)).every(e => originals.includes(e))
+                    : true;
+                if (!whole) {
+                    c.group = o.group;
+                    if (c.cid) c.cid = c.id;   // a new member of the component, not a second copy of one
+                    return;
+                }
+                if (!fresh.has(o.group)) {
+                    const g = JSON.parse(JSON.stringify(defs.get(o.group)));
+                    g.id = M.uid('g');
+                    if (fromMenu === toMenu) g.name += ' copy';
+                    toMenu.groups.push(g);
+                    fresh.set(o.group, g.id);
+                }
+                c.group = fresh.get(o.group);
+            });
         },
 
         copy() {
             const els = this.selElements();
             if (!els.length) return;
-            this.clipboard = JSON.stringify(els);
+            const m = this.menu();
+            this.clipboard = JSON.stringify({ els, groups: (m.groups || []).filter(g => els.some(e => e.group === g.id)), menu: m.id });
             GS.toast(els.length > 1 ? `Copied ${els.length}` : 'Copied');
         },
         paste() {
             if (!this.clipboard) return;
-            let list = JSON.parse(this.clipboard);
-            if (!Array.isArray(list)) list = [list];
+            let clip = JSON.parse(this.clipboard);
+            let list = Array.isArray(clip) ? clip : clip && clip.els ? clip.els : [clip];
             const m = this.menu();
+            const originals = JSON.parse(JSON.stringify(list));
             const x0 = Math.min(...list.map(c => c.x)), y0 = Math.min(...list.map(c => c.y));
             const w = Math.max(...list.map(c => c.x + c.w)) - x0, h = Math.max(...list.map(c => c.y + c.h)) - y0;
             const dx = Math.min(x0 + 6, Math.max(0, m.width - w)) - x0, dy = Math.min(y0 + 6, Math.max(0, m.height - h)) - y0;
@@ -2389,6 +2452,11 @@
                 m.elements.push(c);
                 return c.id;
             });
+            if (clip && clip.groups) {
+                // pasted on the page it came from: a part of a group stays in it, a whole group is a new one
+                const from = clip.menu === m.id ? m : { id: clip.menu, groups: clip.groups, elements: originals };
+                this.regroupCopies(from, m, from === m ? originals.map(o => m.elements.find(e => e.id === o.id) || o) : originals, list, clip.groups);
+            } else list.forEach(c => { c.group = ''; });
             this.setSel(made);
             this.changed();
         },
@@ -2587,14 +2655,20 @@
                     const i = under.findIndex(e => e.id === this.selected);
                     if (under.length) id = under[(i + 1) % under.length].id;
                 }
-                if (!id) { this.marquee(ev, toLocal, additive); return; }
+                if (!id) { this.enteredGroup = null; this.marquee(ev, toLocal, additive); return; }
                 // Ctrl / Shift + click: add to or take out of the selection
                 if (!handle && additive) {
                     this.toggleSel(id);
                     this.renderAll();
                     if (!this.isSel(id)) return;
                 } else if (!this.isSel(id)) {
-                    this.setSel([id]);
+                    const el0 = this.element(id);
+                    const g0 = !handle && el0 && M.groupOf(this.menu(), el0);
+                    if (g0 && this.enteredGroup !== g0.id) {
+                        // a click on a grouped element picks the whole group (double-click to pick one inside)
+                        this.setSel(this.menu().elements.filter(x => x.group === g0.id).map(x => x.id), id);
+                        this.activeGroup = g0.id;
+                    } else this.setSel([id]);
                     this.renderAll();
                 }
                 const e = this.element(id);
@@ -2666,8 +2740,8 @@
                     window.removeEventListener('mouseup', onUp);
                     if (guidesEl) guidesEl.innerHTML = '';
                     if (moved) this.changed();
-                    else if (!handle && !additive && this.isMulti()) {
-                        // a plain click (no drag) on one of many: select just that one
+                    else if (!handle && !additive && this.isMulti() && !this.activeGroupDef()) {
+                        // a plain click (no drag) on one of many: select just that one (a picked group stays picked)
                         this.setSel([id]);
                         this.renderAll();
                     }
@@ -2754,6 +2828,17 @@
                 window.addEventListener('mousemove', mv);
                 window.addEventListener('mouseup', up);
             }, true);
+
+            // double-click a grouped element: go inside the group and pick just that one
+            pb.addEventListener('dblclick', (ev) => {
+                if (this.previewMode) return;
+                const elDiv = ev.target.closest('.gs-el');
+                const e = elDiv && this.element(elDiv.dataset.id);
+                if (!e || !e.group) return;
+                this.enteredGroup = e.group;
+                this.setSel([e.id]);
+                this.renderAll();
+            });
 
             // pages
             $('#gs-page-list').addEventListener('click', (ev) => {
@@ -2968,6 +3053,35 @@
                     if (this.onChange) this.onChange();
                     this.renderCanvas();
                     this.renderProps();
+                }
+                else if (a === 'make-component') {
+                    const g = this.activeGroupDef();
+                    if (g) {
+                        this.checkpoint();
+                        const c = M.makeComponent(this.project, this.menu(), g);
+                        this.changed();
+                        GS.toast(`Component "${c.name}" made — insert it on other pages from the page settings (click an empty spot)`, 'ok');
+                    }
+                }
+                else if (a === 'detach-component') {
+                    const g = this.activeGroupDef();
+                    if (g) { this.checkpoint(); g.component = ''; this.changed(); }
+                }
+                else if (act.dataset.insertComponent) {
+                    this.checkpoint();
+                    const r = M.insertComponent(this.project, this.menu(), act.dataset.insertComponent);
+                    if (r) {
+                        this.setSel(r.elements.map(e => e.id));
+                        this.activeGroup = r.group.id;
+                        this.changed();
+                    }
+                }
+                else if (act.dataset.deleteComponent) {
+                    const id = act.dataset.deleteComponent;
+                    if (M.componentUses(this.project, id).length) { GS.toast('Detach or delete its uses first', 'warn'); return; }
+                    this.checkpoint();
+                    this.project.components = (this.project.components || []).filter(c => c.id !== id);
+                    this.changed();
                 }
                 else if (a === 'repeat-fit') {
                     const g = this.activeGroupDef();

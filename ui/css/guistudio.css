@@ -368,6 +368,9 @@ body.gs-body { overflow: hidden; }
 .gs-gfold svg { width: 10px; height: 10px; transform: rotate(-90deg); transition: transform .12s; }
 .gs-gfold svg.open { transform: none; }
 .gs-screen:not(.preview) .gs-el.gs-repeat-copy { opacity: .45; pointer-events: none; }
+.gs-layer-badge.comp { background: rgba(168, 85, 247, .28); color: #e9d5ff; }
+.gs-comp-row { display: flex; align-items: center; gap: 6px; padding: 3px 0; }
+.gs-comp-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gs-layer-badge { font-size: 9.5px; line-height: 14px; padding: 0 4px; border-radius: 3px; color: #cfe3fb; background: var(--blue-soft); flex-shrink: 0; }
 .gs-layer-list li.active { background: var(--bg-selected); }
 .gs-layer-list li.is-hidden { opacity: .45; }

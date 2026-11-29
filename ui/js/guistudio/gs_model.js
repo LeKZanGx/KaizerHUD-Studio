@@ -336,11 +336,101 @@
                 });
             mm.groups = (Array.isArray(mm.groups) ? mm.groups : [])
                 .filter(g => g && typeof g === 'object' && typeof g.id === 'string' && g.id)
-                .map(g => ({ id: g.id, name: String(g.name || 'Group'), collapsed: !!g.collapsed, visibility: normVisibility(g.visibility), repeat: normRepeat(g.repeat) }));
+                .map(g => ({ id: g.id, name: String(g.name || 'Group'), collapsed: !!g.collapsed, visibility: normVisibility(g.visibility), repeat: normRepeat(g.repeat), component: typeof g.component === 'string' ? g.component : '' }));
             pruneGroups(mm);
             return mm;
         });
         return out;
+    }
+
+    /* ───────────── components: a group used on many pages, edited once ─────────────
+       project.components = [{ id, name, origin: {x, y}, members: [{ cid, rx, ry, data }] }]
+       A group with `component` is one use of it; its members carry `cid`. After an edit, the use that no longer
+       matches the stored members becomes the new design and every other use is rebuilt from it, each keeping
+       its own position (and its own hidden / locked state and group conditions). */
+    const COMP_SKIP = ['id', 'group', 'x', 'y', 'hidden', 'locked', 'cid'];
+
+    function componentUses(project, compId) {
+        const out = [];
+        (project.menus || []).forEach(m => (m.groups || []).forEach(g => {
+            if (g.component === compId) out.push({ menu: m, group: g, members: m.elements.filter(e => e.group === g.id) });
+        }));
+        return out;
+    }
+
+    function useSnapshot(use) {
+        const els = use.members;
+        if (!els.length) return null;
+        const ox = Math.min(...els.map(e => e.x)), oy = Math.min(...els.map(e => e.y));
+        return els.map(e => {
+            const data = {};
+            Object.keys(e).forEach(k => { if (!COMP_SKIP.includes(k)) data[k] = e[k]; });
+            return { cid: e.cid || e.id, rx: e.x - ox, ry: e.y - oy, data: JSON.parse(JSON.stringify(data)) };
+        });
+    }
+
+    /** Brings every use in line with the one just edited (the first that differs, the open page first) */
+    function syncComponents(project, preferMenu) {
+        const comps = Array.isArray(project.components) ? project.components : [];
+        comps.forEach(comp => {
+            const uses = componentUses(project, comp.id).filter(u => u.members.length);
+            if (!uses.length) return;
+            const want = JSON.stringify(comp.members || []);
+            uses.sort((a, b) => (b.menu === preferMenu) - (a.menu === preferMenu));
+            const edited = uses.find(u => JSON.stringify(useSnapshot(u)) !== want);
+            if (!edited) return;
+            comp.members = useSnapshot(edited);
+            const target = JSON.stringify(comp.members);
+            uses.forEach(u => {
+                if (u === edited || JSON.stringify(useSnapshot(u)) === target) return;
+                const els = u.members;
+                const ox = Math.min(...els.map(e => e.x)), oy = Math.min(...els.map(e => e.y));
+                const byCid = new Map(els.map(e => [e.cid || e.id, e]));
+                const keep = new Set();
+                let at = Math.max(...els.map(e => u.menu.elements.indexOf(e)));
+                comp.members.forEach(mb => {
+                    let e = byCid.get(mb.cid);
+                    const fresh = JSON.parse(JSON.stringify(mb.data));
+                    if (e) {
+                        Object.keys(e).forEach(k => { if (!COMP_SKIP.includes(k)) delete e[k]; });
+                        Object.assign(e, fresh, { x: ox + mb.rx, y: oy + mb.ry });
+                    } else {
+                        e = Object.assign(fresh, { id: uid((fresh.type || 'e')[0]), group: u.group.id, cid: mb.cid, x: ox + mb.rx, y: oy + mb.ry, hidden: false, locked: false });
+                        u.menu.elements.splice(++at, 0, e);
+                    }
+                    keep.add(e);
+                });
+                u.menu.elements = u.menu.elements.filter(e => e.group !== u.group.id || keep.has(e));
+            });
+        });
+    }
+
+    /** The group becomes a component (its first use) */
+    function makeComponent(project, menu, group) {
+        project.components = Array.isArray(project.components) ? project.components : [];
+        const members = menu.elements.filter(e => e.group === group.id);
+        members.forEach(e => { e.cid = e.cid || e.id; });
+        const comp = { id: uid('c'), name: group.name, origin: { x: Math.min(...members.map(e => e.x)), y: Math.min(...members.map(e => e.y)) }, members: [] };
+        comp.members = useSnapshot({ menu, group, members });
+        project.components.push(comp);
+        group.component = comp.id;
+        return comp;
+    }
+
+    /** A new use of the component on a page, where the component was made */
+    function insertComponent(project, menu, compId) {
+        const comp = (project.components || []).find(c => c.id === compId);
+        if (!comp) return null;
+        menu.groups = menu.groups || [];
+        const g = { id: uid('g'), name: comp.name, collapsed: false, visibility: [], repeat: normRepeat(null), component: comp.id };
+        menu.groups.push(g);
+        const ox = clamp(comp.origin ? comp.origin.x : 0, 0, Math.max(0, menu.width - 8));
+        const oy = clamp(comp.origin ? comp.origin.y : 0, 0, Math.max(0, menu.height - 8));
+        const made = comp.members.map(mb => Object.assign(JSON.parse(JSON.stringify(mb.data)), {
+            id: uid((mb.data.type || 'e')[0]), group: g.id, cid: mb.cid, x: ox + mb.rx, y: oy + mb.ry, hidden: false, locked: false
+        }));
+        menu.elements.push(...made);
+        return { group: g, elements: made };
     }
 
     /* ───────────── repeater: a group drawn N times, {i} = copy number ───────────── */
@@ -798,6 +888,6 @@
         exportZip(payload) { return invoke('gui_export', { payload }); }
     };
 
-    GS.Model = { TYPES, isPlayer, showsViewer, dollBox, ID_RE, DEFAULT_W, DEFAULT_H, MAX_SIDE, uid, clamp, int, num, slug, newMenu, newProject, newElement, normalize, validate, readImageFile, groupOf, effectiveVisibility, pruneGroups, normVisibility, groupOp, evalCondition, evalConditions, applyTextTokens, expandRepeats, normRepeat, addImage, imageGuiSize, pruneImages, History };
+    GS.Model = { TYPES, isPlayer, showsViewer, dollBox, ID_RE, DEFAULT_W, DEFAULT_H, MAX_SIDE, uid, clamp, int, num, slug, newMenu, newProject, newElement, normalize, validate, readImageFile, groupOf, effectiveVisibility, pruneGroups, normVisibility, groupOp, evalCondition, evalConditions, applyTextTokens, expandRepeats, normRepeat, syncComponents, makeComponent, insertComponent, componentUses, addImage, imageGuiSize, pruneImages, History };
     GS.Backend = Backend;
 })();

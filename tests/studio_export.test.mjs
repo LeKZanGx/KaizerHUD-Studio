@@ -115,6 +115,35 @@ for (const file of fs.readdirSync(SETS).filter((f) => f.endsWith('.json')).sort(
   if (m.elements.length !== 2) fail('repeat: export changed the project');
 }
 
+/* components: edit one use, the others follow (keeping their own place) */
+{
+  const p = M.newProject();
+  const a = p.menus[0];
+  const b = M.newMenu('shop', 'Shop'); p.menus.push(b);
+  const t = M.newElement('text', a); Object.assign(t, { x: 10, y: 10, w: 80, h: 12, text: 'Header' });
+  const k = M.newElement('button', a); Object.assign(k, { x: 100, y: 10, w: 30, h: 12, label: 'X', actions: ['close'] });
+  a.elements.push(t, k);
+  const g = M.groupOp(a, { action: 'create', element_ids: [t.id, k.id] });
+  const comp = M.makeComponent(p, a, a.groups.find((x) => x.id === g.group_id));
+  const use = M.insertComponent(p, b, comp.id);
+  use.elements.forEach((e) => { e.y += 100; });          // the second use sits lower
+  M.syncComponents(p, b);                                 // moving a whole use is not an edit
+  checked++;
+  if (t.text !== 'Header' || use.elements[0].y !== 110) fail('components: moving a use changed something');
+  t.text = 'New header'; t.color = '#ff0000';            // edit the first use
+  M.syncComponents(p, a);
+  const t2 = b.elements.find((e) => e.cid === t.cid);
+  if (!t2 || t2.text !== 'New header' || t2.color !== '#ff0000') fail('components: the edit did not reach the other use');
+  if (t2 && t2.y !== 110) fail('components: the other use lost its place');
+  const extra = M.newElement('text', a); Object.assign(extra, { x: 10, y: 24, w: 60, h: 10, text: 'Sub', group: g.group_id });
+  a.elements.push(extra);
+  M.syncComponents(p, a);
+  if (b.elements.filter((e) => e.group === use.group.id).length !== 3) fail('components: a member added to one use is missing in the other');
+  a.elements = a.elements.filter((e) => e !== k);
+  M.syncComponents(p, a);
+  if (b.elements.some((e) => e.cid === k.cid)) fail('components: a member removed from one use is still in the other');
+}
+
 /* Studio preview conditions answer like the plugin's ConditionEval */
 {
   const vals = { '%rank%': 'VIP', '%lvl%': '12', '%bal%': '$1,250', '%empty%': '' };
