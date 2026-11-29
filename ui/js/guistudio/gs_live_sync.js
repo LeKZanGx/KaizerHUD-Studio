@@ -1,11 +1,14 @@
 /* ========================================
    GUI Studio — KaizerLive Sync
-   Sends the menus to the KaizerUI plugin while you edit: menus players have open update at once.
-   - Link once with the code from /kui link (gives a key + secret, kept on this computer).
-   - Every request is signed: HMAC-SHA256(secret, method \n path \n time \n body).
-   - The desktop app sends through Rust (live_request); a browser (dev mode) uses fetch.
-   - Only menus whose pictures match the pack players have are sent (pack signature); a changed
-     picture needs a normal Export.
+   Send menus to the KaizerUI plugin while you edit.
+   - Draft (auto-sync / Push draft): only players with kaizerui.live see it, in place, at once.
+     Changed pictures go to them as a temporary pack first (no export, no /iazip).
+   - Publish: everyone gets it — menus + backups on the server, the Java pack into the pack host's folder
+     (+ its reload command), the Bedrock pack for players' next join.
+   - Pull: merge menu files edited on the server back into this project.
+   - Link once with the code from /kui link (key + secret kept on this computer); every request is signed
+     with HMAC-SHA256(secret, method \n path \n time \n body). The desktop app sends through Rust
+     (live_request); a browser (dev mode) uses fetch.
    ======================================== */
 (function () {
     'use strict';
@@ -17,17 +20,19 @@
     const DEBOUNCE_MS = 400;
 
     const state = {
-        conf: load(),          // { url, key, secret, server, auto }
+        conf: load(),          // { url, key, secret, server, auto, pictures }
         status: 'off',         // off | ok | warn | bad | busy
         message: 'Not linked',
-        lastStatus: null,      // last /api/status answer
+        lastStatus: null,
         pushing: false,
         queued: false,
-        timer: 0
+        timer: 0,
+        quiet: false           // our own project change (publish / pull): do not auto-push it
     };
 
+    function defaults() { return { url: '', key: '', secret: '', server: '', auto: true, pictures: true }; }
     function load() {
-        try { return Object.assign({ url: '', key: '', secret: '', server: '', auto: true }, JSON.parse(localStorage.getItem(STORE) || '{}')); } catch (e) { return { url: '', key: '', secret: '', server: '', auto: true }; }
+        try { return Object.assign(defaults(), JSON.parse(localStorage.getItem(STORE) || '{}')); } catch (e) { return defaults(); }
     }
     function save() { try { localStorage.setItem(STORE, JSON.stringify(state.conf)); } catch (e) { /* ignore */ } }
     const linked = () => !!(state.conf.url && state.conf.key && state.conf.secret);
@@ -79,11 +84,16 @@
         state.status = kind;
         state.message = message;
         const btn = document.getElementById('gs-btn-live');
-        if (!btn) return;
-        btn.dataset.live = kind;
-        btn.title = `Live Sync — ${message}`;
-        btn.classList.toggle('active', linked() && state.conf.auto);
+        if (btn) {
+            btn.dataset.live = kind;
+            btn.title = `Live Sync — ${message}`;
+            btn.classList.toggle('active', linked() && state.conf.auto);
+        }
+        const msg = document.getElementById('gs-live-msg');
+        if (msg) msg.textContent = message;
     }
+    const clock = () => new Date().toLocaleTimeString();
+    const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
     /* ───────────── actions ───────────── */
 
@@ -110,12 +120,26 @@
         return r.json;
     }
 
+    function failed(r, manual) {
+        const m = r.status === 401 ? 'The server does not know this Studio any more (/kui unlink?) — link again' : (r.json.message || `HTTP ${r.status}`);
+        setStatus(r.status === 409 ? 'warn' : 'bad', m);
+        if (manual) GS.toast(m, 'error');
+    }
+
+    /** Draft pictures: the Java pack for the menus as they are now, to kaizerui.live players */
+    async function pushPictures(manual) {
+        setStatus('busy', 'Sending pictures…');
+        const pack = await GS.Export.buildLivePack(E().project);
+        const r = await request('POST', '/api/sync/pack', { files: pack.files, signature: pack.signature });
+        if (!r.json.ok) { failed(r, manual); return false; }
+        return true;
+    }
+
     /**
-     * Sends every menu now. `manual` = show the result as a toast too.
-     * `adopt` = the pack on the server is already this project's (e.g. exported by an older Studio without a
-     * pack signature): send anyway, and the server takes this signature from now on.
+     * Draft: every menu to kaizerui.live players. `manual` = also toast the result.
+     * Changed pictures are sent first as a draft pack (when "Send changed pictures" is on).
      */
-    async function push(manual, adopt) {
+    async function push(manual) {
         if (!linked()) { if (manual) GS.toast('Live Sync is not linked yet', 'error'); return; }
         if (state.pushing) { state.queued = true; return; }
         let live;
@@ -127,23 +151,21 @@
             return;
         }
         state.pushing = true;
-        setStatus('busy', 'Sending…');
+        setStatus('busy', 'Sending draft…');
         try {
-            const r = await request('POST', '/api/sync/menus', { menus: live.menus, studio: live.studio, signature: live.signature, force: !!adopt });
+            const send = () => request('POST', '/api/sync/menus', { project: E().project.liveId, menus: live.menus, signature: live.signature });
+            let r = await send();
+            if (!r.json.ok && r.json.error === 'pack_changed' && state.conf.pictures) {
+                if (!(await pushPictures(manual))) return;
+                setStatus('busy', 'Sending draft…');
+                r = await send();
+            }
             if (r.json.ok) {
-                const t = new Date().toLocaleTimeString();
-                const msg = `Synced ${t} · ${live.menus.length} menu${live.menus.length === 1 ? '' : 's'}` + (r.json.refreshed ? ` · ${r.json.refreshed} open menu${r.json.refreshed === 1 ? '' : 's'} updated` : '');
+                const msg = `Draft ${clock()} · ${plural(live.menus.length, 'menu')}` + (r.json.refreshed ? ` · ${plural(r.json.refreshed, 'open menu')} updated` : '') + ' · testers only — Publish for everyone';
                 setStatus('ok', msg);
                 if (manual) GS.toast(msg, 'ok');
-            } else if (r.json.error === 'pack_changed') {
-                setStatus('warn', r.json.message);
-                if (manual) GS.toast(r.json.message, 'error');
-            } else if (r.status === 401) {
-                setStatus('bad', 'The server forgot this link (/kui unlink?) — link again');
-                if (manual) GS.toast('The server does not know this Studio any more — link again', 'error');
             } else {
-                setStatus('bad', r.json.message || `HTTP ${r.status}`);
-                if (manual) GS.toast(r.json.message || `HTTP ${r.status}`, 'error');
+                failed(r, manual);
             }
         } catch (err) {
             setStatus('bad', err.message);
@@ -155,16 +177,124 @@
     }
 
     function schedule() {
-        if (!linked() || !state.conf.auto) return;
+        if (state.quiet || !linked() || !state.conf.auto) return;
         clearTimeout(state.timer);
         state.timer = setTimeout(() => push(false), DEBOUNCE_MS);
+    }
+
+    /** A project change made by Live Sync itself (no auto-push for it) */
+    function quietChange() {
+        state.quiet = true;
+        try { E().changed(); } finally { state.quiet = false; }
+    }
+
+    /** Publish: everyone gets it. Builds like Export (pack version + 1) and sends everything. */
+    async function publish() {
+        if (!linked()) { GS.toast('Live Sync is not linked yet', 'error'); return null; }
+        const p = E().project;
+        const before = { packUuids: p.packUuids, packVersion: p.packVersion };
+        setStatus('busy', 'Building packs…');
+        let out;
+        try {
+            out = await GS.Export.build(p);
+        } catch (err) {
+            Object.assign(p, before);
+            setStatus('warn', 'Fix the problems shown in Export first');
+            GS.toast(err.message, 'error');
+            return null;
+        }
+        setStatus('busy', 'Publishing…');
+        const payload = {
+            project: p.liveId,
+            menus: out.menuFiles,
+            studio: out.studioYml,
+            signature: out.signature,
+            javaPack: out.javaStandalone,
+            host: { id: out.packHost, dir: out.hostDir, extra: out.hostExtra },
+            bedrock: { files: out.bedrockPack }
+        };
+        try {
+            const r = await request('POST', '/api/publish', payload);
+            if (!r.json.ok) { Object.assign(p, before); failed(r, true); return null; }
+            quietChange();   // pack version changed: the project needs saving
+            const j = r.json;
+            const parts = [`Published ${clock()} · ${plural(j.menus, 'menu')}`];
+            if (j.removed && j.removed.length) parts.push(`removed ${j.removed.join(', ')}`);
+            if (j.hostCommand) parts.push(`ran ${j.hostCommand}`);
+            setStatus('ok', parts.join(' · '));
+            GS.toast(parts.join(' · '), 'ok');
+            return j;
+        } catch (err) {
+            Object.assign(p, before);
+            setStatus('bad', err.message);
+            GS.toast(err.message, 'error');
+            return null;
+        }
     }
 
     async function openInGame(player) {
         const menu = E().menu().id;
         const r = await request('POST', '/api/open', { menu, player });
         if (!r.json.ok) throw new Error(r.json.message || `HTTP ${r.status}`);
-        GS.toast(`Opened ${menu} for ${player}`, 'ok');
+        GS.toast(`Opened ${menu}${r.json.draft ? ' (draft)' : ''} for ${player}`, 'ok');
+    }
+
+    /* ───────────── pull (menu files edited on the server) ───────────── */
+
+    /** Reads the plugin YAML GUI Studio writes (key: JSON-value lines, elements list, string lists) */
+    function parseMenuYaml(text) {
+        const val = (v) => { v = v.trim(); if (v === '') return null; try { return JSON.parse(v); } catch (e) { return v; } };
+        const menu = { elements: [] };
+        let el = null, listKey = null;
+        String(text).split(/\r?\n/).forEach(line => {
+            if (!line.trim() || line.trim().startsWith('#')) return;
+            let m;
+            if ((m = /^  - id: (.*)$/.exec(line))) { el = { id: val(m[1]) }; menu.elements.push(el); listKey = null; return; }
+            if (el && (m = /^    ([a-z0-9-]+):\s?(.*)$/.exec(line))) { const v = val(m[2]); listKey = v === null ? m[1] : null; el[m[1]] = v === null ? [] : v; return; }
+            if (el && listKey && (m = /^      - (.*)$/.exec(line))) { const v = val(m[1]); if (typeof v === 'string') el[listKey].push(v); return; }
+            if ((m = /^([a-z0-9-]+):\s?(.*)$/.exec(line))) { el = null; listKey = null; if (m[1] !== 'elements') menu[m[1]] = val(m[2]); }
+        });
+        return menu;
+    }
+
+    const MENU_FIELDS = { title: 'title', command: 'command', width: 'width', height: 'height', 'refresh-ticks': 'refreshTicks', 'open-sound': 'openSound', 'next-page': 'nextPage', 'prev-page': 'prevPage', fullscreen: 'fullscreen' };
+    const EL_FIELDS = {
+        x: 'x', y: 'y', w: 'w', h: 'h', label: 'label', text: 'text', actions: 'actions', tooltip: 'tooltip', color: 'color',
+        'label-color': 'labelColor', 'label-scale': 'labelScale', scale: 'scale', align: 'align', item: 'item', 'close-on-click': 'closeOnClick',
+        'on-actions': 'onActions', 'off-actions': 'offActions', 'toggle-var': 'toggleVar', 'var-name': 'varName', 'default-value': 'defaultValue',
+        'prompt-title': 'promptTitle', prefix: 'prefix', suffix: 'suffix'
+    };
+
+    /** Merges the server's menu files into the project (only menus / elements this project has) */
+    async function pull() {
+        const r = await request('GET', '/api/menus');
+        if (!r.json.ok) throw new Error(r.json.message || `HTTP ${r.status}`);
+        const p = E().project;
+        let fields = 0, elements = 0;
+        const unknown = [];
+        E().checkpoint();
+        r.json.menus.forEach(({ id, yml }) => {
+            const m = p.menus.find(x => x.id === id);
+            if (!m) { unknown.push(id); return; }
+            const y = parseMenuYaml(yml);
+            Object.entries(MENU_FIELDS).forEach(([k, f]) => { if (y[k] != null && JSON.stringify(m[f]) !== JSON.stringify(y[k])) { m[f] = y[k]; fields++; } });
+            // elements by id; two with the same id are matched in order (first with first)
+            const queues = new Map();
+            m.elements.forEach(x => { if (!queues.has(x.id)) queues.set(x.id, []); queues.get(x.id).push(x); });
+            y.elements.forEach(ye => {
+                const q = queues.get(ye.id);
+                const e = q && q.shift();
+                if (!e) return;
+                let touched = false;
+                Object.entries(EL_FIELDS).forEach(([k, f]) => {
+                    if (ye[k] == null || !(f in e)) return;
+                    if (JSON.stringify(e[f]) !== JSON.stringify(ye[k])) { e[f] = ye[k]; fields++; touched = true; }
+                });
+                if (touched) elements++;
+            });
+        });
+        quietChange();
+        return { fields, elements, unknown };
     }
 
     /* ───────────── window ───────────── */
@@ -174,24 +304,28 @@
         let st = null, stErr = '';
         try { st = await fetchStatus(); } catch (err) { stErr = err.message; }
         const sigNow = (() => { try { return GS.Export.buildLive(E().project).signature; } catch (e) { return ''; } })();
-        const sigOk = st && st.signature && st.signature === sigNow;
+        const picturesOk = st && (st.signature === sigNow || st.draftSignature === sigNow);
         const players = st ? st.players.filter(p => !p.bedrock) : [];
+        const testers = st ? st.players.filter(p => p.tester).map(p => p.name) : [];
+        const host = (GS.Export.PACK_HOSTS[E().project.settings.packHost] || GS.Export.PACK_HOSTS.itemsadder).label;
         const body = `
             <div class="gs-summary">
               <div><span>Server</span><b>${esc(st ? st.server : state.conf.server || '—')}</b></div>
               <div><span>Address</span><b>${esc(state.conf.url.replace(/^https?:\/\//, ''))}</b></div>
-              <div><span>Menus on server</span><b>${st ? st.menus.length : '—'}</b></div>
+              <div><span>Menus on server</span><b>${st ? st.menus.length : '—'}${st && st.drafts ? ` <em class="gs-muted">+ ${st.drafts} draft</em>` : ''}</b></div>
               <div><span>Players online</span><b>${st ? st.players.length : '—'}</b></div>
             </div>
             ${stErr ? `<div class="gs-problems error"><b>Cannot reach the server:</b> ${esc(stErr)}</div>` : ''}
-            ${st && !sigOk ? `<div class="gs-problems"><b>${st.signature ? 'Pictures differ from the pack players have.' : 'The server cannot tell which pack its players have.'}</b><br>
-                ${st.signature ? 'Export (menus + pack) and install it on the server' : 'Its menus come from an export by an older Studio. Export once (menus + pack) and install it'}; after that, layout, text and action changes are sent live.
-                <div class="gs-row-actions"><button class="ghost-btn small" data-live="adopt" title="Only when the pictures have not changed since the pack on the server was exported — otherwise players see the wrong pictures until you export">The pack on the server is up to date — sync anyway</button></div></div>` : ''}
-            <p class="gs-muted">Java players see layout, text, action and motion changes at once — open menus update in place. Changed pictures and the Bedrock layout still need an Export.</p>
+            ${st && !picturesOk ? `<div class="gs-problems"><b>Pictures differ from what players have.</b> ${state.conf.pictures ? 'The next draft sends them to testers first; Publish gives them to everyone.' : 'Turn on "Send changed pictures", or Publish.'}</div>` : ''}
             <fieldset class="gs-fieldset">
-              <legend>Sync</legend>
+              <legend>Draft — testers only (${testers.length ? esc(testers.join(', ')) : 'nobody online has kaizerui.live'})</legend>
               <label class="gs-check"><input type="checkbox" id="gs-live-auto" ${state.conf.auto ? 'checked' : ''}> <span><b>Auto-sync</b> <em>— send every change while you edit</em></span></label>
+              <label class="gs-check"><input type="checkbox" id="gs-live-pics" ${state.conf.pictures ? 'checked' : ''}> <span><b>Send changed pictures</b> <em>— a temporary pack for testers (no export, no /iazip)</em></span></label>
               <div class="gs-muted small" id="gs-live-msg">${esc(state.message)}</div>
+            </fieldset>
+            <fieldset class="gs-fieldset">
+              <legend>Publish — everyone</legend>
+              <div class="gs-muted small">Writes the menus (backups in <code>plugins/KaizerUI/backups/</code>, removed pages moved there), puts the Java pack into the ${esc(host)} folder and runs its reload, and gives Bedrock players the new look when they rejoin${st && st.geyser === false ? ' — <b>Geyser is not on this server: copy the Bedrock pack to your proxy</b>' : ''}.</div>
             </fieldset>
             <fieldset class="gs-fieldset">
               <legend>Open in game</legend>
@@ -200,28 +334,40 @@
                 <button class="ghost-btn" data-live="open" ${players.length ? '' : 'disabled'}>Open "${esc(E().menu().id)}"</button>
               </div>
             </fieldset>`;
-        await GS.modal('Live Sync', body, [['unlink', 'Unlink'], ['close', 'Close'], ['push', 'Push now', 'primary']], {
-            onOpen: (root) => {
+        await GS.modal('Live Sync', body, [['unlink', 'Unlink'], ['pull', 'Pull from server'], ['close', 'Close'], ['push', 'Push draft'], ['publish', 'Publish', 'primary']], {
+            wide: true,
+            onOpen: (root, done) => {
                 root.querySelector('#gs-live-auto').addEventListener('change', (ev) => {
                     state.conf.auto = ev.target.checked; save();
                     setStatus(state.status, state.message);
                     if (state.conf.auto) schedule();
                 });
-                const ad = root.querySelector('[data-live="adopt"]');
-                if (ad) ad.addEventListener('click', async () => {
-                    ad.disabled = true;
-                    await push(true, true);
-                    if (state.status === 'ok') ad.closest('.gs-problems').remove(); else ad.disabled = false;
-                    const msg = root.querySelector('#gs-live-msg');
-                    if (msg) msg.textContent = state.message;
-                });
+                root.querySelector('#gs-live-pics').addEventListener('change', (ev) => { state.conf.pictures = ev.target.checked; save(); });
                 const ob = root.querySelector('[data-live="open"]');
                 if (ob) ob.addEventListener('click', () => openInGame(root.querySelector('#gs-live-player').value).catch(err => GS.toast(err.message, 'error')));
-                root.addEventListener('click', (ev) => {
+                // footer: keep the window open while working (the modal closes on any footer button otherwise)
+                root.addEventListener('click', async (ev) => {
                     const b = ev.target.closest('[data-btn]');
-                    if (!b) return;
-                    if (b.dataset.btn === 'push') push(true);
-                    if (b.dataset.btn === 'unlink') { unlink(); GS.toast('Live Sync unlinked on this computer (the server still knows it until /kui unlink)'); }
+                    if (!b || b.dataset.btn === 'close') return;
+                    ev.stopPropagation();
+                    const all = root.querySelectorAll('[data-btn]');
+                    all.forEach(x => { x.disabled = true; });
+                    try {
+                        if (b.dataset.btn === 'push') await push(true);
+                        if (b.dataset.btn === 'publish') {
+                            const ok = await (window.kzConfirm ? window.kzConfirm('Publish to every player?\n\nMenus are written on the server (old ones backed up), the Java pack goes to the pack host and Bedrock players get the new look when they rejoin.') : Promise.resolve(true));
+                            if (ok) await publish();
+                        }
+                        if (b.dataset.btn === 'pull') {
+                            const res = await pull();
+                            GS.toast(`Pulled ${plural(res.fields, 'change')} in ${plural(res.elements, 'element')}` + (res.unknown.length ? ` · not in this project: ${res.unknown.join(', ')}` : ''), 'ok');
+                        }
+                        if (b.dataset.btn === 'unlink') { unlink(); GS.toast('Live Sync unlinked on this computer (the server still knows it until /kui unlink)'); done(null); }
+                    } catch (err) {
+                        GS.toast(err.message, 'error');
+                    } finally {
+                        all.forEach(x => { x.disabled = false; });
+                    }
                 }, true);
             }
         });
@@ -259,7 +405,6 @@
                         err.hidden = false;
                     } finally { btn.disabled = false; }
                 };
-                // keep the window open while linking (the modal closes on any footer button otherwise)
                 root.addEventListener('click', (ev) => {
                     const b = ev.target.closest('[data-btn="link"]');
                     if (!b) return;
@@ -278,14 +423,14 @@
     function init() {
         const ed = E();
         if (!ed) return;
-        // every change in the editor (also undo / redo) → send after a short pause
+        // every change in the editor (also undo / redo) → a draft after a short pause
         const prev = ed.onChange;
         ed.onChange = function () { if (prev) prev.apply(this, arguments); schedule(); };
         setStatus(linked() ? 'ok' : 'off', linked() ? `Linked to ${state.conf.server || state.conf.url}` : 'Not linked');
         if (linked()) fetchStatus().then(() => setStatus('ok', `Linked to ${state.conf.server || state.conf.url}`)).catch(err => setStatus('bad', err.message));
     }
 
-    GS.Live = { open, push, link, unlink, state };
+    GS.Live = { open, push, publish, pull, link, unlink, parseMenuYaml, state };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
 })();

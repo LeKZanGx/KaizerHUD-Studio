@@ -105,8 +105,14 @@
                 packHost: 'itemsadder'
             },
             packUuids: null,
-            packVersion: 0
+            packVersion: 0,
+            // Live Sync: which project published which menu files on a server (renamed / removed pages)
+            liveId: newLiveId()
         };
+    }
+
+    function newLiveId() {
+        return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
     }
 
     function newElement(type, menu) {
@@ -200,6 +206,7 @@
         p = p && typeof p === 'object' ? p : {};
         const out = Object.assign(d, p);
         out.kind = 'kaizer-gui';
+        out.liveId = typeof out.liveId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(out.liveId) ? out.liveId : newLiveId();
         out.namespace = slug(out.namespace, 'kaizerui');
         out.images = out.images && typeof out.images === 'object' ? out.images : {};
         out.cursor = Object.assign(newProject().cursor, out.cursor || {});

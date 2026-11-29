@@ -2089,6 +2089,45 @@ ${creditText}`;
         return { menus: f.menus, studio: f.studio, signature: f.signature };
     }
 
+    /** The Java pack's content (pictures as glyphs + fonts), without pack.mcmeta */
+    async function javaPackFiles(p, files) {
+        const ns = p.namespace;
+        const { glyphs, cursorSrc } = files;
+        const out = [];
+        const providers = [];
+        for (const g of glyphs.all()) {
+            let png;
+            if (g.imageId === '__cursor') png = await renderPng(cursorSrc ? cursorSrc.data : defaultCursorPng(), g.w, g.h, null, true);
+            else {
+                const d = g.detail || 1;
+                const t = g.tile ? { x: g.tile.x * d, y: g.tile.y * d, w: g.tile.w * d, h: g.tile.h * d } : null;
+                png = await renderPng(p.images[g.imageId].data, g.fullW * d, g.fullH * d, t, true);
+            }
+            out.push({ path: `assets/${ns}/textures/gui/${g.file}.png`, base64: png });
+            providers.push({ type: 'bitmap', file: `${ns}:gui/${g.file}.png`, ascent: g.ascent, height: g.h, chars: [String.fromCodePoint(g.cp)] });
+        }
+        out.push({ path: `assets/${ns}/font/gui.json`, text: JSON.stringify({ providers }, null, 2) + '\n' });
+        if (p.menus.some(m => m.elements.some(e => !e.hidden && M().isPlayer(e)))) {
+            // Player Head / Model: one white pixel per row (see SKIN_ROWS) + spaces
+            out.push({ path: `assets/${ns}/textures/gui/kz_px.png`, base64: whitePixelPng() });
+            const rows = [];
+            for (let r = 0; r < SKIN_ROWS; r++) rows.push({ type: 'bitmap', file: `${ns}:gui/kz_px.png`, ascent: 1 - r, height: 1, chars: [String.fromCodePoint(0xE000 + r)] });
+            const adv = {};
+            Object.entries(SKIN_SPACES).forEach(([ch, a]) => { adv[JSON.parse('"' + ch + '"')] = a; });
+            rows.push({ type: 'space', advances: adv });
+            out.push({ path: `assets/${ns}/font/${SKIN_FONT}.json`, text: JSON.stringify({ providers: rows }, null, 2) + '\n' });
+        }
+        return out;
+    }
+
+    /** Live Sync: the Java pack (standalone, with pack.mcmeta) for the menus as they are now — draft pictures */
+    async function buildLivePack(project) {
+        assertValid(project);
+        const files = pluginFiles(project);
+        const content = await javaPackFiles(project, files);
+        return { files: [{ path: 'pack.mcmeta', text: packMcmeta(`KaizerUI menus (${project.namespace}) — Live draft`) }].concat(content), signature: files.signature };
+    }
+
     async function build(project) {
         const p = project;
         const problems = assertValid(p);
@@ -2105,31 +2144,11 @@ ${creditText}`;
 
         /* Java pack */
         const host = PACK_HOSTS[p.settings.packHost] || PACK_HOSTS.itemsadder;
-        const javaPack = [];
-        if (host.mcmeta) javaPack.push({ path: 'pack.mcmeta', text: packMcmeta(`KaizerUI menus (${ns})`) });
-        const providers = [];
-        for (const g of glyphs.all()) {
-            let png;
-            if (g.imageId === '__cursor') png = await renderPng(cursorSrc ? cursorSrc.data : defaultCursorPng(), g.w, g.h, null, true);
-            else {
-                const d = g.detail || 1;
-                const t = g.tile ? { x: g.tile.x * d, y: g.tile.y * d, w: g.tile.w * d, h: g.tile.h * d } : null;
-                png = await renderPng(p.images[g.imageId].data, g.fullW * d, g.fullH * d, t, true);
-            }
-            javaPack.push({ path: `assets/${ns}/textures/gui/${g.file}.png`, base64: png });
-            providers.push({ type: 'bitmap', file: `${ns}:gui/${g.file}.png`, ascent: g.ascent, height: g.h, chars: [String.fromCodePoint(g.cp)] });
-        }
-        javaPack.push({ path: `assets/${ns}/font/gui.json`, text: JSON.stringify({ providers }, null, 2) + '\n' });
-        if (p.menus.some(m => m.elements.some(e => !e.hidden && M().isPlayer(e)))) {
-            // Player Head / Model: one white pixel per row (see SKIN_ROWS) + spaces
-            javaPack.push({ path: `assets/${ns}/textures/gui/kz_px.png`, base64: whitePixelPng() });
-            const rows = [];
-            for (let r = 0; r < SKIN_ROWS; r++) rows.push({ type: 'bitmap', file: `${ns}:gui/kz_px.png`, ascent: 1 - r, height: 1, chars: [String.fromCodePoint(0xE000 + r)] });
-            const adv = {};
-            Object.entries(SKIN_SPACES).forEach(([ch, a]) => { adv[JSON.parse('"' + ch + '"')] = a; });
-            rows.push({ type: 'space', advances: adv });
-            javaPack.push({ path: `assets/${ns}/font/${SKIN_FONT}.json`, text: JSON.stringify({ providers: rows }, null, 2) + '\n' });
-        }
+        const javaContent = await javaPackFiles(p, files);
+        const mcmeta = { path: 'pack.mcmeta', text: packMcmeta(`KaizerUI menus (${ns})`) };
+        const javaPack = (host.mcmeta ? [mcmeta] : []).concat(javaContent);
+        // the same pack as one standalone zip (Live Sync: served by the plugin or written into the host folder)
+        const javaStandalone = [mcmeta].concat(javaContent);
 
         /* Bedrock pack */
         const bedrockPack = [];
@@ -2253,7 +2272,12 @@ ${creditText}`;
         root.push({ path: 'README_KaizerUI.txt', text: readme(p, javaPackName, bedrockPackPath) });
 
         return {
-            root, javaPack, bedrockPack, javaPackName, bedrockPackPath,
+            root, javaPack, bedrockPack, javaPackName, bedrockPackPath, javaStandalone,
+            signature: files.signature,
+            menuFiles: files.menus,
+            studioYml: files.studio,
+            hostDir: host.dir ? host.dir(ns) : null,
+            hostExtra: host.extraFiles ? host.extraFiles(ns, p.packVersion) : [],
             fileName: `KaizerUI_${ns}.zip`,
             packHost: p.settings.packHost || 'itemsadder',
             warnings: problems.filter(x => x.level !== 'error'),
@@ -2261,5 +2285,5 @@ ${creditText}`;
         };
     }
 
-    GS.Export = { PACK_HOSTS, buildLive, bedrockScale, BEDROCK_MAX_W, BEDROCK_MAX_H, build, bedrockMarker, slotMarker, bedrockSlots, hexToRgb, defaultCursorPng, menuYaml, bedrockUiFiles, serverFormJson, bedrockMotion };
+    GS.Export = { PACK_HOSTS, buildLive, buildLivePack, bedrockScale, BEDROCK_MAX_W, BEDROCK_MAX_H, build, bedrockMarker, slotMarker, bedrockSlots, hexToRgb, defaultCursorPng, menuYaml, bedrockUiFiles, serverFormJson, bedrockMotion };
 })();

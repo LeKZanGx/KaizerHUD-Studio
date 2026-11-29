@@ -81,12 +81,20 @@ final class JavaMenus implements Listener {
      * A new studio.yml (cursor, font, camera settings) needs a fresh session, so those are reopened instead.
      * Returns how many menus are being refreshed.
      */
-    int refreshOpen(boolean studioChanged) {
+    int refreshOpen(boolean studioChanged) { return refreshOpen(studioChanged, null, null); }
+
+    /**
+     * @param who  only these players (null = everyone with a menu open)
+     * @param ids  only sessions showing one of these menu ids (null = any)
+     */
+    int refreshOpen(boolean studioChanged, java.util.function.Predicate<Player> who, java.util.Set<String> ids) {
         int n = 0;
         for (JavaSession s : sessions.values()) {
             if (s.closed) continue;
             Player p = s.player;
-            MenuDef next = plugin.menu(s.menu.id);
+            if (who != null && !who.test(p)) continue;
+            if (ids != null && !ids.contains(s.menu.id.toLowerCase(java.util.Locale.ROOT))) continue;
+            MenuDef next = plugin.menuFor(p, s.menu.id);
             n++;
             Sched.entity(plugin, p, () -> {
                 if (!p.isOnline() || s.closed) return;
@@ -96,7 +104,7 @@ final class JavaMenus implements Listener {
                     s.closeForInput();
                     open(p, next);
                 } else {
-                    s.switchTo(next);
+                    s.refresh(next);   // false while a roulette spins: the next push shows it
                 }
             });
         }

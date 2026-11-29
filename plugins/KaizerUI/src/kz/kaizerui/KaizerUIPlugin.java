@@ -156,6 +156,16 @@ public final class KaizerUIPlugin extends JavaPlugin implements Listener {
 
     MenuDef menu(String id) { return id == null ? null : menus.get(id.trim().toLowerCase(Locale.ROOT)); }
 
+    /** Live Sync testers (kaizerui.live) see the draft version of a menu when there is one */
+    MenuDef menuFor(Player p, String id) {
+        if (id == null) return null;
+        if (p != null && liveSync != null && p.hasPermission("kaizerui.live")) {
+            MenuDef d = liveSync.draft(id.trim().toLowerCase(Locale.ROOT));
+            if (d != null) return d;
+        }
+        return menu(id);
+    }
+
     Collection<MenuDef> menus() { return menus.values(); }
 
     MenuDef.Studio studio() { return studio; }
@@ -503,7 +513,7 @@ public final class KaizerUIPlugin extends JavaPlugin implements Listener {
         String label = msg.substring(1).split(" ", 2)[0].toLowerCase(Locale.ROOT);
         String id = commandAliases.get(label);
         if (id == null) return;
-        MenuDef m = menu(id);
+        MenuDef m = menuFor(e.getPlayer(), id);
         if (m == null) return;
         e.setCancelled(true);
         if (!e.getPlayer().hasPermission("kaizerui.use")) { e.getPlayer().sendMessage(msg("no-permission")); return; }
@@ -512,6 +522,7 @@ public final class KaizerUIPlugin extends JavaPlugin implements Listener {
 
     @EventHandler
     public void onJoin(PlayerJoinEvent e) {
+        if (liveSync != null) liveSync.onJoin(e.getPlayer());
         String url = getConfig().getString("resource-pack.url", "");
         if (url.isBlank() || packId == null) return;
         Player p = e.getPlayer();

@@ -57,6 +57,17 @@ live-sync:
   port: 28420
   # The address you type in Studio (your domain or public IP, e.g. "mc.example.net"); only shown by /kui link.
   public-address: ""
+  # Only accept Studio from these IPs (empty = any). Example: ["203.0.113.7"]
+  allowed-ips: []
+  # Zip pack host (no ItemsAdder / Nexo / Oraxen / CraftEngine): Live Sync serves the published Java pack itself
+  # and sends it to players when they join. Players download it from public-address on the port above.
+  send-published-pack: true
+  # Run after Publish wrote the Java pack into the pack plugin's folder ("" = do it yourself).
+  publish-commands:
+    itemsadder: "iazip"
+    nexo: ""
+    oraxen: ""
+    craftengine: "ce reload all"
   # Also reload when menu files are uploaded another way (SFTP, a panel's file manager) — for hosts that
   # cannot give you another port. Open menus update the same way.
   watch-folder: false

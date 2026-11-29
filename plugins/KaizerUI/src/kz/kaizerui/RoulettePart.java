@@ -32,6 +32,9 @@ final class RoulettePart {
     private DisplayHandle needleDisplay;
     private ScheduledTask spinTask;
     private boolean spinning;
+
+    /** true while the reel turns (Live Sync waits instead of rebuilding the menu under it) */
+    boolean isSpinning() { return spinning; }
     private final List<MenuDef.Reward> idleStrip = new ArrayList<>();
     private List<MenuDef.Reward> activeStrip;
     private MenuDef.Reward pendingWinner;

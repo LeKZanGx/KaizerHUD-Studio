@@ -273,6 +273,22 @@ final class JavaSession {
         build(next);
     }
 
+    /**
+     * Live Sync: shows a new version of the open menu in place — no opening / entrance animation,
+     * scroll positions kept, no close event. Returns false (nothing done) while a roulette spins.
+     */
+    boolean refresh(MenuDef next) {
+        if (closed) return false;
+        for (RoulettePart rp : roulettes.values()) if (rp.isSpinning()) return false;
+        Map<String, double[]> scroll = new HashMap<>();
+        scrollOffsets.forEach((k, v) -> scroll.put(k, v.clone()));
+        clearMenu();
+        scrollOffsets.putAll(scroll);
+        this.menu = next;
+        build(next, true);
+        return true;
+    }
+
     void close() {
         close(MenuCloseEvent.Reason.API);
     }
@@ -429,7 +445,10 @@ final class JavaSession {
 
     /* ───────────── layout ───────────── */
 
-    private void build(MenuDef m) {
+    private void build(MenuDef m) { build(m, false); }
+
+    /** @param skipIntro Live Sync refresh: no page opening and element entrances, loops keep going */
+    private void build(MenuDef m, boolean skipIntro) {
         double d = studio.distance;
         menuDist = Math.max(0.25, d);
         double fov = Math.max(30, Math.min(110, plugin.fovOf(player)));
@@ -449,8 +468,9 @@ final class JavaSession {
             minX = 0; minY = 0; maxX = m.width; maxY = m.height;
         }
         center = cam.clone().add(f.clone().multiply(d));
-        openClip = m.open;
-        animTick = 0;
+        openClip = skipIntro ? null : m.open;
+        // a minute in: every entrance has finished, loops are mid-cycle
+        animTick = skipIntro ? 20L * 60 : 0;
         menuState = openClip != null ? openClip.sample(0) : Motion.rest();
         for (MenuDef.Element e : m.elements) {
             if (openClip != null || e.animated()) {
@@ -1543,7 +1563,7 @@ final class JavaSession {
         lastScrollMs = now;
         String target = dir > 0 ? menu.nextPage : menu.prevPage;
         if (target == null || target.isEmpty()) return;
-        MenuDef next = plugin.menu(target);
+        MenuDef next = plugin.menuFor(player, target);
         if (next == null) return;
         Actions.playSound(player, studio.clickSound);
         switchTo(next);

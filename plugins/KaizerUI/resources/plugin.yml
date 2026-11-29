@@ -22,6 +22,9 @@ permissions:
   kaizerui.use:
     description: Open menus with /kui open <menu> and the menus' own commands.
     default: true
+  kaizerui.live:
+    description: Live Sync tester — sees draft menus (and draft pictures) pushed from KaizerHUD Studio before they are published.
+    default: op
   kaizerui.admin:
     description: Reload, list, and open / close menus for other players.
     default: op

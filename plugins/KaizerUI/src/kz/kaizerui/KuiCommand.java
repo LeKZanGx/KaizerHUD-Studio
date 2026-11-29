@@ -23,10 +23,10 @@ final class KuiCommand implements TabExecutor {
         switch (sub) {
             case "open" -> {
                 if (args.length < 2) { usage(sender, label); return true; }
-                MenuDef m = plugin.menu(args[1]);
-                if (m == null) { sender.sendMessage(plugin.msg("no-menu", "%menu%", args[1])); return true; }
                 Player target = target(sender, args, 2, admin);
                 if (target == null) return true;
+                MenuDef m = plugin.menuFor(target, args[1]);
+                if (m == null) { sender.sendMessage(plugin.msg("no-menu", "%menu%", args[1])); return true; }
                 if (target == sender && !sender.hasPermission("kaizerui.use")) { sender.sendMessage(plugin.msg("no-permission")); return true; }
                 plugin.open(target, m);
             }
@@ -97,6 +97,7 @@ final class KuiCommand implements TabExecutor {
                 boolean on = ls != null && ls.listening();
                 sender.sendMessage(Texts.component("&bLive Sync: " + (on ? "&aon &7(listening on &f" + ls.listenAddress() + "&7, Studio uses &f" + ls.address() + "&7)" : "&coff")
                         + " &8· &7linked: &f" + (ls == null ? 0 : ls.linkedCount())
+                        + " &8· &7drafts: &f" + (ls == null ? 0 : ls.draftCount())
                         + " &8· &7pack signature: &f" + (plugin.studio() == null || plugin.studio().packSignature.isEmpty() ? "none (export once)" : plugin.studio().packSignature)));
             }
             default -> usage(sender, label);

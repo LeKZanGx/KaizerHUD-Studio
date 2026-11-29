@@ -320,6 +320,13 @@ public final class MenuDef {
         this.elements = Collections.unmodifiableList(els);
     }
 
+    /** A menu from YAML text (Live Sync drafts: nothing is written to disk) */
+    public static MenuDef fromYaml(String text, String fallbackId) throws org.bukkit.configuration.InvalidConfigurationException {
+        YamlConfiguration y = new YamlConfiguration();
+        y.loadFromString(text);
+        return new MenuDef(y, fallbackId);
+    }
+
     public static MenuDef load(File file) {
         YamlConfiguration y = YamlConfiguration.loadConfiguration(file);
         String fallback = file.getName().replaceFirst("\\.ya?ml$", "");
