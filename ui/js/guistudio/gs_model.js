@@ -755,6 +755,61 @@
         return out;
     }
 
+    /* ───────────── design review (hints, not errors) ─────────────
+       Things that work but players will trip over. Used by MCP gui_review_menu / validate_project. */
+    const EXIT_RE = /^(back|close|prev|next)$|^open:/i;
+
+    /** rough width in GUI px of a text line as Java draws it (placeholders count as 8 characters) */
+    function textWidth(text, scale) {
+        const lines = String(text || '').split('\n');
+        const w = (l) => l.replace(/[&§](#[0-9a-f]{6}|[0-9a-fk-or])/gi, '')
+            .replace(/%[^%\s]+%|\{[^{}]+\}/g, 'xxxxxxxx').length * 6;
+        return Math.max(...lines.map(w)) * (Number(scale) || 1);
+    }
+
+    function review(p, onlyMenu) {
+        const out = [];
+        const opened = new Set();
+        p.menus.forEach(m => {
+            if (m.nextPage) opened.add(m.nextPage);
+            if (m.prevPage) opened.add(m.prevPage);
+            m.elements.forEach(e => (e.actions || []).concat(e.onActions || [], e.offActions || []).forEach(a => {
+                const mm = /^open:([^?]+)/i.exec(String(a).trim());
+                if (mm) opened.add(mm[1].trim());
+            }));
+        });
+        p.menus.forEach((m, mi) => {
+            if (onlyMenu && m.id !== onlyMenu) return;
+            const els = expandRepeats(m).filter(e => !e.hidden);
+            const hint = (e, msg) => out.push({ level: 'hint', menu: m.id, element: e ? (e._copyOf || e.id) : undefined, msg: `${m.id}${e ? ' › ' + (e.name || e._copyOf || e.id) : ''}: ${msg}` });
+            if (mi > 0 && !m.command && !opened.has(m.id)) hint(null, 'no button, page link or command opens this page');
+            const clickable = els.filter(e => e.type === 'button' || e.type === 'input');
+            if (els.length && !clickable.some(e => (e.actions || []).some(a => EXIT_RE.test(String(a).trim())))) {
+                hint(null, 'no Back / Close / Open button — players can only leave with Esc (Java) or the form close (Bedrock)');
+            }
+            els.forEach(e => {
+                if (e.x + e.w < 0 || e.y + e.h < 0 || e.x > m.width || e.y > m.height) hint(e, 'is outside the page');
+                else if (e.x < 0 || e.y < 0 || e.x + e.w > m.width || e.y + e.h > m.height) hint(e, 'sticks out of the page');
+                if (e.type === 'button' && !(e.actions || []).length && !e.toggleVar && !e.togglePapi) hint(e, 'does nothing when clicked (no actions)');
+                if ((e.type === 'button' || e.type === 'input') && (e.w < 12 || e.h < 10)) hint(e, `is small to click (${e.w}×${e.h}) — 16×12 or more is easier`);
+                const txt = e.type === 'text' ? e.text : e.type === 'button' ? e.label : '';
+                const sc = e.type === 'text' ? e.scale : e.labelScale;
+                if (txt && textWidth(txt, sc) > e.w + 4) hint(e, `text may not fit (about ${Math.round(textWidth(txt, sc))} px wide in a ${e.w} px box)`);
+            });
+            for (let i = 0; i < clickable.length; i++) {
+                for (let j = i + 1; j < clickable.length; j++) {
+                    const a = clickable[i], b = clickable[j];
+                    const ow = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+                    const oh = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+                    if (ow > 0 && oh > 0 && ow * oh > 0.3 * Math.min(a.w * a.h, b.w * b.h)) {
+                        hint(b, `overlaps "${a.name || a.id}" — only the top one gets the click`);
+                    }
+                }
+            }
+        });
+        return out;
+    }
+
     /* ───────────── images ───────────── */
 
     function readImageFile(file) {
@@ -888,6 +943,6 @@
         exportZip(payload) { return invoke('gui_export', { payload }); }
     };
 
-    GS.Model = { TYPES, isPlayer, showsViewer, dollBox, ID_RE, DEFAULT_W, DEFAULT_H, MAX_SIDE, uid, clamp, int, num, slug, newMenu, newProject, newElement, normalize, validate, readImageFile, groupOf, effectiveVisibility, pruneGroups, normVisibility, groupOp, evalCondition, evalConditions, applyTextTokens, expandRepeats, normRepeat, syncComponents, makeComponent, insertComponent, componentUses, addImage, imageGuiSize, pruneImages, History };
+    GS.Model = { TYPES, isPlayer, showsViewer, dollBox, ID_RE, DEFAULT_W, DEFAULT_H, MAX_SIDE, uid, clamp, int, num, slug, newMenu, newProject, newElement, normalize, validate, review, readImageFile, groupOf, effectiveVisibility, pruneGroups, normVisibility, groupOp, evalCondition, evalConditions, applyTextTokens, expandRepeats, normRepeat, syncComponents, makeComponent, insertComponent, componentUses, addImage, imageGuiSize, pruneImages, History };
     GS.Backend = Backend;
 })();

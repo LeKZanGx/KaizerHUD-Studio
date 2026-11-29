@@ -1048,6 +1048,28 @@
         notify(`Updated ${params.target} animation`);
         return { ok: true, menu_id: m.id, target: params.target };
       }
+      if (method === 'gui.live') {
+        const L = GS.Live;
+        if (!L) throw new Error('Live Sync is not loaded in this window');
+        if (!L.linked()) throw new Error('Live Sync is not linked: run /kui link in game and enter the code in Live (toolbar)');
+        const act = params.action;
+        if (act === 'status') return await L.serverStatus();
+        if (act === 'push_draft') return await L.pushNow();
+        if (act === 'pull') return await L.pull();
+        if (act === 'open_in_game') {
+          if (!params.player) throw new Error('player is required');
+          await L.openInGame(String(params.player));
+          return { opened: E.menu().id, player: params.player };
+        }
+        if (act === 'publish') {
+          if (params.confirm !== true) throw new Error('publish needs confirm: true (after the user agreed)');
+          const r = await L.publish();
+          if (!r) throw new Error(L.state.message || 'Publish failed');
+          notify('Published with Live Sync');
+          return r;
+        }
+        throw new Error(`Unknown Live action: ${act}`);
+      }
       if (method === 'gui.group') {
         const m = E.project.menus.find((x) => x.id === params.menu_id);
         if (!m) throw new Error(`Menu not found: ${params.menu_id}`);

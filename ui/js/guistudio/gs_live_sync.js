@@ -285,6 +285,9 @@
                 const q = queues.get(ye.id);
                 const e = q && q.shift();
                 if (!e) return;
+                // a repeated group is written out with {i} filled in: its texts on the server are not the design
+                const g = GS.Model.groupOf(m, e);
+                if (g && g.repeat && (g.repeat.count > 1 || g.repeat.start !== 1)) return;
                 let touched = false;
                 Object.entries(EL_FIELDS).forEach(([k, f]) => {
                     if (ye[k] == null || !(f in e)) return;
@@ -430,7 +433,20 @@
         if (linked()) fetchStatus().then(() => setStatus('ok', `Linked to ${state.conf.server || state.conf.url}`)).catch(err => setStatus('bad', err.message));
     }
 
-    GS.Live = { open, push, publish, pull, link, unlink, parseMenuYaml, state };
+    /** For MCP: the server's /api/status (players, drafts, pack signature) */
+    async function serverStatus() {
+        if (!linked()) return { linked: false };
+        const r = await request('GET', '/api/status');
+        return Object.assign({ linked: true, url: state.conf.url }, r.json);
+    }
+
+    /** For MCP: push the draft and report how it went */
+    async function pushNow() {
+        await push(true);
+        return { status: state.status, message: state.message };
+    }
+
+    GS.Live = { open, push, pushNow, publish, pull, link, unlink, parseMenuYaml, state, serverStatus, openInGame, linked };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
 })();

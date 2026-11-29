@@ -39,7 +39,7 @@ import {
   groupOp,
   uid,
 } from './studio_bridge.mjs';
-import { studioPluginYaml } from './studio_export.mjs';
+import { studioPluginYaml, loadStudio } from './studio_export.mjs';
 
 const SERVER_INFO = { name: 'kaizer-studio-mcp', version: '2.0.0' };
 const SUPPORTED_PROTOCOLS = ['2025-03-26', '2024-11-05'];
@@ -653,6 +653,30 @@ const TOOLS = [
     },
   },
   {
+    name: 'gui_review_menu',
+    description: 'Design review of a GUI menu page, like a player would meet it: text that may not fit its box, buttons that do nothing or overlap, click targets too small, elements off the page, pages nothing opens, pages with no Back / Close. Run it after building or changing a page, fix what it lists, then look with studio_capture_preview (when GUI Studio is open). Omit menu_id to review every page.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string' },
+        menu_id: { type: 'string' },
+      },
+    },
+  },
+  {
+    name: 'gui_live',
+    description: 'KaizerLive Sync between the open GUI Studio and a Minecraft server running KaizerUI (GUI Studio must be open and linked with /kui link). action: status (server, online players, testers, drafts) | push_draft (send the menus as a draft: only players with kaizerui.live see it) | open_in_game (open the current page for an online player) | pull (merge menus edited on the server into the project) | publish (every player gets it, files are written on the server, ItemsAdder / CraftEngine reload runs). Publish changes the live server: ask the user first and pass confirm: true only when they said yes.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['status', 'push_draft', 'open_in_game', 'pull', 'publish'] },
+        player: { type: 'string', description: 'open_in_game: the player name' },
+        confirm: { type: 'boolean', description: 'publish: true only after the user agreed' },
+      },
+      required: ['action'],
+    },
+  },
+  {
     name: 'get_ui_flow',
     description: 'Inspect navigation graph (nodes, edges, brokenLinks, orphanPages) across all menus in a GUI project.',
     inputSchema: {
@@ -728,6 +752,60 @@ const TOOLS = [
     },
   },
 ];
+
+const SERVER_INSTRUCTIONS = `KaizerHUD Studio MCP: build Minecraft menus (GUI Studio: Java hologram + Bedrock form from one design) and HUDs.
+
+How to work on a GUI menu:
+1. studio_status first. When GUI Studio is open, every change shows live (Ctrl+Z undoes it); otherwise project files are edited.
+2. Build with upsert_menu / add_element / gui_batch_elements. Read kaizer://docs/design_system for layout and style.
+3. After each page: gui_review_menu, fix what it lists, then studio_capture_preview to look at it. Repeat until it reads well.
+4. validate_project before export_plugin_yaml (same YAML GUI Studio exports).
+
+Rules that save work:
+- Same PAPI visibility for several elements (VIP-only parts, a locked section): put them in ONE group with gui_group and give the group the condition, not each element.
+- Lists and grids (top 10, shop rows, warps): one row grouped, then gui_group update repeat {count, cols, dx, dy}; write {i} in its texts / placeholders / actions (1, 2, 3…).
+- A header or nav bar used on many pages: group it; the user can make it a Component in GUI Studio so it is edited once.
+- Daily rewards / free spins: button actions cooldown:24h@key and limit:3/day@key; show time left with {cooldown:key}.
+- Bars and timers in text: {bar:%value%/%max%:20:&a■:&8■} and {countdown:daily 20:00|Live now!}.
+- Every page needs a way out (back / close / open:<menu>) and every page needs a way in (a button, page link or command).
+- KaizerLive Sync (gui_live): push_draft is safe (testers only). publish changes the live server — ask the user and pass confirm: true only after they agree.`;
+
+const PROMPTS = [
+  {
+    name: 'build_menu',
+    description: 'Build a complete GUI menu page (shop, warps, kits, main hub, leaderboard…) and review it',
+    arguments: [
+      { name: 'kind', description: 'What the page is for, e.g. "shop with 8 items", "warps", "daily rewards", "top 10 kills"', required: true },
+      { name: 'style', description: 'Look and feel, e.g. "dark fantasy", "clean modern", "pixel retro"', required: false },
+    ],
+  },
+  {
+    name: 'review_menu',
+    description: 'Review a GUI menu page and fix the problems found',
+    arguments: [{ name: 'menu_id', description: 'The page id (empty = the open page)', required: false }],
+  },
+  {
+    name: 'vip_section',
+    description: 'Make part of a menu visible only to players who meet a condition (rank, level, permission)',
+    arguments: [{ name: 'condition', description: 'e.g. "%vault_rank% is VIP", "level 20+", "permission kaizer.vip"', required: true }],
+  },
+];
+
+function promptMessages(name, args) {
+  const a = args || {};
+  if (name === 'build_menu') {
+    return `Build a GUI Studio menu page: ${a.kind || 'a main hub'}${a.style ? `, style: ${a.style}` : ''}.
+Steps: studio_status → read kaizer://docs/design_system → create the page (upsert_menu) and its elements (gui_batch_elements) with real actions (open:, back, close, buy:/sell:, console:, cooldown:/limit: where it fits). Use a group + repeat with {i} for any list or grid instead of placing each row by hand. Give the page a way back. Then gui_review_menu, fix every hint, studio_capture_preview to check it looks right, and tell me what you built.`;
+  }
+  if (name === 'review_menu') {
+    return `Review the GUI menu page ${a.menu_id ? `"${a.menu_id}"` : 'that is open'}: run gui_review_menu${a.menu_id ? ` with menu_id "${a.menu_id}"` : ''}, look at it with studio_capture_preview, then fix the problems (text that does not fit, dead or overlapping buttons, missing Back / Close, unreachable pages, things off the page). Show me what you changed and anything you left for me to decide.`;
+  }
+  if (name === 'vip_section') {
+    return `On the open GUI menu, make the part I point at (ask me which elements if it is not clear) visible only when: ${a.condition || 'the player is VIP'}.
+Put those elements in one group with gui_group (action create, with the visibility condition on the group — not on each element). Use PlaceholderAPI placeholders (e.g. %vault_rank%, %player_level%) or op "perm" for a permission node. Then check it with gui_review_menu.`;
+  }
+  throw new Error(`Unknown prompt: ${name}`);
+}
 
 const SCHEMA_DOC = `# KaizerHUD Studio Unified MCP v2.0 Schema
 
@@ -1631,6 +1709,38 @@ async function handleToolCall(name, args = {}) {
       return result;
     }
 
+    case 'gui_review_menu': {
+      const liveCtx = await resolveGuiLiveContext(args);
+      const data = liveCtx
+        ? normalizeProject((await callLive('gui.get_project', { include_images: true })).data)
+        : loadGuiNormalized(args.project_id).data;
+      const studio = loadStudio();
+      if (!studio) throw new Error('GUI Studio scripts were not found, so the review cannot run');
+      const p = studio.GS.Model.normalize(JSON.parse(JSON.stringify(data)));
+      const menuId = args.menu_id || (liveCtx && liveCtx.menuId) || '';
+      if (menuId && !p.menus.some((m) => m.id === menuId)) throw new Error(`Menu not found: ${menuId}`);
+      const hints = studio.GS.Model.review(p, menuId || undefined);
+      const problems = studio.GS.Model.validate(p).filter((x) => !menuId || x.menu === menuId || !x.menu);
+      return {
+        menu_id: menuId || '(all pages)',
+        ok: !hints.length && !problems.some((x) => x.level === 'error'),
+        hints,
+        problems,
+        next: hints.length || problems.length
+          ? 'Fix these, run gui_review_menu again, then look at it with studio_capture_preview.'
+          : (liveCtx ? 'No problems found — check the look with studio_capture_preview.' : 'No problems found.'),
+      };
+    }
+
+    case 'gui_live': {
+      const st = await getLiveStatus();
+      if (!st.live || st.workspace !== 'gui') throw new Error('KaizerLive Sync needs GUI Studio open (and linked to the server with /kui link in game, then Live in the toolbar).');
+      if (args.action === 'publish' && args.confirm !== true) {
+        return { published: false, note: 'Publish changes the live server for every player. Ask the user, then call again with confirm: true.' };
+      }
+      return await callLive('gui.live', args);
+    }
+
     case 'get_ui_flow': {
       const liveCtx = await resolveGuiLiveContext(args);
       const data = liveCtx
@@ -1680,14 +1790,18 @@ async function handleToolCall(name, args = {}) {
       const data = liveCtx
         ? normalizeProject((await callLive('gui.get_project', { include_images: true })).data)
         : loadGuiNormalized(args.project_id).data;
-      const issues = validateProject(data);
+      const studio = loadStudio();
+      const sp = studio ? studio.GS.Model.normalize(JSON.parse(JSON.stringify(data))) : null;
+      const issues = studio ? studio.GS.Model.validate(sp) : validateProject(data);
       const errors = issues.filter((i) => i.level === 'error');
       const warnings = issues.filter((i) => i.level !== 'error');
+      const hints = studio ? studio.GS.Model.review(sp) : [];
       const flow = buildUiFlow(data);
       return {
         valid: errors.length === 0,
         errors,
         warnings,
+        hints,
         issues,
         flowSummary: { menuCount: flow.nodes.length, edgeCount: flow.edges.length, brokenLinks: flow.brokenLinks, orphanPages: flow.orphanPages },
       };
@@ -1802,13 +1916,28 @@ async function handleMessage(msg) {
         capabilities: {
           tools: { listChanged: false },
           resources: { subscribe: false, listChanged: false },
+          prompts: { listChanged: false },
         },
         serverInfo: SERVER_INFO,
+        instructions: SERVER_INSTRUCTIONS,
       });
     }
 
     if (method === 'ping') {
       return sendResult(id, {});
+    }
+
+    if (method === 'prompts/list') {
+      return sendResult(id, { prompts: PROMPTS });
+    }
+
+    if (method === 'prompts/get') {
+      const p = PROMPTS.find((x) => x.name === params?.name);
+      if (!p) return sendError(id, -32602, `Unknown prompt: ${params?.name}`);
+      return sendResult(id, {
+        description: p.description,
+        messages: [{ role: 'user', content: { type: 'text', text: promptMessages(p.name, params?.arguments) } }],
+      });
     }
 
     if (method === 'tools/list') {
