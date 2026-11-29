@@ -141,6 +141,19 @@ final class CameraHook {
         }
     }
 
+    /**
+     * Sends an empty action bar the normal way (other plugins' packet listeners see it). Some plugins send their
+     * action bar silently, past every listener, so it can't be cancelled; AuraSkills, for one, pauses its own
+     * action bar for 2.5 s whenever it sees another one. Called every second while a menu hides the action bar.
+     */
+    static void quietActionBar(Player player) {
+        if (!available()) return;
+        try {
+            Impl.quietActionBar(player);
+        } catch (Throwable ignored) {
+        }
+    }
+
     static void showHud(Player player) {
         if (!available()) return;
         try {
@@ -180,6 +193,9 @@ final class CameraHook {
             volatile boolean hideActionBar;
             volatile boolean hideBossBars;
             volatile boolean hideScoreboard;
+            /** java.hide-hud.debug: log every kind of packet the player gets while the menu is open (until this time) */
+            volatile long debugUntil;
+            final java.util.Set<String> debugSeen = ConcurrentHashMap.newKeySet();
         }
 
         private static final Map<UUID, HudState> HUD = new ConcurrentHashMap<>();
@@ -211,6 +227,11 @@ final class CameraHook {
                     UUID id = e.getUser().getUUID();
                     HudState st = HUD.computeIfAbsent(id, k -> new HudState());
                     var type = e.getPacketType();
+                    if (st.debugUntil > 0 && System.currentTimeMillis() < st.debugUntil
+                            && st.debugSeen.add(String.valueOf(type))) {
+                        Bukkit.getLogger().info("[KaizerUI] hide-hud debug: " + e.getUser().getName() + " <- " + type
+                                + (e.isCancelled() ? " (already cancelled)" : ""));
+                    }
 
                     if (type == PacketType.Play.Server.DISPLAY_SCOREBOARD) {
                         WrapperPlayServerDisplayScoreboard w = new WrapperPlayServerDisplayScoreboard(e);
@@ -280,7 +301,8 @@ final class CameraHook {
                             }
                         }
                     } else if (type == PacketType.Play.Server.ACTION_BAR) {
-                        if (st.hideActionBar) e.setCancelled(true);
+                        // an empty one (ours, see quietActionBar) may pass: it clears the bar
+                        if (st.hideActionBar && !isEmptyActionBar(e)) e.setCancelled(true);
                     } else if (type == PacketType.Play.Server.SYSTEM_CHAT_MESSAGE) {
                         if (st.hideActionBar) {
                             WrapperPlayServerSystemChatMessage w = new WrapperPlayServerSystemChatMessage(e);
@@ -312,12 +334,19 @@ final class CameraHook {
 
         static void hideHud(Player player, boolean actionBar, boolean bossBars, boolean scoreboard) {
             HudState st = HUD.computeIfAbsent(player.getUniqueId(), k -> new HudState());
+            if (Bukkit.getPluginManager().getPlugin("KaizerUI") != null
+                    && Bukkit.getPluginManager().getPlugin("KaizerUI").getConfig().getBoolean("java.hide-hud.debug", false)) {
+                st.debugSeen.clear();
+                st.debugUntil = System.currentTimeMillis() + 10_000L;
+                Bukkit.getLogger().info("[KaizerUI] hide-hud debug: logging the packets " + player.getName()
+                        + " gets for 10 s (action-bar=" + actionBar + ", boss-bars=" + bossBars + ", scoreboard=" + scoreboard + ")");
+            }
             st.hideActionBar = actionBar;
             st.hideBossBars = bossBars;
             st.hideScoreboard = scoreboard;
             var pm = PacketEvents.getAPI().getPlayerManager();
             if (actionBar) {
-                pm.sendPacketSilently(player, new WrapperPlayServerActionBar(Component.empty()));
+                pm.sendPacket(player, new WrapperPlayServerActionBar(Component.empty()));
             }
             if (scoreboard) {
                 if (!st.sidebars.containsKey(1)) {
@@ -331,6 +360,21 @@ final class CameraHook {
                 for (UUID barId : st.bossBars.keySet()) {
                     pm.sendPacketSilently(player, new WrapperPlayServerBossBar(barId, WrapperPlayServerBossBar.Action.REMOVE));
                 }
+            }
+        }
+
+        static void quietActionBar(Player player) {
+            HudState st = HUD.get(player.getUniqueId());
+            if (st == null || !st.hideActionBar) return;
+            PacketEvents.getAPI().getPlayerManager().sendPacket(player, new WrapperPlayServerActionBar(Component.empty()));
+        }
+
+        private static boolean isEmptyActionBar(PacketSendEvent e) {
+            try {
+                Component c = new WrapperPlayServerActionBar(e).getActionBarText();
+                return c == null || net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(c).isEmpty();
+            } catch (Throwable t) {
+                return false;
             }
         }
 

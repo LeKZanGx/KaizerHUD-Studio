@@ -260,6 +260,8 @@ final class JavaSession {
             rotationTask = Sched.entityRepeat(plugin, player, 20, () -> {
                 // the server re-sends the player's flags when they change: keep the arm hidden
                 CameraHook.setSelfInvisible(player, true);
+                // action bars sent past the packet listeners (AuraSkills) pause when they see this one
+                if (plugin.hideActionBar()) CameraHook.quietActionBar(player);
             });
         }
         build(menu);

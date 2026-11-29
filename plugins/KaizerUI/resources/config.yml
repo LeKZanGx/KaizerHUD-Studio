@@ -41,6 +41,9 @@ java:
     action-bar: true
     boss-bars: true
     scoreboard: true
+    # Something still shows while a menu is open? Set true, open a menu and send the
+    # "hide-hud debug" lines from the console: they list every kind of packet the player got.
+    debug: false
 
 bedrock:
   enabled: true
