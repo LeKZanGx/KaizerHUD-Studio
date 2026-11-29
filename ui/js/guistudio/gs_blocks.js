@@ -65,6 +65,8 @@
               <button type="button" class="gs-blk-tab" data-tab="feature">Menu Feature Card</button>
               <button type="button" class="gs-blk-tab" data-tab="qty">Qty Stepper (-1/+1)</button>
               <button type="button" class="gs-blk-tab" data-tab="nav">Navigation Bar</button>
+              <button type="button" class="gs-blk-tab" data-tab="bar">Progress Bar</button>
+              <button type="button" class="gs-blk-tab" data-tab="countdown">Countdown</button>
             </div>
             <div class="gs-blk-pane active" data-pane="shop">
               <div class="gs-ab-rowitem">
@@ -110,6 +112,31 @@
             </div>
             <div class="gs-blk-pane" data-pane="nav">
               <p class="gs-hint">Inserts a bottom navigation row with <code>← BACK</code>, <code>&lt; PREV</code>, <code>NEXT &gt;</code>, and <code>X</code> Close buttons.</p>
+            </div>
+            <div class="gs-blk-pane" data-pane="bar">
+              <label class="gs-field"><span>Label</span><input type="text" id="blk-b-label" value="Quest progress" /></label>
+              <div class="gs-grid2">
+                <label class="gs-field"><span>Value (placeholder or number)</span><input type="text" id="blk-b-val" value="%player_level%" /></label>
+                <label class="gs-field"><span>Max</span><input type="text" id="blk-b-max" value="100" /></label>
+              </div>
+              <div class="gs-grid3">
+                <label class="gs-field"><span>Cells</span><input type="number" id="blk-b-len" value="20" min="1" max="100" /></label>
+                <label class="gs-field"><span>Fill colour</span><input type="color" id="blk-b-on" value="#55ff55" /></label>
+                <label class="gs-field"><span>Empty colour</span><input type="color" id="blk-b-off" value="#555555" /></label>
+              </div>
+              <label class="gs-field"><span>Cell</span><select id="blk-b-ch"><option value="■">■ Square</option><option value="|">| Thin line</option><option value="▮">▮ Tall block</option><option value="●">● Dot</option></select></label>
+              <p class="gs-hint">Inserts a label, the bar and a <code>value / max</code> text, grouped. The bar is text: <code>{bar:value/max:cells:fill:empty}</code> — it works on Java and Bedrock and updates with the menu.</p>
+            </div>
+            <div class="gs-blk-pane" data-pane="countdown">
+              <label class="gs-field"><span>Title</span><input type="text" id="blk-c-title" value="Next event in" /></label>
+              <label class="gs-field"><span>Counts down to</span>
+                <select id="blk-c-kind"><option value="daily">Every day at…</option><option value="weekly">Every week on…</option><option value="date">A date</option></select></label>
+              <div class="gs-grid2">
+                <label class="gs-field"><span>Day / date</span><input type="text" id="blk-c-day" value="sat" placeholder="sat · 2026-12-31" /></label>
+                <label class="gs-field"><span>Time (server time)</span><input type="text" id="blk-c-time" value="20:00" /></label>
+              </div>
+              <label class="gs-field"><span>Text when it is over</span><input type="text" id="blk-c-done" value="&aLive now!" /></label>
+              <p class="gs-hint">Inserts a title and <code>{countdown:…}</code> text (e.g. <code>2d 4h</code>), grouped. Java menus tick while open; Bedrock forms show the time when opened.</p>
             </div>`;
 
         let activeTab = 'shop';
@@ -209,6 +236,32 @@
                 Object.assign(M.newElement('button', m), { name: 'Qty +1', label: '+1', x: sx + 152, y: sy, w: 28, h: 18, image: btnImg, labelScale: 0.8, actions: [`add:${v}=1`, 'sound:minecraft:ui.button.click'] }),
                 Object.assign(M.newElement('button', m), { name: 'Qty +16', label: '+16', x: sx + 184, y: sy, w: 28, h: 18, image: btnImg, labelScale: 0.8, actions: [`add:${v}=16`, 'sound:minecraft:ui.button.click'] })
             ].forEach(e => { m.elements.push(e); createdIds.push(e.id); });
+        } else if (activeTab === 'bar') {
+            const label = r.querySelector('#blk-b-label').value.trim();
+            const val = r.querySelector('#blk-b-val').value.trim() || '0';
+            const max = r.querySelector('#blk-b-max').value.trim() || '100';
+            const len = Math.max(1, Math.min(100, Number(r.querySelector('#blk-b-len').value) || 20));
+            const ch = r.querySelector('#blk-b-ch').value || '■';
+            const on = r.querySelector('#blk-b-on').value, off = r.querySelector('#blk-b-off').value;
+            const w = Math.max(80, len * 6 + 8);
+            const bx = Math.round((m.width - w) / 2), by = Math.round(m.height / 2 - 18);
+            [
+                label ? Object.assign(M.newElement('text', m), { name: 'Bar Label', x: bx, y: by, w, h: 12, text: label, color: '#e2e8f0', scale: 0.85, align: 'left' }) : null,
+                Object.assign(M.newElement('text', m), { name: 'Bar', x: bx, y: by + 14, w, h: 12, text: `{bar:${val}/${max}:${len}:&${on}${ch}:&${off}${ch}}`, color: '#ffffff', scale: 1, align: 'left', shadow: false }),
+                Object.assign(M.newElement('text', m), { name: 'Bar Value', x: bx, y: by + 14, w, h: 12, text: `${val} / ${max}`, color: '#94a3b8', scale: 0.72, align: 'right' })
+            ].filter(Boolean).forEach(e => { m.elements.push(e); createdIds.push(e.id); });
+        } else if (activeTab === 'countdown') {
+            const title = r.querySelector('#blk-c-title').value.trim();
+            const kind = r.querySelector('#blk-c-kind').value;
+            const day = r.querySelector('#blk-c-day').value.trim();
+            const time = r.querySelector('#blk-c-time').value.trim() || '00:00';
+            const done = r.querySelector('#blk-c-done').value;
+            const target = kind === 'daily' ? `daily ${time}` : kind === 'weekly' ? `weekly ${day || 'sat'} ${time}` : `${day || '2026-12-31'} ${time}`;
+            const w = 160, cx = Math.round((m.width - w) / 2), cy = Math.round(m.height / 2 - 14);
+            [
+                title ? Object.assign(M.newElement('text', m), { name: 'Countdown Title', x: cx, y: cy, w, h: 12, text: title, color: '#94a3b8', scale: 0.8 }) : null,
+                Object.assign(M.newElement('text', m), { name: 'Countdown', x: cx, y: cy + 14, w, h: 16, text: `{countdown:${target}${done ? '|' + done : ''}}`, color: '#fde68a', scale: 1.3 })
+            ].filter(Boolean).forEach(e => { m.elements.push(e); createdIds.push(e.id); });
         } else if (activeTab === 'nav') {
             const by = Math.max(8, m.height - 34);
             const btnImg = M.addImage(p, makePanelDataUrl(64, 20, '#1e2536', '#4a5a78'));
@@ -221,6 +274,10 @@
             ].forEach(e => { m.elements.push(e); createdIds.push(e.id); });
         }
 
+        if (activeTab === 'bar' || activeTab === 'countdown') {
+            // keep the pieces together: one group (move / hide / conditions in one place)
+            M.groupOp(m, { action: 'create', element_ids: createdIds, name: activeTab === 'bar' ? 'Progress Bar' : 'Countdown' });
+        }
         editor.setSel(createdIds);
         editor.changed();
         GS.toast(`Inserted ${createdIds.length} elements`, 'ok');

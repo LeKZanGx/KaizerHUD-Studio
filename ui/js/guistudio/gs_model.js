@@ -438,6 +438,76 @@
     throw new Error(`Unknown group action: ${action} (create, update, ungroup, list)`);
     }
 
+    /* ───────────── text placeholders {bar:…} {countdown:…} (same as KaizerUI TextTokens) ───────────── */
+    function fmtLeft(sec) {
+        if (sec <= 0) return '';
+        const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+        if (d > 0) return `${d}d ${h}h`;
+        if (h > 0) return `${h}h ${m}m`;
+        if (m > 0) return `${m}m ${s}s`;
+        return `${s}s`;
+    }
+
+    function barText(spec) {
+        const parts = spec.split(':');
+        const vm = parts[0].split('/');
+        const value = condNum(vm[0]), max = vm.length > 1 ? condNum(vm[1]) : 100;
+        const lenN = parts.length > 1 ? condNum(parts[1]) : null;
+        const len = lenN == null ? 10 : Math.max(1, Math.min(100, Math.round(lenN)));
+        const fill = parts.length > 2 && parts[2] ? parts[2] : '&a■';
+        const empty = parts.length > 3 && parts[3] ? parts[3] : '&8■';
+        const ratio = value == null || max == null || max <= 0 ? 0 : Math.max(0, Math.min(1, value / max));
+        const on = Math.round(ratio * len);
+        const run = (cell, n) => {
+            if (n <= 0) return '';
+            const m = /^((?:[&§](?:#[0-9a-fA-F]{6}|[0-9a-fk-orA-FK-OR]))*)(.*)$/.exec(cell);
+            return m[1] + (m[2] || '■').repeat(n);
+        };
+        return run(fill, on) + run(empty, len - on);
+    }
+
+    const DOW = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
+    function countdownTarget(t, now) {
+        const low = t.trim().toLowerCase();
+        if (/^\d{9,13}$/.test(low)) { const v = Number(low); return v > 99999999999 ? v : v * 1000; }
+        const hm = (x) => { const m = /^(\d{1,2}):(\d{2})$/.exec(x || '00:00'); return m ? [Number(m[1]), Number(m[2])] : null; };
+        if (low.startsWith('daily ')) {
+            const t2 = hm(low.slice(6).trim()); if (!t2) return null;
+            const d = new Date(now); d.setHours(t2[0], t2[1], 0, 0);
+            if (d.getTime() <= now) d.setDate(d.getDate() + 1);
+            return d.getTime();
+        }
+        if (low.startsWith('weekly ')) {
+            const p = low.slice(7).trim().split(/\s+/);
+            const dow = DOW[(p[0] || '').slice(0, 3)]; const t2 = hm(p[1] || '00:00');
+            if (dow == null || !t2) return null;
+            const d = new Date(now); d.setHours(t2[0], t2[1], 0, 0);
+            d.setDate(d.getDate() + ((dow - d.getDay() + 7) % 7));
+            if (d.getTime() <= now) d.setDate(d.getDate() + 7);
+            return d.getTime();
+        }
+        const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(t.trim());
+        if (!m) return null;
+        return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0)).getTime();
+    }
+
+    /** {bar:value/max:length:fill:empty} and {countdown:target|done text} — run after placeholders are filled */
+    function applyTextTokens(s, nowMs) {
+        s = String(s == null ? '' : s);
+        if (!s.includes('{')) return s;
+        const now = nowMs == null ? Date.now() : nowMs;
+        if (s.includes('{bar:')) s = s.replace(/\{bar:([^{}]+)\}/g, (full, spec) => barText(spec));
+        if (s.includes('{countdown:')) {
+            s = s.replace(/\{countdown:([^{}|]+)(?:\|([^{}]*))?\}/g, (full, target, done) => {
+                const at = countdownTarget(target, now);
+                if (at == null) return full;
+                const left = Math.floor((at - now) / 1000);
+                return left <= 0 ? (done == null ? '' : done) : fmtLeft(left);
+            });
+        }
+        return s;
+    }
+
     /* ───────────── PAPI conditions (same rules as KaizerUI ConditionEval) ───────────── */
     function condNum(s) {
         const c = String(s == null ? '' : s).trim().replace(/,/g, '').replace(/\$/g, '');
@@ -674,6 +744,6 @@
         exportZip(payload) { return invoke('gui_export', { payload }); }
     };
 
-    GS.Model = { TYPES, isPlayer, showsViewer, dollBox, ID_RE, DEFAULT_W, DEFAULT_H, MAX_SIDE, uid, clamp, int, num, slug, newMenu, newProject, newElement, normalize, validate, readImageFile, groupOf, effectiveVisibility, pruneGroups, normVisibility, groupOp, evalCondition, evalConditions, addImage, imageGuiSize, pruneImages, History };
+    GS.Model = { TYPES, isPlayer, showsViewer, dollBox, ID_RE, DEFAULT_W, DEFAULT_H, MAX_SIDE, uid, clamp, int, num, slug, newMenu, newProject, newElement, normalize, validate, readImageFile, groupOf, effectiveVisibility, pruneGroups, normVisibility, groupOp, evalCondition, evalConditions, applyTextTokens, addImage, imageGuiSize, pruneImages, History };
     GS.Backend = Backend;
 })();

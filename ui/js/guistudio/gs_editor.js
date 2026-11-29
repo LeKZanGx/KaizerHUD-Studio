@@ -263,6 +263,7 @@
                 });
             }
             if (!s.includes('{')) return s;
+            if (!/\{(?!bar:|countdown:)[^{}]+\}/.test(s)) return M.applyTextTokens(s);
             const vars = Object.create(null);
             (this.project && this.project.menus || []).forEach(mm => {
                 (mm.elements || []).forEach(el => {
@@ -305,7 +306,7 @@
                     return full;
                 });
             }
-            return s;
+            return M.applyTextTokens(s);
         },
 
         menu() { return this.project.menus[Math.min(this.menuIndex, this.project.menus.length - 1)]; },

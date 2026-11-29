@@ -119,6 +119,28 @@ for (const file of fs.readdirSync(SETS).filter((f) => f.endsWith('.json')).sort(
   });
 }
 
+/* {bar:} / {countdown:} — the plugin's TextTokens answers the same (checked against the Java code) */
+{
+  const now = Date.UTC(2026, 10, 29, 7, 7, 33);
+  const cases = [
+    ['{bar:75/100}', '&a■■■■■■■■&8■■'],
+    ['{bar:1,250/2,000:20}', '&a■■■■■■■■■■■■■&8■■■■■■■'],
+    ['{bar:5/0:8}', '&8■■■■■■■■'],
+    ['{bar:12/10:5:&b|:&7|}', '&b|||||'],
+    ['{bar:3/12:12:&#ff8800▮:&8▯}', '&#ff8800▮▮▮&8▯▯▯▯▯▯▯▯▯'],
+    ['HP {bar:x/10:4}', 'HP &8■■■■'],
+    [`{countdown:${Math.floor(now / 1000) + 3 * 86400 + 5 * 3600}|done}`, '3d 5h'],
+    [`{countdown:${Math.floor(now / 1000) + 125}}`, '2m 5s'],
+    [`{countdown:${Math.floor(now / 1000) - 5}|Started!}`, 'Started!'],
+    ['{countdown:nonsense}', '{countdown:nonsense}'],
+  ];
+  cases.forEach(([inp, want]) => {
+    checked++;
+    const got = M.applyTextTokens(inp, now);
+    if (got !== want) fail(`text token ${inp}: got "${got}", want "${want}"`);
+  });
+}
+
 if (UPDATE) console.log(`\nwrote ${written} snapshot file(s)`);
 console.log(`\n${checked} checks, ${failures} failure(s)`);
 process.exit(failures ? 1 : 0);

@@ -378,7 +378,7 @@ public final class KaizerUIPlugin extends JavaPlugin implements Listener {
                 out = sb.toString();
             }
         }
-        return Texts.papi(p, out);
+        return TextTokens.apply(Texts.papi(p, out));
     }
 
     String dynamicText(Player p, String elementId) {
