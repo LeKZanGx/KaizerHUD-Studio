@@ -1257,7 +1257,7 @@
                 const step = slotW + gap;
                 const reels = M().clamp(M().int(el.reels, 3), 1, 5);
                 const cardCount = M().clamp(M().int(el.cardCount, 5), 3, 9);
-                const dur = M().clamp(M().num(el.durationSec, 4.2), 1, 15);
+                const dur = M().clamp(M().num(el.durationSec, 4.2), 1, 60);
                 const animPrefix = `sp_${rslug}`;
 
                 const makeWinSlotFactory = (iconW, iconH) => {
@@ -1312,7 +1312,7 @@
                     const stepV = cardH + gap;
                     const totalW = reels * cardW + (reels - 1) * gap;
                     const startColX = Math.round((el.w - totalW) * 0.5);
-                    const CARD_COUNT = 16, WIN_IDX = 12;
+                    const WIN_IDX = Math.max(12, Math.min(40, Math.round(dur * 2.86))), CARD_COUNT = WIN_IDX + 4;
                     const startY = Math.round((el.h - cardH) * 0.5 - 2 * stepV);
                     const endY = Math.round((el.h - cardH) * 0.5 - WIN_IDX * stepV);
                     const iconSz = Math.max(8, Math.round(Math.min(cardW, cardH) * 0.68));
@@ -1467,8 +1467,10 @@
                     const winSlot = Math.floor(cardCount / 2);
                     const iconSz = Math.max(8, Math.round((boxes[winSlot] ? boxes[winSlot].size : slotW) * 0.72));
                     const winnerSlotFactory = makeWinSlotFactory(iconSz, iconSz);
-                    const tPhase1 = r3(dur * 0.52);
-                    const tPhase2 = r3(dur * 0.78);
+                    // the reveal keeps a fixed length (2.5 s at most); a longer spin shuffles longer
+                    const reveal = Math.min(dur * 0.5, 2.5);
+                    const tPhase1 = r3(dur - reveal * 0.96);
+                    const tPhase2 = r3(dur - reveal * 0.44);
                     const tOtherMid = r3((tPhase1 + tPhase2) * 0.5);
                     const tWinMid = r3((tPhase2 + dur) * 0.5);
                     const HOPS = 10;
@@ -1551,7 +1553,7 @@
                 } else {
                     const cardH = Math.max(10, Math.min(el.h - 6, slotW));
                     const cardY = Math.round((el.h - cardH) * 0.5);
-                    const WIN_IDX = 15, CARD_COUNT = 20;
+                    const WIN_IDX = Math.max(15, Math.min(60, Math.round(dur * 3.6))), CARD_COUNT = WIN_IDX + 5;
                     const startX = Math.round((el.w - slotW) * 0.5 - 2 * step);
                     const endX = Math.round((el.w - slotW) * 0.5 - WIN_IDX * step);
                     const iconSz = Math.max(8, Math.round(Math.min(slotW, cardH) * 0.68));
@@ -2082,8 +2084,28 @@ ${creditText}`;
         return cyrb53(parts.join('\n'));
     }
 
+    /**
+     * The project as it is exported: each element carries its group's visibility conditions in front of
+     * its own. A copy (the editor's project is not touched); pictures and everything else are shared.
+     */
+    function exportView(project) {
+        let touched = false;
+        const menus = project.menus.map(m => {
+            if (!Array.isArray(m.groups) || !m.groups.some(g => g.visibility && g.visibility.length)) return m;
+            touched = true;
+            return Object.assign({}, m, {
+                elements: m.elements.map(e => {
+                    const vis = M().effectiveVisibility(m, e);
+                    return vis === e.visibility ? e : Object.assign({}, e, { visibility: vis });
+                })
+            });
+        });
+        return touched ? Object.assign({}, project, { menus }) : project;
+    }
+
     /** Live Sync: the menus + studio.yml only (no pictures drawn, pack version unchanged) */
-    function buildLive(project) {
+    function buildLive(project0) {
+        const project = exportView(project0);
         assertValid(project);
         const f = pluginFiles(project);
         return { menus: f.menus, studio: f.studio, signature: f.signature };
@@ -2121,7 +2143,8 @@ ${creditText}`;
     }
 
     /** Live Sync: the Java pack (standalone, with pack.mcmeta) for the menus as they are now — draft pictures */
-    async function buildLivePack(project) {
+    async function buildLivePack(project0) {
+        const project = exportView(project0);
         assertValid(project);
         const files = pluginFiles(project);
         const content = await javaPackFiles(project, files);
@@ -2129,10 +2152,12 @@ ${creditText}`;
     }
 
     async function build(project) {
-        const p = project;
+        assertValid(project);
+        // kept in the project (saved with it)
+        if (!project.packUuids || !project.packUuids.header || !project.packUuids.module) project.packUuids = { header: uuid4(), module: uuid4() };
+        project.packVersion = (M().int(project.packVersion, 0) || 0) + 1;
+        const p = exportView(project);
         const problems = assertValid(p);
-        if (!p.packUuids || !p.packUuids.header || !p.packUuids.module) p.packUuids = { header: uuid4(), module: uuid4() };
-        p.packVersion = (M().int(p.packVersion, 0) || 0) + 1;
 
         const ns = p.namespace;
         const files = pluginFiles(p);

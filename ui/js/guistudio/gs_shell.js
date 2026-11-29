@@ -262,7 +262,7 @@
         const rows = [
             ['Ctrl+N / O / S', 'New / Open / Save'], ['Ctrl+Shift+S', 'Save As'], ['Ctrl+E', 'Export'],
             ['I / B / T', 'Add image / button / text'], ['H / L / K', 'Add player head / player model / item'], ['M', 'Menu from template'], ['Ctrl+M', 'New menu page'],
-            ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Ctrl+C / V / D', 'Copy / Paste / Duplicate'], ['Del', 'Delete'], ['Ctrl+A · Ctrl/Shift+click · drag on empty space', 'Select many (move, align, delete together)'],
+            ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Ctrl+C / V / D', 'Copy / Paste / Duplicate'], ['Ctrl+G / Ctrl+Shift+G', 'Group / Ungroup (one set of PAPI conditions for many)'], ['Del', 'Delete'], ['Ctrl+A · Ctrl/Shift+click · drag on empty space', 'Select many (move, align, delete together)'],
             ['Arrows (Shift = 10px)', 'Move the selection'], ['Alt+Click', 'Select the element underneath'], ['Mouse wheel, Ctrl++ / −', 'Zoom (at the mouse)'], ['Space + drag / middle button', 'Move around'], ['Shift+Wheel', 'Scroll sideways'], ['Ctrl+0', 'Fit to window'],
             ['G', 'Snap to 4px'], ['P', 'Play preview'], ['Esc', 'Deselect / leave preview'], ['F1', 'Guide']
         ];
@@ -291,6 +291,8 @@
         'copy': () => E.copy(),
         'paste': () => E.paste(),
         'duplicate': () => E.duplicate(),
+        'group': () => E.groupSelection(),
+        'ungroup': () => E.ungroupSelection(),
         'delete': () => E.remove(),
         'select-all': () => E.selectAll(),
         'center-h': () => E.center('h'),
@@ -406,7 +408,7 @@
                 if (k.toLowerCase() === 's') { e.preventDefault(); run(e.shiftKey ? 'save-as' : 'save'); return; }
                 if (map[k.toLowerCase()]) { e.preventDefault(); run(map[k.toLowerCase()]); return; }
                 if (isTyping(e)) return;
-                const map2 = { z: e.shiftKey ? 'redo' : 'undo', y: 'redo', c: 'copy', v: 'paste', d: 'duplicate', a: 'select-all' };
+                const map2 = { z: e.shiftKey ? 'redo' : 'undo', y: 'redo', c: 'copy', v: 'paste', d: 'duplicate', a: 'select-all', g: e.shiftKey ? 'ungroup' : 'group' };
                 if (map2[k.toLowerCase()]) { e.preventDefault(); run(map2[k.toLowerCase()]); }
                 return;
             }

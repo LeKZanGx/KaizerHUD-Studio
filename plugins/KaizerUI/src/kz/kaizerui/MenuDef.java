@@ -215,7 +215,7 @@ public final class MenuDef {
             this.showScrollbar = bool(m.get("show-scrollbar"), true);
             this.slotSize = Math.max(16, Math.min(128, num(m.get("slot-size"), 44)));
             this.slotGap = Math.max(0, Math.min(32, num(m.get("slot-gap"), 6)));
-            this.durationSec = Math.max(1.0, Math.min(15.0, dbl(m.get("duration"), 4.2)));
+            this.durationSec = Math.max(1.0, Math.min(60.0, dbl(m.get("duration"), 4.2)));
             this.spinStyle = str(m.get("spin-style"), "csgo").toLowerCase(java.util.Locale.ROOT);
             this.reels = Math.max(1, Math.min(5, num(m.get("reels"), 3)));
             this.cardCount = Math.max(3, Math.min(9, num(m.get("card-count"), 5)));

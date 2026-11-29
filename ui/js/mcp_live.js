@@ -1048,6 +1048,18 @@
         notify(`Updated ${params.target} animation`);
         return { ok: true, menu_id: m.id, target: params.target };
       }
+      if (method === 'gui.group') {
+        const m = E.project.menus.find((x) => x.id === params.menu_id);
+        if (!m) throw new Error(`Menu not found: ${params.menu_id}`);
+        if (params.action === 'list') return M.groupOp(m, params);
+        E.checkpoint();
+        const result = M.groupOp(m, params);
+        E.fixSelection();
+        E.changed();
+        await persistGuiIfSaved();
+        notify(`Group: ${params.action}`);
+        return result;
+      }
       if (method === 'gui.link_menus') {
         const from = E.project.menus.find((x) => x.id === params.from_menu);
         const to = E.project.menus.find((x) => x.id === params.to_menu);

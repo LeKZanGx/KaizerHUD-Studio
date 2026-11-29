@@ -235,14 +235,8 @@
                         if (!Array.isArray(ee.onActions)) ee.onActions = [];
                         if (!Array.isArray(ee.offActions)) ee.offActions = [];
                     }
-                    ee.visibility = (Array.isArray(ee.visibility) ? ee.visibility : [])
-                        .filter(c => c && typeof c === 'object')
-                        .map(c => ({
-                            papi: String(c.papi || ''),
-                            op: String(c.op || '=='),
-                            value: String(c.value == null ? '' : c.value),
-                            invert: !!c.invert
-                        }));
+                    ee.visibility = normVisibility(ee.visibility);
+                    ee.group = String(ee.group || '');
                     if (['button', 'item', 'player_head', 'player_model', 'custom_model', 'input', 'roulette', 'scroll_area'].includes(ee.type)) {
                         ee.tooltip = String(ee.tooltip || '');
                     }
@@ -300,7 +294,7 @@
                     } else if (ee.type === 'roulette') {
                         ee.slotSize = clamp(int(ee.slotSize, 44), 16, 128);
                         ee.slotGap = clamp(int(ee.slotGap, 6), 0, 32);
-                        ee.durationSec = clamp(num(ee.durationSec, 4.2), 1, 15);
+                        ee.durationSec = clamp(num(ee.durationSec, 4.2), 1, 60);
                         ee.spinStyle = ['csgo', 'tease', 'slot_v', 'flash', 'flip'].includes(ee.spinStyle) ? ee.spinStyle : 'csgo';
                         ee.reels = clamp(int(ee.reels, 3), 1, 5);
                         ee.cardCount = clamp(int(ee.cardCount, 5), 3, 9);
@@ -340,9 +334,119 @@
                     }
                     return ee;
                 });
+            mm.groups = (Array.isArray(mm.groups) ? mm.groups : [])
+                .filter(g => g && typeof g === 'object' && typeof g.id === 'string' && g.id)
+                .map(g => ({ id: g.id, name: String(g.name || 'Group'), collapsed: !!g.collapsed, visibility: normVisibility(g.visibility) }));
+            pruneGroups(mm);
             return mm;
         });
         return out;
+    }
+
+    function normVisibility(list) {
+        return (Array.isArray(list) ? list : [])
+            .filter(c => c && typeof c === 'object')
+            .map(c => ({
+                papi: String(c.papi || ''),
+                op: String(c.op || '=='),
+                value: String(c.value == null ? '' : c.value),
+                invert: !!c.invert
+            }));
+    }
+
+    /* ───────────── groups ─────────────
+       A group gathers elements of one page (Layers panel) and holds PAPI visibility conditions for all of
+       them. Exported, every member gets the group's conditions in front of its own (all must pass), so the
+       plugin and Bedrock need nothing new. */
+    function groupOf(menu, e) {
+        if (!menu || !e || !e.group || !Array.isArray(menu.groups)) return null;
+        return menu.groups.find(g => g.id === e.group) || null;
+    }
+
+    /** The group's conditions + the element's own (the same array when the group adds none) */
+    function effectiveVisibility(menu, e) {
+        const g = groupOf(menu, e);
+        const own = Array.isArray(e.visibility) ? e.visibility : [];
+        if (!g || !Array.isArray(g.visibility) || !g.visibility.length) return own;
+        return g.visibility.concat(own);
+    }
+
+    /** MCP gui_group: create / update / ungroup / list on one menu (same code as mcp-server/studio_bridge.mjs) */
+    function groupOp(menu, args) {
+    const els = menu.elements;
+    menu.groups = Array.isArray(menu.groups) ? menu.groups : [];
+    const elById = (id) => {
+      const e = els.find((x) => x.id === id);
+      if (!e) throw new Error(`Element not found: ${id}`);
+      return e;
+    };
+    const findGroup = (id) => {
+      const g = menu.groups.find((x) => x.id === id) || menu.groups.find((x) => x.name === id);
+      if (!g) throw new Error(`Group not found: ${id} (use action "list")`);
+      return g;
+    };
+    const normVis = (list) => (Array.isArray(list) ? list : [])
+      .filter((c) => c && typeof c === 'object')
+      .map((c) => ({ papi: String(c.papi || ''), op: String(c.op || '=='), value: String(c.value == null ? '' : c.value), invert: !!c.invert }));
+    const prune = () => {
+      const ids = new Set(menu.groups.map((g) => g.id));
+      menu.elements.forEach((e) => { if (e.group && !ids.has(e.group)) e.group = ''; });
+      const used = new Set(menu.elements.map((e) => e.group).filter(Boolean));
+      menu.groups = menu.groups.filter((g) => used.has(g.id));
+    };
+    const info = (g) => ({ group_id: g.id, name: g.name, visibility: g.visibility, element_ids: menu.elements.filter((e) => e.group === g.id).map((e) => e.id) });
+    const action = args.action || 'create';
+    if (action === 'list') return { menu_id: menu.id, groups: menu.groups.map(info) };
+    if (action === 'create') {
+      const ids = Array.isArray(args.element_ids) ? args.element_ids : [];
+      if (!ids.length) throw new Error('element_ids is required to create a group');
+      const members = ids.map(elById);
+      const used = new Set(menu.groups.map((g) => g.name));
+      let n = menu.groups.length + 1;
+      while (used.has('Group ' + n)) n++;
+      const g = { id: uid('g'), name: String(args.name || 'Group ' + n), collapsed: false, visibility: normVis(args.visibility) };
+      menu.groups.push(g);
+      // the members' layers go together, where the top one was
+      const top = Math.max(...members.map((e) => els.indexOf(e)));
+      const rest = els.filter((e) => !members.includes(e));
+      const before = els.slice(0, top + 1).filter((e) => !members.includes(e)).length;
+      members.forEach((e) => { e.group = g.id; });
+      rest.splice(before, 0, ...members);
+      menu.elements = rest;
+      prune();
+      return Object.assign({ created: true }, info(g));
+    }
+    if (action === 'update') {
+      const g = findGroup(args.group_id);
+      if (args.name != null) g.name = String(args.name);
+      if (args.visibility !== undefined) g.visibility = normVis(args.visibility);
+      (args.add_element_ids || []).forEach((id) => { elById(id).group = g.id; });
+      (args.remove_element_ids || []).forEach((id) => { const e = elById(id); if (e.group === g.id) e.group = ''; });
+      prune();
+      return Object.assign({ updated: true, removed_group: !menu.groups.includes(g) }, info(g));
+    }
+    if (action === 'ungroup') {
+      const g = findGroup(args.group_id);
+      const members = menu.elements.filter((e) => e.group === g.id);
+      members.forEach((e) => {
+        if (args.keep_conditions !== false && g.visibility.length) e.visibility = g.visibility.map((c) => Object.assign({}, c)).concat(e.visibility || []);
+        e.group = '';
+      });
+      menu.groups = menu.groups.filter((x) => x !== g);
+      return { ungrouped: g.id, element_ids: members.map((e) => e.id), kept_conditions: args.keep_conditions !== false };
+    }
+    throw new Error(`Unknown group action: ${action} (create, update, ungroup, list)`);
+    }
+
+    /** Drops groups with no members and memberships of groups that are gone */
+    function pruneGroups(menu) {
+        if (!menu) return;
+        if (!Array.isArray(menu.groups)) menu.groups = [];
+        const els = Array.isArray(menu.elements) ? menu.elements : [];
+        const ids = new Set(menu.groups.map(g => g.id));
+        els.forEach(e => { if (e.group && !ids.has(e.group)) e.group = ''; });
+        const used = new Set(els.map(e => e.group).filter(Boolean));
+        menu.groups = menu.groups.filter(g => used.has(g.id));
     }
 
     /** Problems that would break the export or the plugin: [{level, menu, element, msg}] */
@@ -525,6 +629,6 @@
         exportZip(payload) { return invoke('gui_export', { payload }); }
     };
 
-    GS.Model = { TYPES, isPlayer, showsViewer, dollBox, ID_RE, DEFAULT_W, DEFAULT_H, MAX_SIDE, uid, clamp, int, num, slug, newMenu, newProject, newElement, normalize, validate, readImageFile, addImage, imageGuiSize, pruneImages, History };
+    GS.Model = { TYPES, isPlayer, showsViewer, dollBox, ID_RE, DEFAULT_W, DEFAULT_H, MAX_SIDE, uid, clamp, int, num, slug, newMenu, newProject, newElement, normalize, validate, readImageFile, groupOf, effectiveVisibility, pruneGroups, normVisibility, groupOp, addImage, imageGuiSize, pruneImages, History };
     GS.Backend = Backend;
 })();

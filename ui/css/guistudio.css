@@ -202,9 +202,26 @@ body.gs-body { overflow: hidden; }
 .gs-scroll-badge { position: absolute; left: 4px; top: 3px; font: 6.5px/1.1 sans-serif; padding: 1px 4px; border-radius: 2px; background: rgba(0,0,0,.55); color: #8ec5ff; pointer-events: none; letter-spacing: .04em; text-transform: uppercase; }
 .gs-scroll-bar { position: absolute; right: 2px; top: 3px; bottom: 3px; width: 3px; border-radius: 2px; background: rgba(255,255,255,.12); pointer-events: none; }
 .gs-scroll-bar b { position: absolute; left: 0; right: 0; height: 32%; border-radius: 2px; background: rgba(82,160,240,.7); }
-.gs-reward-row { border: 1px solid rgba(255,255,255,.1); border-radius: 5px; padding: 6px; margin-bottom: 6px; background: rgba(255,255,255,.025); display: flex; flex-direction: column; gap: 4px; }
-.gs-reward-head { display: flex; align-items: center; gap: 6px; }
-.gs-reward-head strong { flex: 1; font-size: 11px; }
+/* roulette reward pool: one compact row per reward, click to edit */
+.gs-rw-bar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: var(--s-0); margin: 2px 0 4px; }
+.gs-rw-bar i { display: block; min-width: 2px; }
+.gs-rw-bar i + i { box-shadow: inset 1px 0 0 rgba(0,0,0,.45); }
+.gs-rw-sum { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10.5px; color: var(--ink-dim); margin-bottom: 6px; min-height: 20px; }
+.gs-rw-list { display: flex; flex-direction: column; gap: 3px; }
+.gs-rw { border: 1px solid var(--line-soft); border-left: 3px solid var(--rw); border-radius: 4px; background: var(--s-3); }
+.gs-rw.open { border-color: var(--blue-line); border-left-color: var(--rw); background: var(--s-2, var(--s-3)); }
+.gs-rw-head { display: flex; align-items: center; gap: 6px; padding: 3px 4px 3px 5px; cursor: pointer; min-height: 26px; }
+.gs-rw-head:hover { background: var(--s-5); }
+.gs-rw-icon { width: 18px; height: 18px; flex-shrink: 0; border-radius: 3px; background: color-mix(in srgb, var(--rw) 22%, transparent); display: flex; align-items: center; justify-content: center; }
+.gs-rw-icon img { width: 16px; height: 16px; image-rendering: pixelated; object-fit: contain; }
+.gs-rw-name { flex: 1; min-width: 0; font-size: 11.5px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gs-rw-weight { width: 56px; flex-shrink: 0; height: 20px; padding: 0 4px; font-size: 11px; text-align: right; }
+.gs-rw-pct { width: 40px; flex-shrink: 0; text-align: right; font-size: 10.5px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+.gs-rw-head .icon-btn { opacity: .55; }
+.gs-rw-head:hover .icon-btn { opacity: 1; }
+.gs-rw-body { display: flex; flex-direction: column; gap: 4px; padding: 4px 6px 6px; border-top: 1px solid var(--line-soft); }
+.gs-rw-itemrow { display: grid; grid-template-columns: 1fr auto 52px; gap: 6px; align-items: end; }
+.gs-rw-itemrow > .ghost-btn { height: 24px; }
 .gsi-cell.custom { border-color: rgba(145, 115, 255, .32); }
 .gsi-cell .gsi-ph { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 4px; background: rgba(145, 115, 255, .18); font-weight: 600; font-size: 9px; color: #c8b6ff; }
 .ca-mgr { display: flex; flex-direction: column; gap: 10px; }
@@ -257,6 +274,9 @@ body.gs-body { overflow: hidden; }
     -webkit-font-smoothing: none;
 }
 .gs-label.shadow span, .gs-text-inner.shadow span { text-shadow: 1px 1px 0 rgba(0, 0, 0, .75); }
+/* Thai: Minecraftia has no Thai glyphs and draws its own 0.62em above the baseline, so a Thai
+   font on the plain baseline looked low (and the English / numbers in the line looked raised) */
+.gs-label .th, .gs-text-inner .th, .gs-input-inner .th { font-family: "Leelawadee UI", Tahoma, "Noto Sans Thai", sans-serif; position: relative; top: -0.62em; }
 .gs-handle {
     position: absolute;
     width: 6px; height: 6px;
@@ -327,6 +347,10 @@ body.gs-body { overflow: hidden; }
 .gs-imgmeta { flex: 1; min-width: 0; font-size: 11px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
 .gs-imgmeta em { color: var(--ink-faint); font-style: normal; }
 .gs-row-actions { flex-direction: row; gap: 6px; }
+/* several buttons in the narrow Properties panel: two per row, none cut off */
+.gs-actions-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.gs-actions-grid > .ghost-btn { justify-content: center; min-width: 0; }
+.gs-actions-grid > .ghost-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ghost-btn.danger:hover { color: var(--bad); border-color: rgba(229, 83, 75, .6); }
 .gs-section.gs-note { display: block; font-size: 11px; color: var(--ink-dim); line-height: 1.6; }
 
@@ -337,6 +361,13 @@ body.gs-body { overflow: hidden; }
     font-size: 12px; color: var(--ink);
 }
 .gs-layer-list li:hover { background: var(--s-5); }
+.gs-layer-list li.in-group { padding-left: 26px; }
+.gs-layer-list li.gs-layer-group { font-weight: 600; padding-left: 2px; }
+.gs-layer-list li.gs-layer-group .gs-layer-name em { font-style: normal; font-weight: 400; color: var(--ink-faint); margin-left: 4px; }
+.gs-gfold { width: 18px; height: 18px; padding: 0; }
+.gs-gfold svg { width: 10px; height: 10px; transform: rotate(-90deg); transition: transform .12s; }
+.gs-gfold svg.open { transform: none; }
+.gs-layer-badge { font-size: 9.5px; line-height: 14px; padding: 0 4px; border-radius: 3px; color: #cfe3fb; background: var(--blue-soft); flex-shrink: 0; }
 .gs-layer-list li.active { background: var(--bg-selected); }
 .gs-layer-list li.is-hidden { opacity: .45; }
 .gs-layer-list li.gs-empty { color: var(--ink-faint); font-size: 11px; cursor: default; line-height: 1.5; }

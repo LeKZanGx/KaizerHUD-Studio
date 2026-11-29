@@ -36,6 +36,8 @@ import {
   validateProject,
   buildUiFlow,
   exportPluginYaml,
+  groupOp,
+  uid,
 } from './studio_bridge.mjs';
 
 const SERVER_INFO = { name: 'kaizer-studio-mcp', version: '2.0.0' };
@@ -618,6 +620,30 @@ const TOOLS = [
         h: { type: 'number' },
       },
       required: ['from_menu', 'to_menu', 'mode'],
+    },
+  },
+  {
+    name: 'gui_group',
+    description: 'Group elements of a GUI menu (like Ctrl+G in GUI Studio) so ONE set of PAPI visibility conditions applies to all of them, instead of adding the same condition to every element. On export each member gets the group conditions in front of its own (all must pass). action: create (element_ids, optional name + visibility) | update (group_id or name; name, visibility replaces the list, add_element_ids, remove_element_ids) | ungroup (group_id; keep_conditions default true copies the group conditions onto each member) | list.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string' },
+        menu_id: { type: 'string' },
+        action: { type: 'string', enum: ['create', 'update', 'ungroup', 'list'] },
+        group_id: { type: 'string', description: 'Group id (or its name) for update / ungroup' },
+        name: { type: 'string' },
+        element_ids: { type: 'array', items: { type: 'string' }, description: 'create: the members' },
+        add_element_ids: { type: 'array', items: { type: 'string' } },
+        remove_element_ids: { type: 'array', items: { type: 'string' } },
+        visibility: {
+          type: 'array',
+          description: 'AND conditions: [{ papi: "%vault_rank%", op: "==", value: "VIP", invert: false }]. op: == != >= <= > < contains !contains empty !empty perm (perm: papi is the permission node)',
+          items: { type: 'object', properties: { papi: { type: 'string' }, op: { type: 'string' }, value: { type: 'string' }, invert: { type: 'boolean' } }, required: ['papi'] },
+        },
+        keep_conditions: { type: 'boolean' },
+      },
+      required: ['menu_id', 'action'],
     },
   },
   {
@@ -1587,6 +1613,16 @@ async function handleToolCall(name, args = {}) {
       const norm = normalizeProject(data);
       guiStorage.updateProject(rec._id, rec.name, norm);
       return buildUiFlow(norm);
+    }
+
+    case 'gui_group': {
+      const liveCtx = await resolveGuiLiveContext(args);
+      if (liveCtx) return await callLive('gui.group', args);
+      const { rec, data } = loadGuiNormalized(args.project_id);
+      const m = findMenu(data, args.menu_id);
+      const result = groupOp(m, args);
+      if (args.action !== 'list') guiStorage.updateProject(rec._id, rec.name, normalizeProject(data));
+      return result;
     }
 
     case 'get_ui_flow': {

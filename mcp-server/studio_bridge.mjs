@@ -264,6 +264,73 @@ export function addImage(project, info) {
   return id;
 }
 
+/** gui_group: create / update / ungroup / list on one menu (same code as GS.Model.groupOp in the app) */
+export function groupOp(menu, args) {
+    const els = menu.elements;
+    menu.groups = Array.isArray(menu.groups) ? menu.groups : [];
+    const elById = (id) => {
+      const e = els.find((x) => x.id === id);
+      if (!e) throw new Error(`Element not found: ${id}`);
+      return e;
+    };
+    const findGroup = (id) => {
+      const g = menu.groups.find((x) => x.id === id) || menu.groups.find((x) => x.name === id);
+      if (!g) throw new Error(`Group not found: ${id} (use action "list")`);
+      return g;
+    };
+    const normVis = (list) => (Array.isArray(list) ? list : [])
+      .filter((c) => c && typeof c === 'object')
+      .map((c) => ({ papi: String(c.papi || ''), op: String(c.op || '=='), value: String(c.value == null ? '' : c.value), invert: !!c.invert }));
+    const prune = () => {
+      const ids = new Set(menu.groups.map((g) => g.id));
+      menu.elements.forEach((e) => { if (e.group && !ids.has(e.group)) e.group = ''; });
+      const used = new Set(menu.elements.map((e) => e.group).filter(Boolean));
+      menu.groups = menu.groups.filter((g) => used.has(g.id));
+    };
+    const info = (g) => ({ group_id: g.id, name: g.name, visibility: g.visibility, element_ids: menu.elements.filter((e) => e.group === g.id).map((e) => e.id) });
+    const action = args.action || 'create';
+    if (action === 'list') return { menu_id: menu.id, groups: menu.groups.map(info) };
+    if (action === 'create') {
+      const ids = Array.isArray(args.element_ids) ? args.element_ids : [];
+      if (!ids.length) throw new Error('element_ids is required to create a group');
+      const members = ids.map(elById);
+      const used = new Set(menu.groups.map((g) => g.name));
+      let n = menu.groups.length + 1;
+      while (used.has('Group ' + n)) n++;
+      const g = { id: uid('g'), name: String(args.name || 'Group ' + n), collapsed: false, visibility: normVis(args.visibility) };
+      menu.groups.push(g);
+      // the members' layers go together, where the top one was
+      const top = Math.max(...members.map((e) => els.indexOf(e)));
+      const rest = els.filter((e) => !members.includes(e));
+      const before = els.slice(0, top + 1).filter((e) => !members.includes(e)).length;
+      members.forEach((e) => { e.group = g.id; });
+      rest.splice(before, 0, ...members);
+      menu.elements = rest;
+      prune();
+      return Object.assign({ created: true }, info(g));
+    }
+    if (action === 'update') {
+      const g = findGroup(args.group_id);
+      if (args.name != null) g.name = String(args.name);
+      if (args.visibility !== undefined) g.visibility = normVis(args.visibility);
+      (args.add_element_ids || []).forEach((id) => { elById(id).group = g.id; });
+      (args.remove_element_ids || []).forEach((id) => { const e = elById(id); if (e.group === g.id) e.group = ''; });
+      prune();
+      return Object.assign({ updated: true, removed_group: !menu.groups.includes(g) }, info(g));
+    }
+    if (action === 'ungroup') {
+      const g = findGroup(args.group_id);
+      const members = menu.elements.filter((e) => e.group === g.id);
+      members.forEach((e) => {
+        if (args.keep_conditions !== false && g.visibility.length) e.visibility = g.visibility.map((c) => Object.assign({}, c)).concat(e.visibility || []);
+        e.group = '';
+      });
+      menu.groups = menu.groups.filter((x) => x !== g);
+      return { ungrouped: g.id, element_ids: members.map((e) => e.id), kept_conditions: args.keep_conditions !== false };
+    }
+    throw new Error(`Unknown group action: ${action} (create, update, ungroup, list)`);
+}
+
 export function pruneImages(project) {
   const used = new Set();
   if (project.cursor && project.cursor.image) used.add(project.cursor.image);

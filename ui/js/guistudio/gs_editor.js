@@ -10,10 +10,44 @@
     const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+    /* roulette rewards: rarity presets [label, colour] (the colours the default rewards use) */
+    const REWARD_RARITIES = [
+        ['Common', '#9ca3af'], ['Uncommon', '#22c55e'], ['Rare', '#3b82f6'],
+        ['Epic', '#a855f7'], ['Legendary', '#f59e0b'], ['Mythic', '#ef4444']
+    ];
+
+    /** "minecraft:iron_ingot" / "iron_ingot" -> "iron_ingot"; null for custom (namespaced) items */
+    function vanillaItem(id) {
+        const m = /^(?:minecraft:)?([a-z0-9_]+)$/.exec(String(id || '').trim().toLowerCase());
+        return m ? m[1] : null;
+    }
+
+    function prettyItemName(id) {
+        const raw = String(id || '').trim().replace(/^[a-z0-9_.-]+:/i, '');
+        return raw ? raw.split(/[_\s]+/).filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join(' ') : '';
+    }
+
+    /** the reward's "console:give %player_name% <item> <amount>" line, if it has one */
+    function parseRewardGive(rw) {
+        const list = (rw && rw.actions) || [];
+        for (let i = 0; i < list.length; i++) {
+            const m = /^console:give %player_name% (\S+)(?: (\d+))?\s*$/i.exec(list[i]);
+            if (m) return { line: i, item: m[1], amount: Math.max(1, parseInt(m[2] || '1', 10)) };
+        }
+        return null;
+    }
+
+    function newRewardId(list) {
+        const used = new Set((list || []).map(r => r.id));
+        let n = (list || []).length + 1;
+        while (used.has('r' + n)) n++;
+        return 'r' + n;
+    }
+
     /* Minecraft & colour codes → HTML for the canvas preview */
     const MC_COLORS = { 0: '#000000', 1: '#0000AA', 2: '#00AA00', 3: '#00AAAA', 4: '#AA0000', 5: '#AA00AA', 6: '#FFAA00', 7: '#AAAAAA', 8: '#555555', 9: '#5555FF', a: '#55FF55', b: '#55FFFF', c: '#FF5555', d: '#FF55FF', e: '#FFFF55', f: '#FFFFFF' };
     function mcToHtml(text, baseColor) {
-        let out = '', color = baseColor, bold = false, italic = false, under = false, strike = false;
+        let out = '', runOpen = '', color = baseColor, bold = false, italic = false, under = false, strike = false;
         const s = String(text || '');
         for (let i = 0; i < s.length; i++) {
             const ch = s[i];
@@ -29,9 +63,14 @@
                 if (c === 'k') { i++; continue; }
             }
             const deco = [under && 'underline', strike && 'line-through'].filter(Boolean).join(' ');
-            out += `<span style="color:${color};${bold ? 'font-weight:bold;' : ''}${italic ? 'font-style:italic;' : ''}${deco ? 'text-decoration:' + deco + ';' : ''}">${esc(ch)}</span>`;
+            // Thai has no Minecraftia glyphs: it gets its own font, lifted to Minecraftia's baseline (see .gs-text-inner .th)
+            const cls = /[\u0E00-\u0E7F]/.test(ch) ? ' class="th"' : '';
+            const open = `<span${cls} style="color:${color};${bold ? 'font-weight:bold;' : ''}${italic ? 'font-style:italic;' : ''}${deco ? 'text-decoration:' + deco + ';' : ''}">`;
+            // one span per run of same-styled characters, so Thai vowel and tone marks stay with their letter
+            if (open === runOpen) out += esc(ch);
+            else { out += (runOpen ? '</span>' : '') + open + esc(ch); runOpen = open; }
         }
-        return out;
+        return out + (runOpen ? '</span>' : '');
     }
     /* Placeholders shown with example values on the canvas */
     /** "minecraft:diamond_sword" → "Diamond Sword" */
@@ -219,6 +258,7 @@
             this.multi = ids;
             this.selected = ids.length ? (primary && ids.includes(primary) ? primary : ids[ids.length - 1]) : null;
             this.propsMode = null;
+            this.activeGroup = null;
         },
         toggleSel(id) {
             const ids = this.selIds();
@@ -241,6 +281,7 @@
         /** call BEFORE changing the project */
         checkpoint() { this.history.push(this.project); },
         changed() {
+            if (this.project) this.project.menus.forEach(m => M.pruneGroups(m));
             if (this.onChange) this.onChange();
             this.renderAll();
         },
@@ -522,11 +563,18 @@
             const rareBait = rarestOf(outcome);
             const secondBait = rarestOf(rareBait);
             const randRw = () => rEl.rewards[Math.floor(Math.random() * rEl.rewards.length)];
-            const WIN_SLOT = 34;
+            const spinSec = M.clamp(M.num(rEl.durationSec, 4.2), 1, 60);
+            // same as RoulettePart.winSlot: a longer spin runs over a longer tape
+            const WIN_SLOT = Math.max(34, Math.min(320, Math.round(spinSec * 8)));
+            const STRIP = WIN_SLOT + 8;
+            const teaseTail = Math.min(0.28, 2.0 / spinSec);
+            const pRun = 1 - teaseTail, pHold = pRun + teaseTail * (0.12 / 0.28);
+            const reveal = Math.min(0.5, 2.5 / spinSec);
+            const pShuffle = 1 - reveal, pFlip = pShuffle + reveal * 0.44, pBeat = pFlip + reveal * 0.20;
 
             const edgeDir = Math.random() < 0.5 ? 1 : -1;
             const strip = [];
-            for (let i = 0; i < 42; i++) {
+            for (let i = 0; i < STRIP; i++) {
                 if (i === WIN_SLOT) strip.push(outcome);
                 else if (style === 'tease' && i === WIN_SLOT + 1) strip.push(rareBait);
                 else if (style === 'tease' && i === WIN_SLOT - 1) strip.push(secondBait);
@@ -548,7 +596,7 @@
             const overshootX = targetX - step * 0.92;
             const startY = (rEl.h - slotCardH) * 0.5 - 2 * stepV;
             const targetY = (rEl.h - slotCardH) * 0.5 - WIN_SLOT * stepV;
-            const durMs = Math.max(800, M.num(rEl.durationSec, 4.2) * 1000);
+            const durMs = spinSec * 1000;
             const t0 = performance.now();
 
             const reelTargets = Array(reels).fill(winner);
@@ -572,7 +620,7 @@
                 const target = reelTargets[r];
                 const neighbor = (!isWin && r === reels - 1 && reels >= 2) ? slotBait : rarestOf(target);
                 const nSlot = Math.random() < 0.5 ? WIN_SLOT - 1 : WIN_SLOT + 1;
-                return Array.from({ length: 42 }, (_, i) => (i === WIN_SLOT ? target : (i === nSlot ? neighbor : randRw())));
+                return Array.from({ length: STRIP }, (_, i) => (i === WIN_SLOT ? target : (i === nSlot ? neighbor : randRw())));
             });
             const reelEndPs = Array.from({ length: reels }, (_, r) =>
                 reels === 1 ? 1 : (0.38 + 0.62 * Math.pow(r / (reels - 1), 1.35))
@@ -617,8 +665,8 @@
                         spinObj.litIdx = active;
                     }
                 } else if (style === 'flip') {
-                    if (p < 0.50) {
-                        const sp = p / 0.50;
+                    if (p < pShuffle) {
+                        const sp = p / pShuffle;
                         const hop = Math.min(flipHops, Math.floor((1 - Math.pow(1 - sp, 2.8)) * (flipHops + 0.99)));
                         const active = hop >= flipHops ? pickSlot : (flipStart + hop) % cardCount;
                         spinObj.cards = spinObj.cards.map((_, i) => ({
@@ -628,21 +676,21 @@
                             lit: i === active,
                             dim: i !== active
                         }));
-                    } else if (p < 0.72) {
-                        const fp = (p - 0.50) / 0.22;
+                    } else if (p < pFlip) {
+                        const fp = (p - pShuffle) / (pFlip - pShuffle);
                         const sx = Math.max(0.06, Math.abs(Math.cos(fp * Math.PI)));
                         spinObj.cards = spinObj.cards.map((_, i) => i === pickSlot
                             ? { rw: outcome, revealed: false, scaleX: 1, lit: true, dim: false }
                             : { rw: flipFinalBoard[i], revealed: fp >= 0.5, scaleX: sx, lit: false, dim: true }
                         );
-                    } else if (p < 0.82) {
-                        const beat = Math.sin((p - 0.72) / 0.10 * Math.PI);
+                    } else if (p < pBeat) {
+                        const beat = Math.sin((p - pFlip) / (pBeat - pFlip) * Math.PI);
                         spinObj.cards = spinObj.cards.map((_, i) => i === pickSlot
                             ? { rw: outcome, revealed: false, scaleX: 1 + 0.08 * beat, lit: true, dim: false }
                             : { rw: flipFinalBoard[i], revealed: true, scaleX: 1, lit: false, dim: true }
                         );
                     } else {
-                        const fp2 = Math.min(1, (p - 0.82) / 0.18);
+                        const fp2 = Math.min(1, (p - pBeat) / (1 - pBeat));
                         const sx2 = Math.max(0.06, Math.abs(Math.cos(fp2 * Math.PI)));
                         spinObj.cards = spinObj.cards.map((_, i) => i === pickSlot
                             ? { rw: outcome, revealed: fp2 >= 0.5, scaleX: p >= 1 ? 1 : sx2, lit: true, dim: false }
@@ -656,15 +704,15 @@
                         spinObj.reelOffsets[r] = startY + (targetY - startY) * ease;
                     }
                 } else if (style === 'tease') {
-                    if (p <= 0.72) {
-                        const q = p / 0.72;
+                    if (p <= pRun) {
+                        const q = p / pRun;
                         const ease = 1 - Math.pow(1 - q, 3.6);
                         spinObj.offsetPx = startX + (overshootX - startX) * ease;
-                    } else if (p <= 0.84) {
-                        const q = (p - 0.72) / 0.12;
+                    } else if (p <= pHold) {
+                        const q = (p - pRun) / (pHold - pRun);
                         spinObj.offsetPx = overshootX + step * 0.08 * q;
                     } else {
-                        const q = (p - 0.84) / 0.16;
+                        const q = (p - pHold) / (1 - pHold);
                         const smooth = q < 0.5 ? 4 * q * q * q : 1 - Math.pow(-2 * q + 2, 3) / 2;
                         const holdEnd = overshootX + step * 0.08;
                         spinObj.offsetPx = holdEnd + (targetX - holdEnd) * smooth;
@@ -1030,13 +1078,37 @@
             const m = this.menu();
             const ul = $('#gs-layer-list');
             const icon = { image: '#g-image', button: '#g-button', text: '#g-text', player_head: '#g-head', player_model: '#g-model', item: '#g-item', custom_model: '#g-cmodel', input: '#g-input', roulette: '#g-roulette', scroll_area: '#g-scroll' };
-            ul.innerHTML = m.elements.slice().reverse().map(e => `
-                <li class="${this.isSel(e.id) ? 'active' : ''} ${e.id === this.selected && this.isMulti() ? 'main' : ''} ${e.hidden ? 'is-hidden' : ''}" data-id="${esc(e.id)}">
+            const row = (e, inGroup) => `
+                <li class="${this.isSel(e.id) ? 'active' : ''} ${e.id === this.selected && this.isMulti() ? 'main' : ''} ${e.hidden ? 'is-hidden' : ''} ${inGroup ? 'in-group' : ''}" data-id="${esc(e.id)}">
                   <svg class="gs-layer-ico"><use href="${icon[e.type]}"/></svg>
                   <span class="gs-layer-name">${esc(e.name || e.id)}</span>
+                  ${e.visibility && e.visibility.length ? `<span class="gs-layer-badge" title="${e.visibility.length} PAPI condition(s)">if</span>` : ''}
                   <button class="icon-btn small gs-lock ${e.locked ? 'active' : ''}" data-lock="${esc(e.id)}" title="${e.locked ? 'Unlock layer' : 'Lock layer'}"><svg><use href="#g-${e.locked ? 'lock' : 'unlock'}"/></svg></button>
                   <button class="icon-btn small gs-eye" data-eye="${esc(e.id)}" title="Show / hide"><svg><use href="#g-eye"/></svg></button>
-                </li>`).join('') || '<li class="gs-empty">No elements yet — add a Smart Block or element from the left toolbar, or <button class="link-btn" data-cmd="templates">start from a template</button> (M).</li>';
+                </li>`;
+            // a group is listed where its top member is, with all its members under it
+            const groups = new Map((m.groups || []).map(g => [g.id, g]));
+            const done = new Set();
+            let html = '';
+            m.elements.slice().reverse().forEach(e => {
+                const g = e.group && groups.get(e.group);
+                if (!g) { html += row(e, false); return; }
+                if (done.has(g.id)) return;
+                done.add(g.id);
+                const members = m.elements.filter(x => x.group === g.id).reverse();
+                const allSel = members.every(x => this.isSel(x.id));
+                const allHidden = members.every(x => x.hidden), allLocked = members.every(x => x.locked);
+                html += `<li class="gs-layer-group ${allSel && this.activeGroup === g.id ? 'active' : ''} ${allHidden ? 'is-hidden' : ''}" data-group="${esc(g.id)}">
+                    <button class="icon-btn small gs-gfold" data-gfold="${esc(g.id)}" title="${g.collapsed ? 'Expand' : 'Collapse'}"><svg class="${g.collapsed ? '' : 'open'}"><use href="#g-down"/></svg></button>
+                    <svg class="gs-layer-ico"><use href="#g-layers"/></svg>
+                    <span class="gs-layer-name">${esc(g.name || 'Group')} <em>${members.length}</em></span>
+                    ${g.visibility && g.visibility.length ? `<span class="gs-layer-badge" title="${g.visibility.length} PAPI condition(s) for the whole group">if</span>` : ''}
+                    <button class="icon-btn small gs-lock ${allLocked ? 'active' : ''}" data-glock="${esc(g.id)}" title="${allLocked ? 'Unlock group' : 'Lock group'}"><svg><use href="#g-${allLocked ? 'lock' : 'unlock'}"/></svg></button>
+                    <button class="icon-btn small gs-eye" data-geye="${esc(g.id)}" title="Show / hide the group"><svg><use href="#g-eye"/></svg></button>
+                  </li>`;
+                if (!g.collapsed) members.forEach(x => { html += row(x, true); });
+            });
+            ul.innerHTML = html || '<li class="gs-empty">No elements yet — add a Smart Block or element from the left toolbar, or <button class="link-btn" data-cmd="templates">start from a template</button> (M).</li>';
         },
 
         renderStatus() {
@@ -1090,11 +1162,172 @@
                 </div></div>`;
         },
 
+        /* ───────────── groups (Layers) ───────────── */
+
+        /** the group shown in Properties: picked in Layers and still exactly the selection */
+        activeGroupDef() {
+            if (!this.activeGroup) return null;
+            const m = this.menu();
+            const g = (m.groups || []).find(x => x.id === this.activeGroup);
+            if (!g) return null;
+            const members = m.elements.filter(e => e.group === g.id).map(e => e.id);
+            const sel = this.selIds();
+            return members.length && members.length === sel.length && members.every(id => sel.includes(id)) ? g : null;
+        },
+
+        selectGroup(gid) {
+            const m = this.menu();
+            const ids = m.elements.filter(e => e.group === gid).map(e => e.id);
+            if (!ids.length) return;
+            this.setSel(ids);
+            this.activeGroup = gid;
+            this.renderAll();
+        },
+
+        /** Ctrl+G: the selection becomes one group, its layers kept together at the top member's place */
+        groupSelection() {
+            const m = this.menu();
+            const els = this.selElements();
+            if (!els.length) return;
+            if (els.length > 1 && els.every(e => e.group && e.group === els[0].group)
+                && m.elements.filter(e => e.group === els[0].group).length === els.length) {
+                return this.selectGroup(els[0].group);
+            }
+            this.checkpoint();
+            m.groups = m.groups || [];
+            const used = new Set(m.groups.map(g => g.name));
+            let n = m.groups.length + 1;
+            while (used.has('Group ' + n)) n++;
+            const g = { id: M.uid('g'), name: 'Group ' + n, collapsed: false, visibility: [] };
+            m.groups.push(g);
+            const top = Math.max(...els.map(e => m.elements.indexOf(e)));
+            const rest = m.elements.filter(e => !els.includes(e));
+            const before = m.elements.slice(0, top + 1).filter(e => !els.includes(e)).length;
+            els.forEach(e => { e.group = g.id; });
+            rest.splice(before, 0, ...els);
+            m.elements = rest;
+            M.pruneGroups(m);
+            this.setSel(els.map(e => e.id));
+            this.activeGroup = g.id;
+            this.changed();
+            GS.toast(`${g.name}: ${els.length} element(s). Its PAPI conditions apply to all of them.`, 'ok');
+        },
+
+        /** Ctrl+Shift+G: members go back to plain layers, each keeping the group's conditions */
+        ungroup(gid) {
+            const m = this.menu();
+            const g = (m.groups || []).find(x => x.id === gid);
+            if (!g) return;
+            this.checkpoint();
+            const members = m.elements.filter(e => e.group === gid);
+            members.forEach(e => {
+                if (g.visibility.length) e.visibility = g.visibility.map(c => Object.assign({}, c)).concat(e.visibility || []);
+                e.group = '';
+            });
+            m.groups = m.groups.filter(x => x.id !== gid);
+            this.setSel(members.map(e => e.id));
+            this.changed();
+        },
+
+        ungroupSelection() {
+            const gid = this.activeGroup || (this.element() && this.element().group);
+            if (gid) this.ungroup(gid);
+        },
+
+        groupPropsHtml(g) {
+            const m = this.menu();
+            const n = m.elements.filter(e => e.group === g.id).length;
+            const visOps = [['==', 'Equals (==)'], ['!=', 'Not Equals (!=)'], ['>=', '>='], ['<=', '<='], ['>', '>'], ['<', '<'], ['contains', 'Contains'], ['!contains', 'Not Contains'], ['empty', 'Is Empty'], ['!empty', 'Not Empty'], ['perm', 'Has Permission']];
+            let h = `<div class="gs-prop-title"><svg><use href="#g-layers"/></svg>Group · ${n} element${n === 1 ? '' : 's'}</div>`;
+            h += `<div class="gs-section">${this.field('Name', 'group.name', g.name, { wide: true })}</div>`;
+            h += `<div class="gs-section"><div class="gs-sec-head gs-head-row"><span>PAPI Visibility for the group (${g.visibility.length})</span><button class="ghost-btn small" data-action="add-gvis"><span>+ Add Condition</span></button></div>`;
+            g.visibility.forEach((vc, idx) => {
+                h += `<div class="gs-vis-row">
+                    <div class="gs-vis-head"><span>AND Condition #${idx + 1}</span><button type="button" class="icon-btn small danger" data-del-gvis="${idx}" title="Remove">×</button></div>
+                    ${this.field(vc.op === 'perm' ? 'Permission Node' : 'PAPI Placeholder', `gvis.${idx}.papi`, vc.papi || '', { wide: true, varBtn: vc.op !== 'perm', placeholder: vc.op === 'perm' ? 'kaizer.vip' : '%mmocore_level%' })}
+                    <div class="gs-grid2">${this.field('Operator', `gvis.${idx}.op`, vc.op || '==', { type: 'select', options: visOps })}${['empty', '!empty', 'perm'].includes(vc.op) ? '<div></div>' : this.field('Compare Value', `gvis.${idx}.value`, vc.value || '', { placeholder: '10' })}</div>
+                    ${this.field('Invert result (NOT)', `gvis.${idx}.invert`, !!vc.invert, { type: 'checkbox' })}
+                </div>`;
+            });
+            h += `<div class="gs-hint">${g.visibility.length ? 'Every element of the group shows only when all of these pass (and its own conditions, if any).' : 'Add a condition here once instead of on each element (Java &amp; Bedrock).'}</div></div>`;
+            h += `<div class="gs-section gs-row-actions">
+                    <button class="ghost-btn" data-action="ungroup" title="Ctrl+Shift+G — each element keeps the group's conditions"><span>Ungroup</span></button>
+                  </div>`;
+            return h;
+        },
+
+        /* ───────────── roulette reward pool ───────────── */
+
+        /** Weight share of each reward (what the spin picks when the player wins) */
+        rewardShares(rws) {
+            const total = rws.reduce((s, r) => s + Math.max(0.01, M.num(r.weight, 10)), 0) || 1;
+            return rws.map(r => Math.max(0.01, M.num(r.weight, 10)) / total * 100);
+        },
+
+        rewardPoolHtml(e, rws) {
+            const open = this.rewardOpen && this.rewardOpen.el === e.id ? this.rewardOpen.idx : -1;
+            const shares = this.rewardShares(rws);
+            const total = rws.reduce((s, r) => s + Math.max(0.01, M.num(r.weight, 10)), 0);
+            const pct = v => (v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v.toFixed(2)) + '%';
+            let h = `<div class="gs-section"><div class="gs-sec-head gs-head-row"><span>Rewards Pool (${rws.length})</span>
+                <button class="ghost-btn small" data-action="add-reward"><svg><use href="#g-plus"/></svg><span>Add</span></button></div>`;
+            h += `<div class="gs-rw-bar" title="Share of each reward">${rws.map((rw, i) => `<i style="flex:${shares[i].toFixed(3)};background:${esc(rw.color || '#3b82f6')}" title="${esc(rw.name || 'Reward')}: ${pct(shares[i])}"></i>`).join('')}</div>`;
+            h += `<div class="gs-rw-sum"><span>Total weight ${+total.toFixed(2)}</span>${Math.abs(total - 100) > 0.05 ? '<button class="ghost-btn small" data-action="reward-normalize" title="Scale the weights so they add up to 100 (the chances stay the same)">Make total 100</button>' : ''}</div>`;
+            h += `<div class="gs-rw-list">`;
+            rws.forEach((rw, idx) => {
+                const isOpen = idx === open;
+                const icon = GS.Items && GS.Items.url ? GS.Items.url(rw.item) : null;
+                h += `<div class="gs-rw${isOpen ? ' open' : ''}" style="--rw:${esc(rw.color || '#3b82f6')}">
+                    <div class="gs-rw-head" data-reward-toggle="${idx}" title="${isOpen ? 'Collapse' : 'Edit this reward'}">
+                      <span class="gs-rw-icon">${icon ? `<img src="${esc(icon)}" alt="">` : ''}</span>
+                      <span class="gs-rw-name">${esc(rw.name || 'Reward')}</span>
+                      <input class="gs-rw-weight" type="number" step="1" min="0.01" data-k="reward.${idx}.weight" value="${esc(rw.weight ?? 10)}" title="Weight: a higher number is picked more often">
+                      <span class="gs-rw-pct">${pct(shares[idx])}</span>
+                      <button class="icon-btn small" data-dup-reward="${idx}" title="Duplicate"><svg><use href="#g-copy"/></svg></button>
+                      ${rws.length > 1 ? `<button class="icon-btn small danger" data-del-reward="${idx}" title="Remove"><svg><use href="#g-close"/></svg></button>` : ''}
+                    </div>`;
+                if (isOpen) h += this.rewardDetailHtml(rw, idx);
+                h += `</div>`;
+            });
+            h += `</div><div class="gs-hint">Chance = weight ÷ total weight. Win Chance above is rolled first.</div></div>`;
+            return h;
+        },
+
+        rewardDetailHtml(rw, idx) {
+            const preset = REWARD_RARITIES.find(r => r[1].toLowerCase() === String(rw.color || '').toLowerCase());
+            const give = parseRewardGive(rw);
+            let h = `<div class="gs-rw-body">
+                <div class="gs-grid2">${this.field('Name', `reward.${idx}.name`, rw.name || '')}${this.field('Rarity', `reward.${idx}.rarity`, preset ? preset[1] : 'custom', { type: 'select', options: REWARD_RARITIES.map(r => [r[1], r[0]]).concat([['custom', 'Custom colour']]) })}</div>
+                <div class="gs-rw-itemrow">${this.field('Item', `reward.${idx}.item`, rw.item || 'minecraft:diamond')}<button class="ghost-btn small" data-pick-reward="${idx}"><span>Choose…</span></button>${this.field('Colour', `reward.${idx}.color`, rw.color || '#3b82f6', { type: 'color' })}</div>`;
+            h += give
+                ? `<div class="gs-grid2">${this.field('Give Amount', `reward.${idx}.amount`, give.amount, { type: 'number', min: 1, max: 6400, step: 1 })}<div class="gs-field"><label>&nbsp;</label><div class="gs-hint">Edits the give line below</div></div></div>`
+                : `<div class="gs-row-actions"><button class="ghost-btn small" data-reward-give="${idx}"><svg><use href="#g-plus"/></svg><span>Give this item</span></button></div>`;
+            h += this.field('Win Actions (one per line)', `reward.${idx}.actions`, (rw.actions || []).join('\n'), { type: 'textarea', rows: 3 });
+            return h + `</div>`;
+        },
+
+        /** Picking another item: follow it in the give line, and in the name while that was still the old item's */
+        setRewardItem(rw, id) {
+            const oldItem = rw.item;
+            const oldName = prettyItemName(oldItem);
+            rw.item = id;
+            const give = parseRewardGive(rw);
+            const vn = vanillaItem(id);
+            if (give && vn) rw.actions[give.line] = `console:give %player_name% ${vn} ${give.amount}`;
+            if (!rw.name || rw.name === 'New Prize' || rw.name === oldName) rw.name = prettyItemName(id) || rw.name;
+            if (oldItem !== id && rw.actions) {
+                const on = oldName, nn = prettyItemName(id);
+                if (on && nn) rw.actions = rw.actions.map(a => /^message:/i.test(a) ? a.split(on).join(nn) : a);
+            }
+        },
+
         renderProps() {
             const box = $('#gs-props');
             const e = this.element();
             if (this.propsMode === 'cursor') { box.innerHTML = this.cursorPropsHtml(); return; }
             if (!e) { box.innerHTML = this.menuPropsHtml(); return; }
+            const ag = this.activeGroupDef();
+            if (ag) { box.innerHTML = this.groupPropsHtml(ag) + (this.isMulti() ? this.multiPropsHtml() : ''); return; }
             if (this.isMulti()) { box.innerHTML = this.multiPropsHtml(); return; }
             const hasAct = e.type === 'button' || e.type === 'input';
             const tab = (!['general', 'actions', 'effects'].includes(this.propTab) || (this.propTab === 'actions' && !hasAct)) ? 'general' : this.propTab;
@@ -1203,7 +1436,7 @@
                           ${(st === 'flash' || st === 'flip') ? this.field('Card Count', 'cardCount', M.clamp(M.int(e.cardCount, 5), 3, 9), { type: 'select', options: [
                               ['3', '3 Cards'], ['4', '4 Cards'], ['5', '5 Cards'], ['6', '6 Cards (2 rows)'], ['7', '7 Cards (2 rows)'], ['8', '8 Cards (2 rows)'], ['9', '9 Cards (2 rows)']
                           ] }) : ''}
-                          <div class="gs-grid3">${this.field('Slot Size', 'slotSize', e.slotSize || 44, { type: 'number', min: 16, max: 128 })}${this.field('Gap (px)', 'slotGap', e.slotGap ?? 6, { type: 'number', min: 0, max: 32 })}${this.field('Duration (s)', 'durationSec', e.durationSec || 4.2, { type: 'number', step: 0.2, min: 1, max: 15 })}</div>
+                          <div class="gs-grid3">${this.field('Slot Size', 'slotSize', e.slotSize || 44, { type: 'number', min: 16, max: 128 })}${this.field('Gap (px)', 'slotGap', e.slotGap ?? 6, { type: 'number', min: 0, max: 32 })}${this.field('Spin Time (s)', 'durationSec', e.durationSec || 4.2, { type: 'number', step: 0.5, min: 1, max: 60 })}</div>
                           <div class="gs-grid2">${this.field('Win Chance (%)', 'winChance', e.winChance != null ? e.winChance : (st === 'slot_v' && M.int(e.reels, 3) >= 2 ? 65 : 100), { type: 'number', step: 5, min: 1, max: 100 })}${this.field('Needle', 'pointerColor', e.pointerColor || '#ff4d4f', { type: 'color' })}</div>
                           <div class="gs-grid2">${this.field('Background', 'bgColor', e.bgColor || '#0d111a', { type: 'color' })}${this.field('Border', 'borderColor', e.borderColor || '#e5a43a', { type: 'color' })}</div>
                           <div class="gs-grid2">${this.field('Tick Sound', 'tickSound', e.tickSound || '')}${this.field('Win Sound', 'winSound', e.winSound || '')}</div>
@@ -1213,21 +1446,7 @@
                             <button class="ghost-btn small" data-action="fit-roulette" title="Resize frame to match selected spin style"><span>Fit Frame</span></button>
                             <button class="ghost-btn small" data-action="add-spin-btn"><span>+ SPIN Button</span></button>
                           </div></div>`;
-                    h += `<div class="gs-section"><div class="gs-sec-head gs-head-row"><span>Rewards Pool (${rws.length})</span><button class="ghost-btn small" data-action="add-reward"><span>+ Add Reward</span></button></div>`;
-                    rws.forEach((rw, idx) => {
-                        h += `<div class="gs-reward-row">
-                            <div class="gs-reward-head">
-                              <span style="width:10px;height:10px;border-radius:2px;background:${esc(rw.color || '#3b82f6')};display:inline-block"></span>
-                              <strong>#${idx + 1} ${esc(rw.name || 'Reward')}</strong>
-                              ${rws.length > 1 ? `<button class="icon-btn small danger" data-del-reward="${idx}" title="Remove reward"><svg><use href="#g-close"/></svg></button>` : ''}
-                            </div>
-                            <div class="gs-grid2">${this.field('Name', `reward.${idx}.name`, rw.name || '')}${this.field('Weight (%)', `reward.${idx}.weight`, rw.weight ?? 10, { type: 'number', step: 1, min: 0.01 })}</div>
-                            <div class="gs-grid2">${this.field('Item ID', `reward.${idx}.item`, rw.item || 'minecraft:diamond')}${this.field('Rarity', `reward.${idx}.color`, rw.color || '#3b82f6', { type: 'color' })}</div>
-                            <div class="gs-row-actions"><button class="ghost-btn small" data-pick-reward="${idx}"><span>Choose Item…</span></button></div>
-                            ${this.field('Win Actions (one per line)', `reward.${idx}.actions`, (rw.actions || []).join('\n'), { type: 'textarea', rows: 2 })}
-                        </div>`;
-                    });
-                    h += `</div>`;
+                    h += this.rewardPoolHtml(e, rws);
                 }
                 if (e.type === 'scroll_area') {
                     const off = this.scrollOffset(e.id);
@@ -1302,7 +1521,9 @@
                         ${this.field('Invert result (NOT)', `vis.${idx}.invert`, !!vc.invert, { type: 'checkbox' })}
                     </div>`;
                 });
-                if (!vis.length) h += `<div class="gs-hint">Always visible. Add PAPI conditions to show/hide dynamically in game (Java &amp; Bedrock).</div>`;
+                const eg = M.groupOf(this.menu(), e);
+                if (eg) h += `<div class="gs-hint">In group <b>${esc(eg.name)}</b>${eg.visibility.length ? ` — its ${eg.visibility.length} condition(s) apply too` : ''}. <button class="link-btn" data-select-group="${esc(eg.id)}">Edit group</button></div>`;
+                if (!vis.length && !(eg && eg.visibility.length)) h += `<div class="gs-hint">Always visible. Add PAPI conditions to show/hide dynamically in game (Java &amp; Bedrock).</div>`;
                 h += `</div>`;
                 h += this.motionHtml(e);
             }
@@ -1521,12 +1742,36 @@
                 }
                 return;
             }
+            if (key === 'group.name' || key.startsWith('gvis.')) {
+                const g = this.activeGroupDef();
+                if (!g) return;
+                this.checkpoint();
+                if (key === 'group.name') g.name = String(val || '').trim() || g.name;
+                else {
+                    const [, idxS, field] = key.split('.');
+                    const c = g.visibility[Number(idxS)];
+                    if (c) c[field] = field === 'invert' ? !!val : String(val == null ? '' : val);
+                }
+                this.changed();
+                return;
+            }
             if (key.startsWith('reward.')) {
                 const [, idxS, field] = key.split('.');
                 const idx = Number(idxS);
                 if (Array.isArray(e.rewards) && e.rewards[idx]) {
                     const rw = e.rewards[idx];
                     if (field === 'weight') rw.weight = Math.max(0.01, M.num(val, 10));
+                    else if (field === 'rarity') { if (val !== 'custom') rw.color = String(val); }
+                    else if (field === 'item') this.setRewardItem(rw, String(val).trim());
+                    else if (field === 'amount') {
+                        const give = parseRewardGive(rw);
+                        const n = Math.max(1, Math.min(6400, M.int(val, 1)));
+                        if (give) {
+                            rw.actions[give.line] = `console:give %player_name% ${give.item} ${n}`;
+                            // keep a "x16" in the win message in step
+                            rw.actions = rw.actions.map(a => /^message:/i.test(a) ? a.replace(new RegExp('x' + give.amount + '(?!\\d)', 'g'), 'x' + n) : a);
+                        }
+                    }
                     else if (field === 'actions') rw.actions = String(val).split('\n').map(s => s.trim()).filter(Boolean);
                     else rw[field] = String(val);
                     this.changed();
@@ -1603,7 +1848,7 @@
             if (key === 'winChance') { e.winChance = M.clamp(M.num(val, 100), 1, 100); return this.changed(); }
             if (key === 'slotSize') { e.slotSize = M.clamp(M.int(val, 44), 16, 128); return this.changed(); }
             if (key === 'slotGap') { e.slotGap = M.clamp(M.int(val, 6), 0, 32); return this.changed(); }
-            if (key === 'durationSec') { e.durationSec = M.clamp(M.num(val, 4.2), 1, 15); return this.changed(); }
+            if (key === 'durationSec') { e.durationSec = M.clamp(M.num(val, 4.2), 1, 60); return this.changed(); }
             if (key === 'contentW') { e.contentW = Math.max(e.w, M.int(val, e.w)); return this.changed(); }
             if (key === 'contentH') { e.contentH = Math.max(e.h, M.int(val, e.h)); return this.changed(); }
             if (key === 'stepPx') { e.stepPx = M.clamp(M.int(val, 28), 4, 200); return this.changed(); }
@@ -1890,7 +2135,8 @@
                 ${types.includes('button') ? `<div class="gs-grid2">${this.field('Hover (buttons)', 'multi.motion.hover', same('hover') ? first.hover : '', { type: 'select', options: (same('hover') ? [] : [['', '— mixed —']]).concat(Mo.options(Mo.HOVER)) })}${this.field('Click (buttons)', 'multi.motion.press', same('press') ? first.press : '', { type: 'select', options: (same('press') ? [] : [['', '— mixed —']]).concat(Mo.options(Mo.PRESS)) })}</div>` : ''}
                 ${this.field('Delay between each (ms) — 0 = all at once', 'multi.stagger', 0, { type: 'number', step: 10, min: 0, hint: 'Sets each one\'s Appear delay so they come in one after another (bottom layer first).' })}
             </div>`;
-            h += `<div class="gs-section gs-row-actions">
+            h += `<div class="gs-section gs-actions-grid">
+                    <button class="ghost-btn" data-action="group" title="Group them (Ctrl+G): one set of PAPI conditions for all"><svg><use href="#g-layers"/></svg><span>Group</span></button>
                     <button class="ghost-btn" data-action="multi-hide"><svg><use href="#g-eye"/></svg><span>Hide all</span></button>
                     <button class="ghost-btn" data-action="duplicate"><svg><use href="#g-copy"/></svg><span>Duplicate</span></button>
                     <button class="ghost-btn danger" data-action="delete"><svg><use href="#g-trash"/></svg><span>Delete ${n}</span></button></div>
@@ -2407,6 +2653,26 @@
 
             // layers
             $('#gs-layer-list').addEventListener('click', (ev) => {
+                const gfold = ev.target.closest('[data-gfold]');
+                if (gfold) {
+                    const g = (this.menu().groups || []).find(x => x.id === gfold.dataset.gfold);
+                    if (g) { g.collapsed = !g.collapsed; this.renderLayers(); if (this.onChange) this.onChange(); }
+                    return;
+                }
+                const glock = ev.target.closest('[data-glock]');
+                const geye = ev.target.closest('[data-geye]');
+                if (glock || geye) {
+                    const gid = (glock || geye).dataset[glock ? 'glock' : 'geye'];
+                    const members = this.menu().elements.filter(e => e.group === gid);
+                    if (!members.length) return;
+                    this.checkpoint();
+                    if (glock) { const v = !members.every(e => e.locked); members.forEach(e => { e.locked = v; }); }
+                    else { const v = !members.every(e => e.hidden); members.forEach(e => { e.hidden = v; }); }
+                    this.changed();
+                    return;
+                }
+                const gli = ev.target.closest('li[data-group]');
+                if (gli) return this.selectGroup(gli.dataset.group);
                 const lock = ev.target.closest('[data-lock]');
                 if (lock) {
                     const e = this.element(lock.dataset.lock);
@@ -2454,8 +2720,8 @@
                     const id = 'gsf-' + fk.replace(/[^a-z0-9]/gi, '_');
                     const inp = document.getElementById(id);
                     if (inp) {
-                        const isReplace = fk === 'togglePapi' || fk.startsWith('vis.');
-                        const label = fk === 'label' ? 'Label' : fk === 'togglePapi' ? 'Toggle PAPI' : fk.startsWith('vis.') ? 'Condition' : 'Text';
+                        const isReplace = fk === 'togglePapi' || fk.startsWith('vis.') || fk.startsWith('gvis.');
+                        const label = fk === 'label' ? 'Label' : fk === 'togglePapi' ? 'Toggle PAPI' : (fk.startsWith('vis.') || fk.startsWith('gvis.')) ? 'Condition' : 'Text';
                         GS.ActionBuilder.openVarMenu(vbtn, (token) => {
                             const st = inp.selectionStart != null ? inp.selectionStart : inp.value.length;
                             const en = inp.selectionEnd != null ? inp.selectionEnd : st;
@@ -2481,12 +2747,57 @@
                 if (clear) return this.clearImage(clear.dataset.clear);
                 const fdel = ev.target.closest('[data-frame-del]');
                 if (fdel) return this.removeFrame(Number(fdel.dataset.frameDel));
+                const sgrp = ev.target.closest('[data-select-group]');
+                if (sgrp) return this.selectGroup(sgrp.dataset.selectGroup);
+                const gdel = ev.target.closest('[data-del-gvis]');
+                if (gdel) {
+                    const g = this.activeGroupDef();
+                    if (g) { this.checkpoint(); g.visibility.splice(Number(gdel.dataset.delGvis), 1); this.changed(); }
+                    return;
+                }
+                const rdup = ev.target.closest('[data-dup-reward]');
+                if (rdup) {
+                    const el = this.element(), idx = Number(rdup.dataset.dupReward);
+                    if (el && el.type === 'roulette' && el.rewards && el.rewards[idx]) {
+                        this.checkpoint();
+                        const copy = JSON.parse(JSON.stringify(el.rewards[idx]));
+                        copy.id = newRewardId(el.rewards);
+                        copy.name = (copy.name || 'Reward') + ' (copy)';
+                        el.rewards.splice(idx + 1, 0, copy);
+                        this.rewardOpen = { el: el.id, idx: idx + 1 };
+                        this.changed();
+                    }
+                    return;
+                }
+                const rgive = ev.target.closest('[data-reward-give]');
+                if (rgive) {
+                    const el = this.element(), idx = Number(rgive.dataset.rewardGive);
+                    const rw = el && el.rewards && el.rewards[idx];
+                    if (rw) {
+                        const vn = vanillaItem(rw.item);
+                        if (!vn) { GS.toast('Give works for vanilla items; write the give command of your item plugin in Win Actions', 'warn'); return; }
+                        this.checkpoint();
+                        rw.actions = [`console:give %player_name% ${vn} 1`].concat(rw.actions || []);
+                        if (!rw.actions.some(a => /^message:/i.test(a))) rw.actions.push(`message:&7You won &f${rw.name || prettyItemName(rw.item)}&7!`);
+                        this.changed();
+                    }
+                    return;
+                }
+                const rtog = ev.target.closest('[data-reward-toggle]');
+                if (rtog && !ev.target.closest('input, button')) {
+                    const el = this.element(), idx = Number(rtog.dataset.rewardToggle);
+                    const isOpen = this.rewardOpen && this.rewardOpen.el === (el && el.id) && this.rewardOpen.idx === idx;
+                    this.rewardOpen = isOpen ? null : { el: el && el.id, idx };
+                    this.renderProps();
+                    return;
+                }
                 const rdel = ev.target.closest('[data-del-reward]');
                 if (rdel) {
                     const el = this.element();
                     if (el && el.type === 'roulette' && Array.isArray(el.rewards) && el.rewards.length > 1) {
                         this.checkpoint();
                         el.rewards.splice(Number(rdel.dataset.delReward), 1);
+                        this.rewardOpen = null;
                         this.changed();
                     }
                     return;
@@ -2508,7 +2819,7 @@
                         GS.Items.pick(el.rewards[idx].item || '').then(id => {
                             if (!id) return;
                             this.checkpoint();
-                            el.rewards[idx].item = id;
+                            this.setRewardItem(el.rewards[idx], id);
                             this.changed();
                         });
                     }
@@ -2526,12 +2837,32 @@
                         this.changed();
                     }
                 }
+                else if (a === 'add-gvis') {
+                    const g = this.activeGroupDef();
+                    if (g) {
+                        this.checkpoint();
+                        g.visibility.push({ papi: '%mmocore_level%', op: '>=', value: '1', invert: false });
+                        this.changed();
+                    }
+                }
+                else if (a === 'group') this.groupSelection();
+                else if (a === 'ungroup') this.ungroupSelection();
                 else if (a === 'add-reward') {
                     const el = this.element();
                     if (el && el.type === 'roulette') {
                         this.checkpoint();
                         el.rewards = el.rewards || [];
-                        el.rewards.push({ id: 'r' + (el.rewards.length + 1), name: 'New Prize', item: 'minecraft:emerald', color: '#22c55e', weight: 15, actions: ['console:give %player_name% emerald 8'] });
+                        el.rewards.push({ id: newRewardId(el.rewards), name: 'Emerald', item: 'minecraft:emerald', color: '#22c55e', weight: 10, actions: ['console:give %player_name% emerald 8', 'message:&7You won &fEmerald x8&7!'] });
+                        this.rewardOpen = { el: el.id, idx: el.rewards.length - 1 };
+                        this.changed();
+                    }
+                }
+                else if (a === 'reward-normalize') {
+                    const el = this.element();
+                    if (el && el.type === 'roulette' && el.rewards && el.rewards.length) {
+                        this.checkpoint();
+                        const shares = this.rewardShares(el.rewards);
+                        el.rewards.forEach((rw, i) => { rw.weight = shares[i] >= 1 ? Math.round(shares[i] * 10) / 10 : Math.max(0.01, Math.round(shares[i] * 100) / 100); });
                         this.changed();
                     }
                 }

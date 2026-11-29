@@ -230,12 +230,14 @@ final class RoulettePart {
             }
             final int[] tick = {0};
             final boolean[] cue = {false, false};
+            final double reveal = Math.min(0.5, 2.5 / el.durationSec);
+            final double pShuffle = 1.0 - reveal, pFlip = pShuffle + reveal * 0.44, pBeat = pFlip + reveal * 0.20;
             spinTask = Sched.entityRepeat(session.plugin, session.player, 1, () -> {
                 if (session.closed || !spinning) { stopTask(); return; }
                 tick[0]++;
                 double p = Math.min(1.0, (double) tick[0] / totalTicks);
-                if (p < 0.50) {
-                    double sp = p / 0.50;
+                if (p < pShuffle) {
+                    double sp = p / pShuffle;
                     int hop = Math.min(hops, (int) Math.floor((1.0 - Math.pow(1.0 - sp, 2.8)) * (hops + 0.99)));
                     int active = hop >= hops ? pickSlot : (startOff + hop) % count;
                     if (active != lastCenterIdx) {
@@ -243,23 +245,23 @@ final class RoulettePart {
                         Actions.playSoundPitch(session.player, el.tickSound, (float) (0.85 + 0.60 * sp));
                     }
                     renderFlipGrid(finalBoard, active, false, 1.0, false, false);
-                } else if (p < 0.72) {
+                } else if (p < pFlip) {
                     if (!cue[0]) {
                         cue[0] = true;
                         Actions.playSound(session.player, "minecraft:item.book.page_turn;1.0;1.15");
                     }
-                    double fp = (p - 0.50) / 0.22;
+                    double fp = (p - pShuffle) / (pFlip - pShuffle);
                     double sx = Math.max(0.1, Math.abs(Math.cos(fp * Math.PI)));
                     renderFlipGrid(finalBoard, pickSlot, false, sx, fp >= 0.5, true);
-                } else if (p < 0.82) {
+                } else if (p < pBeat) {
                     if (!cue[1]) {
                         cue[1] = true;
                         Actions.playSound(session.player, "minecraft:block.note_block.bass;0.9;0.9");
                     }
-                    double beat = Math.sin((p - 0.72) / 0.10 * Math.PI);
+                    double beat = Math.sin((p - pFlip) / (pBeat - pFlip) * Math.PI);
                     renderFlipGrid(finalBoard, pickSlot, false, 1.0 + 0.08 * beat, true, false);
                 } else {
-                    double fp2 = Math.min(1.0, (p - 0.82) / 0.18);
+                    double fp2 = Math.min(1.0, (p - pBeat) / (1.0 - pBeat));
                     double sx2 = Math.max(0.1, Math.abs(Math.cos(fp2 * Math.PI)));
                     renderFlipGrid(finalBoard, pickSlot, fp2 >= 0.5, p >= 1.0 ? 1.0 : sx2, true, false);
                 }
@@ -268,7 +270,8 @@ final class RoulettePart {
             return true;
         }
 
-        int WIN_SLOT = 34;
+        int WIN_SLOT = winSlot(el.durationSec);
+        int STRIP = WIN_SLOT + 8;
 
         if ("slot_v".equals(style)) {
             int reels = Math.max(1, Math.min(5, el.reels));
@@ -295,11 +298,11 @@ final class RoulettePart {
 
             List<List<MenuDef.Reward>> strips = new ArrayList<>(reels);
             for (int r = 0; r < reels; r++) {
-                List<MenuDef.Reward> rs = new ArrayList<>(42);
+                List<MenuDef.Reward> rs = new ArrayList<>(STRIP);
                 MenuDef.Reward target = reelTargets[r];
                 MenuDef.Reward neighbor = (!pendingWin && r == reels - 1 && reels >= 2) ? slotBait : rarestReward(el.rewards, target);
                 int nSlot = rng.nextBoolean() ? WIN_SLOT - 1 : WIN_SLOT + 1;
-                for (int i = 0; i < 42; i++) {
+                for (int i = 0; i < STRIP; i++) {
                     if (i == WIN_SLOT) rs.add(target);
                     else if (i == nSlot) rs.add(neighbor);
                     else rs.add(el.rewards.get(rng.nextInt(el.rewards.size())));
@@ -342,9 +345,9 @@ final class RoulettePart {
 
         // 'csgo' or 'tease'
         boolean teaseMode = "tease".equals(style);
-        activeStrip = new ArrayList<>(42);
+        activeStrip = new ArrayList<>(STRIP);
         int edgeDir = rng.nextBoolean() ? 1 : -1;
-        for (int i = 0; i < 42; i++) {
+        for (int i = 0; i < STRIP; i++) {
             if (i == WIN_SLOT) activeStrip.add(outcome);
             else if (teaseMode && i == WIN_SLOT + 1) activeStrip.add(rareBait);
             else if (teaseMode && i == WIN_SLOT - 1) activeStrip.add(secondBait);
@@ -361,25 +364,27 @@ final class RoulettePart {
         double overshootX = targetX - step * 0.92;
         final int[] tick = {0};
         final boolean[] teaseCue = {false};
+        final double tail = Math.min(0.28, 2.0 / el.durationSec);
+        final double pRun = 1.0 - tail, pHold = pRun + tail * (0.12 / 0.28);
         spinTask = Sched.entityRepeat(session.plugin, session.player, 1, () -> {
             if (session.closed || !spinning) { stopTask(); return; }
             tick[0]++;
             double p = Math.min(1.0, (double) tick[0] / totalTicks);
             double offsetPx;
             if (teaseMode) {
-                if (p <= 0.72) {
-                    double q = p / 0.72;
+                if (p <= pRun) {
+                    double q = p / pRun;
                     double ease = 1.0 - Math.pow(1.0 - q, 3.6);
                     offsetPx = startX + (overshootX - startX) * ease;
-                } else if (p <= 0.84) {
-                    double q = (p - 0.72) / 0.12;
+                } else if (p <= pHold) {
+                    double q = (p - pRun) / (pHold - pRun);
                     offsetPx = overshootX + step * 0.08 * q;
                     if (!teaseCue[0] && q >= 0.35) {
                         teaseCue[0] = true;
                         Actions.playSoundPitch(session.player, el.tickSound, 1.45f);
                     }
                 } else {
-                    double q = (p - 0.84) / 0.16;
+                    double q = (p - pHold) / (1.0 - pHold);
                     double smooth = q < 0.5 ? 4 * q * q * q : 1 - Math.pow(-2 * q + 2, 3) / 2;
                     double holdEnd = overshootX + step * 0.08;
                     offsetPx = holdEnd + (targetX - holdEnd) * smooth;
@@ -397,6 +402,11 @@ final class RoulettePart {
             if (tick[0] >= totalTicks) finishSpin();
         });
         return true;
+    }
+
+    /** Where the winning card sits on the tape: 34 at the default 4.2 s, further out for longer spins */
+    static int winSlot(double durationSec) {
+        return Math.max(34, Math.min(320, (int) Math.round(durationSec * 8.0)));
     }
 
     private void stopTask() {
