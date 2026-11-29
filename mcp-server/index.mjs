@@ -39,6 +39,7 @@ import {
   groupOp,
   uid,
 } from './studio_bridge.mjs';
+import { studioPluginYaml } from './studio_export.mjs';
 
 const SERVER_INFO = { name: 'kaizer-studio-mcp', version: '2.0.0' };
 const SUPPORTED_PROTOCOLS = ['2025-03-26', '2024-11-05'];
@@ -1692,7 +1693,24 @@ async function handleToolCall(name, args = {}) {
       const data = liveCtx
         ? normalizeProject((await callLive('gui.get_project', { include_images: true })).data)
         : loadGuiNormalized(args.project_id).data;
-      const exported = exportPluginYaml(data);
+      // GUI Studio's own exporter (same YAML as the app); the old short one only when its scripts are missing
+      let exported;
+      let exporter = 'studio';
+      const full = studioPluginYaml(data);
+      if (full) {
+        exported = {
+          studioYaml: full.studio,
+          menus: Object.fromEntries(full.menus.map((m) => [m.id, m.yml])),
+          signature: full.signature,
+          warnings: full.problems.filter((x) => x.level !== 'error').map((x) => x.msg),
+          note: 'Same YAML GUI Studio exports. Pictures (Java/Bedrock packs) are built only by Export inside the app; pack-signature tells KaizerUI which pack these menus need.',
+        };
+      } else {
+        exporter = 'basic';
+        exported = exportPluginYaml(data);
+        exported.note = 'GUI Studio scripts were not found: basic YAML only (no visibility, roulettes, toggles, tooltips or motion). Export inside GUI Studio for complete files.';
+      }
+      exported.exporter = exporter;
       const writtenFiles = [];
       if (args.out_dir) {
         const outDir = path.resolve(String(args.out_dir));

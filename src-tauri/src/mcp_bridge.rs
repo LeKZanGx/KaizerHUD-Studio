@@ -24,6 +24,11 @@ const BUNDLED_MCP_FILES: &[(&str, &[u8])] = &[
     ("png_gen.mjs", include_bytes!("../../mcp-server/png_gen.mjs")),
     ("storage.mjs", include_bytes!("../../mcp-server/storage.mjs")),
     ("studio_bridge.mjs", include_bytes!("../../mcp-server/studio_bridge.mjs")),
+    ("studio_export.mjs", include_bytes!("../../mcp-server/studio_export.mjs")),
+    // GUI Studio's exporter, run by studio_export.mjs so MCP writes the same plugin YAML as the app
+    ("studio_js/gs_motion.js", include_bytes!("../../ui/js/guistudio/gs_motion.js")),
+    ("studio_js/gs_model.js", include_bytes!("../../ui/js/guistudio/gs_model.js")),
+    ("studio_js/gs_export.js", include_bytes!("../../ui/js/guistudio/gs_export.js")),
 ];
 
 pub fn format_mcp_path(path: &Path) -> String {
@@ -37,6 +42,9 @@ pub fn ensure_bundled_mcp_server(data_dir: &Path) -> Result<PathBuf, String> {
     fs::create_dir_all(&mcp_dir).map_err(|e| format!("Could not create mcp-server dir: {}", e))?;
     for (name, bytes) in BUNDLED_MCP_FILES {
         let dest = mcp_dir.join(name);
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("Could not create {}: {}", parent.display(), e))?;
+        }
         let up_to_date = fs::read(&dest).map(|cur| cur == *bytes).unwrap_or(false);
         if !up_to_date {
             fs::write(&dest, bytes).map_err(|e| format!("Could not write {}: {}", name, e))?;

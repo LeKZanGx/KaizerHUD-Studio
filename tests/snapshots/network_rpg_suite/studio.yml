@@ -1,0 +1,23 @@
+# Written by KaizerHUD Studio (GUI Studio) on every export. Do not edit: export again instead.
+# Your own settings go in config.yml.
+namespace: "network_rpg"
+font: "network_rpg:gui"
+skin-font: "network_rpg:kz_skin"
+pack-version: 0
+pack-signature: "fb37abde8f0b8562"
+cursor:
+  glyph: "\uE000"
+  glyph-ascent: 7
+  width: 8
+  height: 12
+  hot-x: 0
+  hot-y: 0
+java:
+  camera-lock: true
+  distance: 1.2
+  fill: 0.85
+  sensitivity: 1
+  exit-on-sneak: true
+sounds:
+  click: "minecraft:ui.button.click"
+  hover: "minecraft:block.note_block.hat"

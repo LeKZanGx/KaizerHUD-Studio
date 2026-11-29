@@ -72,3 +72,5 @@ jobs:
           node-version: "20"
       - name: Run MCP server E2E tests
         run: node mcp-server/test.mjs
+      - name: GUI Studio export regression (template snapshots)
+        run: node tests/studio_export.test.mjs
