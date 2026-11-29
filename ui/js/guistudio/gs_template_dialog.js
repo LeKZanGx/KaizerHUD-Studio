@@ -13,6 +13,13 @@
 
     const SETS = [
         {
+            id: 'auraskills_rpg_suite',
+            name: 'AuraSkills Suite',
+            pages: 8,
+            badge: 'AuraSkills · Sunforge Pixel · 8 Pages',
+            desc: 'AuraSkills menus from PlaceholderAPI: Skills (/skills), Skill details, Abilities & Mana Ability, Level road 1-100, Stats & Traits (/stats), Top 10 and Profile'
+        },
+        {
             id: 'release_qa_suite',
             name: 'Kaizer Release QA Suite',
             pages: 8,
