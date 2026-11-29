@@ -57,9 +57,20 @@ Add the server to your MCP client configuration (replace `<path-to-KaizerHUD-Stu
 - `list_menus`, `get_menu`, `upsert_menu`, `delete_menu`
 - `add_element`, `gui_batch_elements`, `update_element`, `delete_element`, `gui_set_animation`
 - `link_menus`, `get_ui_flow`, `generate_panel_image`, `add_image_from_file`, `validate_project`, `export_plugin_yaml`
+- `gui_group` — group elements: one set of PAPI visibility conditions for all of them, `repeat` a group as a list / grid with `{i}` (create / update / ungroup / list)
+- `gui_review_menu` — design review of a page: text that may not fit, dead / overlapping / tiny buttons, things off the page, pages nothing opens or with no way out
+- `gui_live` — KaizerLive Sync through the open GUI Studio: `status`, `push_draft` (testers only), `open_in_game`, `pull`, `publish` (needs `confirm: true` after the user agreed)
+
+`export_plugin_yaml` and `validate_project` run GUI Studio's own exporter and checks (`studio_export.mjs` loads `ui/js/guistudio/gs_model.js` / `gs_export.js`; the app bundles them as `studio_js/`), so the YAML is the same as Export in the app.
+
+### Instructions & Prompts
+- On `initialize` the server sends **instructions** (build → `gui_review_menu` → `studio_capture_preview` → fix; groups for shared conditions, repeat for lists, cooldowns, bars and countdowns; ask before publishing).
+- **Prompts:** `build_menu` (kind, style), `review_menu` (menu_id), `vip_section` (condition).
 
 ## Verification
 
 ```bash
 node mcp-server/test.mjs
+node tests/studio_export.test.mjs        # GUI Studio export snapshots (template sets) + groups, repeat, components, conditions, {bar:}/{countdown:}
+node tests/studio_export.test.mjs --update   # after an intended change to the exported YAML
 ```

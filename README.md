@@ -21,6 +21,9 @@ Visual HUD & GUI Studio for **Minecraft Bedrock JSON UI** (via GeyserMC) and **M
 - **Visual HUD Designer** — Drag-and-drop canvas for images, animated flip-book sprites, status bars (health, food, armor, air, XP, custom bars), PlaceholderAPI text slots, player heads, XP level labels, nameplates, and hotbar widgets.
 - **HUD Forge & Themes** — 95+ procedural pixel-art HUD presets and themes to kickstart designs in seconds.
 - **GUI Studio** — Design mouse-driven menus with 3D player doll / mannequin previews, item pickers, and animation timelines that export for both Java (hologram + cursor) and Bedrock (server forms).
+- **Groups, Repeat & Components** — Group elements to give them one set of PAPI visibility conditions, repeat a group as a list or grid with `{i}` (top-10s, shop rows), and turn a header or nav bar into a component you edit once for every page.
+- **Smart menu logic** — Button cooldowns and usage limits (`cooldown:24h`, `limit:3/day`), progress bars (`{bar:…}`) and countdowns (`{countdown:daily 20:00}`), crate roulettes up to 60 s, and a Preview that shows PAPI conditions with test values or a real player's values.
+- **KaizerLive Sync** — Link the app to your server (`/kui link`) and push menus as drafts for testers, publish them for everyone (Java pack + Bedrock pack at next join), pull server edits back, and send the HUD to KaizerMultiBar from HUD Studio.
 - **Live Code View & Folder Sync** — Inspect generated `ui/hud_screen.json`, `manifest.json`, and `config.yml` in real time, apply non-destructive overrides, and sync straight to a Bedrock `development_resource_packs` folder.
 - **Java HUD Import & Export** — Import existing BetterHud / MythicHUD / HappyHUD / CustomNameplates packs and export Java HUD configs alongside your Bedrock `.mcpack`.
 
@@ -41,11 +44,11 @@ Visual HUD & GUI Studio for **Minecraft Bedrock JSON UI** (via GeyserMC) and **M
 | Plugin | Purpose | Guide |
 |---|---|---|
 | **KaizerMultiBar** (`2.2.0`) | Streams HP, food, armor, air, EXP, PAPI text, and visibility flags to Bedrock HUD packs (Paper / Purpur / Folia 1.21.x–26.x) | [plugins/README.md](plugins/README.md) |
-| **KaizerUI** (`1.1.0`) | Renders GUI Studio menus as interactive holograms on Java and server forms on Bedrock (includes Java Developer API `kz.kaizerui.api`) | [plugins/README.md](plugins/README.md) · [Java API](plugins/KaizerUI/API.md) |
+| **KaizerUI** (`1.2.x`) | Renders GUI Studio menus as interactive holograms on Java and server forms on Bedrock (includes Java Developer API `kz.kaizerui.api`) | [plugins/README.md](plugins/README.md) · [Java API](plugins/KaizerUI/API.md) |
 
 ## Local MCP Server (AI Assistant Integration)
 
-Use [mcp-server/README.md](mcp-server/README.md) to connect Antigravity, Claude Desktop, or Cursor directly to GUI Studio projects via MCP (`stdio` JSON-RPC 2.0, zero external npm dependencies).
+Use [mcp-server/README.md](mcp-server/README.md) to connect Antigravity, Claude Desktop, or Cursor directly to GUI Studio projects via MCP (`stdio` JSON-RPC 2.0, zero external npm dependencies). The server gives the AI working instructions, ready-made prompts (build a menu, review a menu, VIP-only section), a design review tool, groups / repeat, Live Sync, and exports the same plugin YAML as the app.
 
 ---
 
