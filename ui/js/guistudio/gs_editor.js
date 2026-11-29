@@ -241,6 +241,15 @@
             let h = `<div class="gs-prop-title"><svg><use href="#g-play"/></svg>Preview · test values</div>`;
             h += `<div class="gs-section"><div class="gs-hint">Elements with PAPI Visibility show here the way they would for a player with these values. Empty = the sample value.</div>`;
             if (!papi.length && !perms.length) h += `<div class="gs-hint">This page has no PAPI conditions.</div>`;
+            if (GS.Live && GS.Live.linked() && (papi.length || perms.length)) {
+                const players = this.livePlayers || [];
+                h += `<div class="gs-section gs-live-values"><div class="gs-sec-head">Real values from the server</div>
+                    <div class="gs-rw-itemrow" style="grid-template-columns:1fr auto">
+                      ${players.length ? this.field('Player', 'livevals.player', this.livePlayer || players[0], { type: 'select', options: players.map(n => [n, n]) }) : '<div class="gs-hint">Load the online players first.</div>'}
+                      <button class="ghost-btn small" data-action="${players.length ? 'live-values' : 'live-players'}">${players.length ? 'Use their values' : 'Online players'}</button>
+                    </div>
+                    <div class="gs-hint">Fills the test values with what this player has now (PlaceholderAPI and permissions), via Live Sync.</div></div>`;
+            }
             papi.forEach(tok => {
                 const sample = this.resolvePreviewVars(tok);
                 h += this.field(tok, `ppapi.${tok}`, tok in tv ? tv[tok] : '', { placeholder: sample === tok ? '(no sample value)' : sample });
@@ -1851,6 +1860,7 @@
                 }
                 return;
             }
+            if (key === 'livevals.player') { this.livePlayer = String(val || ''); return; }
             if (key.startsWith('ppapi.') || key.startsWith('pperm.')) {
                 const tv = this.previewTestValues();
                 if (key.startsWith('ppapi.')) {
@@ -3047,6 +3057,26 @@
                         g.visibility.push({ papi: '%mmocore_level%', op: '>=', value: '1', invert: false });
                         this.changed();
                     }
+                }
+                else if (a === 'live-players') {
+                    GS.Live.serverStatus().then(st => {
+                        this.livePlayers = (st.players || []).map(p => p.name);
+                        if (!this.livePlayers.length) GS.toast('Nobody is online on the server', 'warn');
+                        this.renderProps();
+                    }).catch(err => GS.toast(err.message, 'error'));
+                }
+                else if (a === 'live-values') {
+                    const player = this.livePlayer || (this.livePlayers || [])[0];
+                    const { papi, perms } = this.previewConditionInputs(this.menu());
+                    GS.Live.playerValues(player, papi, perms).then(r => {
+                        const tv = this.previewTestValues();
+                        Object.entries(r.values || {}).forEach(([k, v]) => { tv[k] = String(v); });
+                        Object.entries(r.perms || {}).forEach(([k, v]) => { if (v) delete tv['perm:' + k]; else tv['perm:' + k] = 'false'; });
+                        if (this.onChange) this.onChange();
+                        this.renderCanvas();
+                        this.renderProps();
+                        GS.toast(`Preview shows the menu as ${r.player} sees it`, 'ok');
+                    }).catch(err => GS.toast(err.message, 'error'));
                 }
                 else if (a === 'preview-values-reset') {
                     this.project.previewPapi = {};

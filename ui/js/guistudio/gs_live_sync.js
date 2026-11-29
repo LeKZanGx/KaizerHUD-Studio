@@ -440,13 +440,20 @@
         return Object.assign({ linked: true, url: state.conf.url }, r.json);
     }
 
+    /** Preview: what the placeholders read for an online player, and which permissions they have */
+    async function playerValues(player, texts, perms) {
+        const r = await request('POST', '/api/papi', { player, texts, perms });
+        if (!r.json.ok) throw new Error(r.json.message || `HTTP ${r.status}`);
+        return r.json;
+    }
+
     /** For MCP: push the draft and report how it went */
     async function pushNow() {
         await push(true);
         return { status: state.status, message: state.message };
     }
 
-    GS.Live = { open, push, pushNow, publish, pull, link, unlink, parseMenuYaml, state, serverStatus, openInGame, linked };
+    GS.Live = { open, push, pushNow, publish, pull, link, unlink, parseMenuYaml, state, serverStatus, openInGame, linked, playerValues };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
 })();

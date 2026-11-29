@@ -291,6 +291,7 @@ final class LiveSync {
                 case "POST /api/sync/pack" -> syncPack(ex, body);
                 case "POST /api/publish" -> publish(ex, body, key);
                 case "POST /api/open" -> open(ex, body);
+            case "POST /api/papi" -> papi(ex, body);
                 default -> error(ex, 404, "not_found", "Unknown request " + path);
             }
         } catch (Throwable t) {
@@ -626,6 +627,42 @@ final class LiveSync {
         out.addProperty("ok", true);
         out.addProperty("draft", drafts.containsKey(menuId) && p.hasPermission("kaizerui.live"));
         send(ex, 200, out);
+    }
+
+    /**
+     * POST /api/papi {player, texts: ["%vault_rank%"…], perms: ["kaizer.vip"…]} — what the placeholders read and
+     * which permissions the player has right now, so GUI Studio's Preview shows the menu as that player sees it.
+     */
+    private void papi(HttpExchange ex, String body) throws IOException {
+        JsonObject in = parse(body);
+        String name = in != null && in.has("player") ? in.get("player").getAsString() : "";
+        Player p = Bukkit.getPlayerExact(name);
+        if (p == null) { error(ex, 404, "no_player", "Player \"" + name + "\" is not online"); return; }
+        java.util.List<String> texts = new java.util.ArrayList<>(), perms = new java.util.ArrayList<>();
+        if (in.has("texts") && in.get("texts").isJsonArray()) in.getAsJsonArray("texts").forEach(e -> { if (texts.size() < 200) texts.add(e.getAsString()); });
+        if (in.has("perms") && in.get("perms").isJsonArray()) in.getAsJsonArray("perms").forEach(e -> { if (perms.size() < 100) perms.add(e.getAsString()); });
+        CompletableFuture<JsonObject> f = new CompletableFuture<>();
+        // on the player's own thread (Folia): placeholders read the player's world
+        p.getScheduler().run(plugin, task -> {
+            try {
+                JsonObject values = new JsonObject(), has = new JsonObject();
+                for (String t : texts) values.addProperty(t, plugin.resolveText(p, t.length() > 256 ? t.substring(0, 256) : t));
+                for (String n : perms) has.addProperty(n, p.hasPermission(n));
+                JsonObject out = new JsonObject();
+                out.addProperty("ok", true);
+                out.addProperty("player", p.getName());
+                out.add("values", values);
+                out.add("perms", has);
+                f.complete(out);
+            } catch (Throwable t) {
+                f.completeExceptionally(t);
+            }
+        }, () -> f.completeExceptionally(new IllegalStateException("player left")));
+        try {
+            send(ex, 200, f.get(10, TimeUnit.SECONDS));
+        } catch (Exception e) {
+            error(ex, 500, "papi_failed", "Could not read the placeholders: " + e.getMessage());
+        }
     }
 
     /* ───────────── packs ───────────── */
