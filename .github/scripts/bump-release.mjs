@@ -112,23 +112,12 @@ function main() {
   }
 
   const plugins = [
-    {
-      name: 'KaizerUI',
-      pom: 'plugins/KaizerUI/pom.xml',
-      watch: ['plugins/KaizerUI/src', 'plugins/KaizerUI/resources'],
-      onUpdated: null,
-    },
+    // KaizerUI and KaizerMultiBar are replaced by KaizerCore (kept in the repo, no longer released)
     {
       name: 'KaizerCore',
       pom: 'plugins/KaizerCore/pom.xml',
       watch: ['plugins/KaizerCore/src', 'plugins/KaizerCore/resources'],
       onUpdated: (v) => syncExportJarName(v),
-    },
-    {
-      name: 'KaizerMultiBar',
-      pom: 'plugins/KaizerMultiBar/pom.xml',
-      watch: ['plugins/KaizerMultiBar/src'],
-      onUpdated: null,
     },
   ];
 

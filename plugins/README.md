@@ -1,4 +1,4 @@
-# Companion Server Plugins (`KaizerMultiBar` · `KaizerUI`)
+# Companion Server Plugin (`KaizerCore`)
 
 [English](#english) · [ภาษาไทย](#ภาษาไทย)
 
@@ -15,8 +15,11 @@
 
 | Plugin | Version | Used with | Put in |
 |---|---|---|---|
-| `KaizerMultiBar-2.2.1.jar` | `2.2.1` | **HUD Studio** *(Bedrock HUDs)* | `plugins/` on Paper / Purpur / Folia `1.21.x–26.x` |
-| `KaizerUI-1.2.4.jar` | `1.2.4` | **GUI Studio** *(Interactive menus)* | `plugins/` on Paper / Purpur / Folia `1.21.x–26.x` |
+| `KaizerCore-1.0.0.jar` | `1.0.0` | **HUD Studio + GUI Studio** *(Bedrock HUD, minimap, menus)* | `plugins/` on Paper / Purpur / Folia `1.21.x–26.x` |
+
+**KaizerCore replaces KaizerUI and KaizerMultiBar** (Studio 1.1.0+). Remove `KaizerUI-*.jar` and `KaizerMultiBar-*.jar`, put `KaizerCore-*.jar` in `plugins/` and restart: the first start copies their settings, menus and HUD into `plugins/KaizerCore/`. Studio exports go to `plugins/KaizerCore/hud/hud.yml` (HUD Studio) and `plugins/KaizerCore/gui/` (GUI Studio); `plugins/KaizerCore/config.yml` stays yours. Commands are `/kcore` (`/kui` and `/kzbos` still work), permissions and `%kaizerbar_…%` placeholders keep their names. Minimap: `minimap.enabled: true`, then add a **Minimap** element in HUD Studio. More: [KaizerCore/README.md](KaizerCore/README.md).
+
+The sections below describe the two older plugins; what they say about HUDs and menus also holds for KaizerCore (read `plugins/KaizerUI/` as `plugins/KaizerCore/gui/` and `plugins/KaizerMultiBar/config.yml` as `plugins/KaizerCore/hud/hud.yml`).
 
 ---
 
@@ -104,8 +107,11 @@ A cooldown or limit counts only when every action of the button went through (a 
 
 | ปลั๊กอิน | เวอร์ชัน | ใช้คู่กับ | นำไปวางที่ |
 |---|---|---|---|
-| `KaizerMultiBar-2.2.1.jar` | `2.2.1` | **HUD Studio** *(HUD ฝั่ง Bedrock)* | โฟลเดอร์ `plugins/` บน Paper / Purpur / Folia `1.21.x–26.x` |
-| `KaizerUI-1.2.4.jar` | `1.2.4` | **GUI Studio** *(เมนูเคอร์เซอร์)* | โฟลเดอร์ `plugins/` บน Paper / Purpur / Folia `1.21.x–26.x` |
+| `KaizerCore-1.0.0.jar` | `1.0.0` | **HUD Studio + GUI Studio** *(HUD Bedrock, มินิแมพ, เมนู)* | โฟลเดอร์ `plugins/` บน Paper / Purpur / Folia `1.21.x–26.x` |
+
+**KaizerCore ใช้แทน KaizerUI และ KaizerMultiBar** (Studio 1.1.0 ขึ้นไป) ให้ถอด `KaizerUI-*.jar` และ `KaizerMultiBar-*.jar` ออก ใส่ `KaizerCore-*.jar` ใน `plugins/` แล้วรีสตาร์ต ครั้งแรกจะคัดลอกค่าตั้ง เมนู และ HUD เดิมมาไว้ที่ `plugins/KaizerCore/` ไฟล์จาก Studio อยู่ที่ `plugins/KaizerCore/hud/hud.yml` (HUD Studio) และ `plugins/KaizerCore/gui/` (GUI Studio) ส่วน `plugins/KaizerCore/config.yml` เป็นค่าตั้งของคุณเอง คำสั่ง `/kcore` (ใช้ `/kui` และ `/kzbos` ได้เหมือนเดิม) permission และ `%kaizerbar_…%` ใช้ชื่อเดิม มินิแมพ: ตั้ง `minimap.enabled: true` แล้วเพิ่ม element **Minimap** ใน HUD Studio ดูเพิ่มที่ [KaizerCore/README.md](KaizerCore/README.md)
+
+หัวข้อด้านล่างเป็นของปลั๊กอินรุ่นเก่าสองตัว เนื้อหาเรื่อง HUD และเมนูใช้กับ KaizerCore ได้เหมือนกัน (อ่าน `plugins/KaizerUI/` เป็น `plugins/KaizerCore/gui/` และ `plugins/KaizerMultiBar/config.yml` เป็น `plugins/KaizerCore/hud/hud.yml`)
 
 ---
 

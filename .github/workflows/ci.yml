@@ -55,12 +55,6 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-      - name: Build KaizerMultiBar
-        working-directory: plugins/KaizerMultiBar
-        run: mvn -B clean package
-      - name: Build KaizerUI
-        working-directory: plugins/KaizerUI
-        run: mvn -B clean package
       - name: Build KaizerCore
         working-directory: plugins/KaizerCore
         run: mvn -B clean package

@@ -91,47 +91,28 @@ function buildBody() {
   const verMatch = /^v?(\d+\.\d+\.\d+)/.exec(TAG);
   const ver = verMatch ? verMatch[1] : '*';
   const prev = readPrevTag(TAG);
-  const mbVer = readPomVersion('plugins/KaizerMultiBar/pom.xml', '2.2.0');
-  const uiVer = readPomVersion('plugins/KaizerUI/pom.xml', '1.2.0');
   const coreVer = readPomVersion('plugins/KaizerCore/pom.xml', '1.0.0');
   const coreChanged = hasPluginChanges(prev, ['plugins/KaizerCore/src', 'plugins/KaizerCore/resources', 'plugins/KaizerCore/pom.xml']);
-  const mbChanged = hasPluginChanges(prev, ['plugins/KaizerMultiBar/src', 'plugins/KaizerMultiBar/pom.xml']);
-  const uiChanged = hasPluginChanges(prev, ['plugins/KaizerUI/src', 'plugins/KaizerUI/resources', 'plugins/KaizerUI/pom.xml']);
   const dlBase = `https://github.com/${REPO}/releases/download/${encodeURIComponent(TAG)}`;
 
   const setupFile = `KaizerHUD-Studio_${ver}_x64-setup.exe`;
   const appImageFile = `KaizerHUD-Studio_${ver}_amd64.AppImage`;
   const debFile = `KaizerHUD-Studio_${ver}_amd64.deb`;
-  const mbFile = `KaizerMultiBar-${mbVer}.jar`;
-  const uiFile = `KaizerUI-${uiVer}.jar`;
   const coreFile = `KaizerCore-${coreVer}.jar`;
   const portableFile = 'kz-kaizerhud-portable.exe';
 
-  const updatedJars = [];
-  if (coreChanged) updatedJars.push(coreFile);
-  if (mbChanged) updatedJars.push(mbFile);
-  if (uiChanged) updatedJars.push(uiFile);
-
-  const pluginNoteEn = updatedJars.length
-    ? `Update server plugin${updatedJars.length > 1 ? 's' : ''} (${updatedJars.map(j => '**`' + j + '`**').join(' & ')}) to stay in sync.`
+  const pluginNoteEn = coreChanged
+    ? `Update the server plugin **\`${coreFile}\`** to stay in sync.`
     : 'No server plugin updates required in this release.';
-  const pluginNoteTh = updatedJars.length
-    ? `และอัปเดตปลั๊กอินเซิร์ฟเวอร์ (${updatedJars.map(j => '**`' + j + '`**').join(' และ ')}) ให้ตรงกันครับ`
+  const pluginNoteTh = coreChanged
+    ? `และอัปเดตปลั๊กอินเซิร์ฟเวอร์ **\`${coreFile}\`** ให้ตรงกันครับ`
     : 'รอบนี้ไม่มีการแก้ไขปลั๊กอินเซิร์ฟเวอร์ (ใช้ไฟล์เดิมต่อได้เลย)';
-
-  const mbDescEn = mbChanged
-    ? `**Updated in ${TAG}!** — HUD Studio server plugin *(replace in \`plugins/\`)*`
-    : `HUD Studio server plugin *(No changes since ${prev} — keep existing)*`;
-  const mbDescTh = mbChanged
-    ? `**อัปเดตใหม่ใน ${TAG}!** — ควรโหลดไปลงทับใน \`plugins/\``
-    : `ปลั๊กอิน HUD Studio *(ไม่มีการแก้ไขจาก ${prev} — ไม่ต้องลงทับ)*`;
-
-  const uiDescEn = uiChanged
-    ? `**Updated in ${TAG}!** — GUI Studio server plugin *(replace in \`plugins/\`)*`
-    : `GUI Studio server plugin *(No changes since ${prev} — keep existing)*`;
-  const uiDescTh = uiChanged
-    ? `**อัปเดตใหม่ใน ${TAG}!** — ควรโหลดไปลงทับใน \`plugins/\``
-    : `ปลั๊กอิน GUI Studio *(ไม่มีการแก้ไขจาก ${prev} — ไม่ต้องลงทับ)*`;
+  const coreDescEn = coreChanged
+    ? `**Updated in ${TAG}!** — server plugin for HUD Studio + GUI Studio *(replaces KaizerUI + KaizerMultiBar)*`
+    : `Server plugin for HUD Studio + GUI Studio *(No changes since ${prev} — keep existing)*`;
+  const coreDescTh = coreChanged
+    ? `**อัปเดตใหม่ใน ${TAG}!** — ปลั๊กอินเซิร์ฟเวอร์ของ HUD Studio + GUI Studio *(ใช้แทน KaizerUI + KaizerMultiBar)*`
+    : `ปลั๊กอินเซิร์ฟเวอร์ของ HUD Studio + GUI Studio *(ไม่มีการแก้ไขจาก ${prev} — ไม่ต้องลงทับ)*`;
 
   const table = [
     '> [!IMPORTANT]',
@@ -145,10 +126,8 @@ function buildBody() {
     `| 1 | [\`${setupFile}\`](${dlBase}/${encodeURIComponent(setupFile)}) | **Windows Installer** *(Recommended — In-App Auto-Updater)* | **ตัวติดตั้ง Windows** *(แนะนำ — รองรับอัปเดตอัตโนมัติในแอป)* |`,
     `| 2 | [\`${appImageFile}\`](${dlBase}/${encodeURIComponent(appImageFile)}) | **Linux AppImage** *(Recommended for Linux — In-App Auto-Updater)* | **Linux AppImage** *(แนะนำสำหรับ Linux — อัปเดตในแอปได้)* |`,
     `| 3 | [\`${debFile}\`](${dlBase}/${encodeURIComponent(debFile)}) | **Linux Debian/Ubuntu** *(\`.deb\` package)* | **ตัวติดตั้ง Debian/Ubuntu** *(แพ็กเกจ \`.deb\`)* |`,
-    `| 4 | [\`${coreFile}\`](${dlBase}/${encodeURIComponent(coreFile)}) | **Server plugin** for HUD Studio + GUI Studio *(replaces KaizerUI + KaizerMultiBar — use this one)* | **ปลั๊กอินเซิร์ฟเวอร์** ของ HUD Studio + GUI Studio *(ใช้แทน KaizerUI + KaizerMultiBar — ใช้ตัวนี้)* |`,
-    `| 5 | [\`${mbFile}\`](${dlBase}/${encodeURIComponent(mbFile)}) | ${mbDescEn} | ${mbDescTh} |`,
-    `| 6 | [\`${uiFile}\`](${dlBase}/${encodeURIComponent(uiFile)}) | ${uiDescEn} | ${uiDescTh} |`,
-    `| 7 | [\`${portableFile}\`](${dlBase}/${encodeURIComponent(portableFile)}) | **Portable Windows app** *(run directly without installing)* | **ตัวโปรแกรมแบบพกพา (Windows)** *(เปิดใช้ได้ทันที)* |`,
+    `| 4 | [\`${coreFile}\`](${dlBase}/${encodeURIComponent(coreFile)}) | ${coreDescEn} | ${coreDescTh} |`,
+    `| 5 | [\`${portableFile}\`](${dlBase}/${encodeURIComponent(portableFile)}) | **Portable Windows app** *(run directly without installing)* | **ตัวโปรแกรมแบบพกพา (Windows)** *(เปิดใช้ได้ทันที)* |`,
     '',
     '> **Linux Quick Run:** `chmod +x ' + appImageFile + ' && ./' + appImageFile + '` (if Ubuntu/Debian lacks FUSE2, install `libfuse2` or run with `--appimage-extract-and-run`).',
     '> **Other files (`latest.json`, `Source code`):** `latest.json` is used automatically by the In-App Auto-Updater, and `Source code (zip/tar.gz)` are for developers ([docs/DEVELOPMENT.md](https://github.com/' + REPO + '/blob/main/docs/DEVELOPMENT.md)).',
