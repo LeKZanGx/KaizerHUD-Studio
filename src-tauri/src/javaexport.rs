@@ -86,7 +86,7 @@ pub fn build_zip(files: &[OutFile]) -> Result<Vec<u8>, String> {
 }
 
 /// Where a Java export file goes inside output.zip: the plugin folders sit next to
-/// KaizerMultiBar under `plugins/`, the README goes to the root as README_KaizerHUD_Java.txt.
+/// KaizerCore under `plugins/`, the README goes to the root as README_KaizerHUD_Java.txt.
 pub fn output_zip_path(path: &str) -> String {
     if path == "README_KaizerHUD.txt" {
         "README_KaizerHUD_Java.txt".into()

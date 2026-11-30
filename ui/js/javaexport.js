@@ -290,6 +290,8 @@
                 items.push({ ...base, kind: 'head', box: b, pixel });
             } else if (el.type === 'nameplate') {
                 notes.push(`"${base.name}": nameplates are Bedrock-only — skipped`);
+            } else if (el.type === 'minimap') {
+                notes.push(`"${base.name}": the minimap is Bedrock-only (KaizerCore) — skipped`);
             }
         }
         return { items, notes };
@@ -1011,7 +1013,7 @@
 
     /**
      * Builds the Java files for output.zip (no save dialog): export.js passes res.files to the
-     * main export, which writes them under plugins/ next to KaizerMultiBar.
+     * main export, which writes them under plugins/ next to KaizerCore.
      */
     async function buildForOutput(opts) {
         if (!opts || !opts.groups.length) throw new Error('Choose at least one group for the Java export');

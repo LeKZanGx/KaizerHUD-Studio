@@ -160,7 +160,7 @@
             </div>
             <p class="gs-muted">One zip with everything — drag its <b>plugins</b> folder onto the server's plugins folder.</p>
             <ul class="gs-export-list">
-              <li><b>plugins/KaizerUI/</b> menus/*.yml + studio.yml</li>
+              <li><b>plugins/KaizerCore/gui/</b> menus/*.yml + studio.yml</li>
               <li><b>plugins/Geyser-Spigot/packs/KaizerUI_${esc(p.namespace)}.mcpack</b> Bedrock players (server form)</li>
               <li><b id="gs-java-dest"></b> Java players (menu pictures)</li>
             </ul>
@@ -170,7 +170,7 @@
             </fieldset>
             ${errors.length ? `<div class="gs-problems error"><b>Fix these first:</b><br>${errors.map(x => '• ' + esc(x.msg)).join('<br>')}</div>` : ''}
             ${warns.length ? `<div class="gs-problems"><b>Check:</b><br>${warns.map(x => '• ' + esc(x.msg)).join('<br>')}</div>` : ''}
-            <p class="gs-muted small">The server also needs the KaizerUI plugin: <code>plugins/KaizerUI</code> (build with <code>build_kaizerui.bat</code>).</p>`;
+            <p class="gs-muted small">The server also needs the KaizerCore plugin: <code>plugins/KaizerCore</code> (build with <code>mvn package</code> there, or get the jar from GitHub Releases).</p>`;
         const destOf = (host) => {
             const h = GS.Export.PACK_HOSTS[host] || GS.Export.PACK_HOSTS.itemsadder;
             return h.dir ? h.dir(p.namespace) : `KaizerUI_${p.namespace}_java_pack.zip`;
@@ -254,7 +254,7 @@
               <tr><td><code>server:lobby</code></td><td>send to a proxy server</td></tr>
             </table>
             <h4>Export and install</h4>
-            <p>File → Export makes one zip. Its README says where each file goes. The server needs <b>KaizerUI</b> (in <code>plugins/KaizerUI</code>), Paper 1.21+, and for the best result PacketEvents, PlaceholderAPI, Geyser + Floodgate.</p>
+            <p>File → Export makes one zip. Its README says where each file goes. The server needs <b>KaizerCore</b> (in <code>plugins/KaizerCore</code>), Paper 1.21+, and for the best result PacketEvents, PlaceholderAPI, Geyser + Floodgate.</p>
           </div>`, null, { wide: true });
     }
 
@@ -308,6 +308,7 @@
         'add-custom-model': () => E.add('custom_model'),
         'add-input': () => E.add('input'),
         'add-roulette': () => E.add('roulette'),
+        'add-map': () => E.add('map'),
         'add-scroll-area': () => E.add('scroll_area'),
         'add-block': () => GS.Blocks && GS.Blocks.open(E),
         'custom-assets': () => GS.CustomAssets && GS.CustomAssets.openManagerDialog(() => E.renderAll()),

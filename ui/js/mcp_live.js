@@ -1051,7 +1051,7 @@
       if (method === 'gui.live') {
         const L = GS.Live;
         if (!L) throw new Error('Live Sync is not loaded in this window');
-        if (!L.linked()) throw new Error('Live Sync is not linked: run /kui link in game and enter the code in Live (toolbar)');
+        if (!L.linked()) throw new Error('Live Sync is not linked: run /kcore link in game and enter the code in Live (toolbar)');
         const act = params.action;
         if (act === 'status') return await L.serverStatus();
         if (act === 'push_draft') return await L.pushNow();

@@ -1,5 +1,5 @@
 //! Port of `server_codegen.js`: builds the Bedrock JSON UI files and the
-//! KaizerMultiBar `config.yml` from the editor's elements.
+//! KaizerCore HUD file (`hud/hud.yml`, KaizerMultiBar's old `config.yml` format) from the editor's elements.
 
 use crate::js::*;
 use indexmap::IndexMap;
@@ -691,11 +691,10 @@ pub fn generate_kaizer_multibar_config_yml_with(elements: &[Value], channel: Hud
     let mut push = |s: &str| lines.push(s.to_string());
 
     for s in [
-        "#permissions | kaizermultibar.show",
+        "# KaizerCore HUD (made by KaizerHUD Studio): plugins/KaizerCore/hud/hud.yml",
+        "# /kcore hud reload (or /kzbos reload) after replacing it. Java players get the data only with kaizermultibar.show.",
         "bossbar:",
         "  enabled: true",
-        "  toggle-command: /kzbos",
-        "  combine-into-one: true",
         "  update-interval: 5",
         "  # lengths below count raw UTF-8 bytes (colour codes included), like the HUD pack",
         "  length-unit: bytes",
@@ -703,7 +702,7 @@ pub fn generate_kaizer_multibar_config_yml_with(elements: &[Value], channel: Hud
         push(s);
     }
     if channel != HudChannel::Bossbar {
-        push("  # How the HUD data reaches Bedrock players: title (Multi-Bank, KaizerMultiBar 2.2.0+)");
+        push("  # How the HUD data reaches Bedrock players: title (Multi-Bank)");
         push("  # Matches the exported .mcpack (hidden title channel)");
         push(&format!("  channel: {}", channel.config_name()));
         push("  # title: sent when the data changes, and again every N ticks (0 = only on change)");
@@ -878,7 +877,9 @@ pub fn generate_kaizer_multibar_config_yml_with(elements: &[Value], channel: Hud
         push("");
     }
 
-    lines.join("\n")
+    let mut out = lines.join("\n");
+    out.push_str(&crate::minimap::config_yml_section(elements));
+    out
 }
 
 /// Returns the bar with its position taken from the parent HP / food bar.
@@ -1115,7 +1116,7 @@ fn panel_wrapper(controls: Vec<Value>, bindings: &Value) -> Value {
     })
 }
 
-/// How KaizerMultiBar delivers the HUD data string to the Bedrock client.
+/// How the server plugin (KaizerCore) delivers the HUD data string to the Bedrock client.
 /// The string itself ("@zelisce/custom_bossbars:" + bars + slots + markers) is the same for all.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HudChannel {
@@ -2113,6 +2114,7 @@ pub fn generate_split_files_patched_with(
     // hud_screen.json is a vanilla screen file and is merged automatically
     files.insert("ui/_ui_defs.json".into(), json!({ "ui_defs": [] }));
     apply_hud_channel_with(&mut files, opts.channel, opts.channel_debug);
+    crate::minimap::apply(&mut files, elements, opts.channel);
     files
 }
 

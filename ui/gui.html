@@ -45,6 +45,7 @@
     <symbol id="g-flow" viewBox="0 0 24 24"><rect x="3" y="4" width="6" height="5" rx="1"/><rect x="15" y="4" width="6" height="5" rx="1"/><rect x="9" y="15" width="6" height="5" rx="1"/><path d="M9 6.5h6M6 9v3.5a2 2 0 002 2h4M18 9v3.5a2 2 0 01-2 2h-4"/></symbol>
     <symbol id="g-cmodel" viewBox="0 0 24 24"><path d="M12 2.5L4 7v10l8 4.5 8-4.5V7l-8-4.5z"/><path d="M12 22V11.5M12 11.5L20 7M12 11.5L4 7"/></symbol>
     <symbol id="g-input" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10v4M10 12h7"/></symbol>
+    <symbol id="g-map" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 14l5-4 4 3 4-5 5 4"/></symbol>
     <symbol id="g-roulette" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M7 6v12M17 6v12"/><path d="M12 3v18" stroke="#ff5c5c"/></symbol>
     <symbol id="g-scroll" viewBox="0 0 24 24"><rect x="3" y="3" width="14" height="14" rx="2"/><rect x="19" y="4" width="2" height="12" rx="1"/><path d="M7 10h6M10 7v6"/></symbol>
     <symbol id="g-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></symbol>
@@ -107,6 +108,7 @@
             <button data-cmd="add-custom-model"><span>3D Model (MEG/BM)…</span><kbd>U</kbd></button>
             <button data-cmd="add-input"><span>Input Box (Shop / Text)</span><kbd>N</kbd></button>
             <button data-cmd="add-roulette"><span>Crate Roulette (CS:GO)…</span></button>
+            <button data-cmd="add-map"><span>Map (live area map)</span></button>
             <button data-cmd="add-scroll-area"><span>Scroll / 2D Map Area…</span></button>
             <button data-cmd="add-block"><span>Smart Block / Shop Card…</span><kbd>G</kbd></button>
             <button data-cmd="mc-assets"><span>Download Minecraft assets…</span></button>
@@ -204,6 +206,7 @@
       <button class="tool" data-cmd="add-custom-model" data-tip="3D Model — ModelEngine / BetterModel (U)"><svg><use href="#g-cmodel"/></svg></button>
       <button class="tool" data-cmd="add-input" data-tip="Input Box — Quantity / Price / Text (N)"><svg><use href="#g-input"/></svg></button>
       <button class="tool" data-cmd="add-roulette" data-tip="Crate Roulette — CS:GO Spinner"><svg><use href="#g-roulette"/></svg></button>
+      <button class="tool" data-cmd="add-map" data-tip="Map — live area map (KaizerCore)"><svg><use href="#g-map"/></svg></button>
       <button class="tool" data-cmd="add-scroll-area" data-tip="Scroll / 2D Map Area — Viewport"><svg><use href="#g-scroll"/></svg></button>
       <button class="tool" data-cmd="add-block" data-tip="Smart Block — 1-Click Shop Card / Feature / Stepper"><svg><use href="#g-block"/></svg></button>
       <button class="tool" data-cmd="add-shape" data-tip="Shape — 2D or pixel (S)"><svg><use href="#g-shape"/></svg></button>
@@ -227,7 +230,7 @@
         </div>
       </div>
       <ul class="gs-page-list" id="gs-page-list"></ul>
-      <div class="gs-pages-hint">Each menu page is opened in game with<br><code>/kui open &lt;id&gt;</code> or its own command.</div>
+      <div class="gs-pages-hint">Each menu page is opened in game with<br><code>/kcore open &lt;id&gt;</code> or its own command.</div>
     </aside>
 
     <div class="kz-resizer-v" id="gs-pages-resizer" title="Drag to resize · Double-click to reset"></div>

@@ -329,7 +329,7 @@ function renderPreview() {
     const div = document.createElement("div");
     div.className =
       "preview-element" +
-      (el.type === "image"
+      (el.type === "image" || el.type === "minimap"
         ? " is-image"
         : el.type === "player_head"
           ? " is-player-head"
@@ -456,6 +456,8 @@ function renderPreview() {
         el.name ||
         `nameplate_slot #${el.collection_index}`;
       div.appendChild(span);
+    } else if (el.type === "minimap") {
+      drawMinimapPreview(div, el, Math.max(scaleX, scaleY));
     } else if (el.type === "image" || el.type === "player_head") {
       const imgSrc =
         el.type === "player_head" ? "img/player_head.png" : el.imageData;
@@ -1028,3 +1030,63 @@ document.addEventListener("mouseup", () => PreviewDrag.end());
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", install);
   else install();
 })();
+
+
+/* Minimap element: a made-up map (grass, a lake, a path) in the element's shape, background and frame,
+   so the place and size can be judged. In game KaizerCore draws the real area around the player. */
+let _minimapPreviewUrl = null;
+function minimapPreviewImage() {
+  if (_minimapPreviewUrl) return _minimapPreviewUrl;
+  const n = 32, cv = document.createElement("canvas");
+  cv.width = n; cv.height = n;
+  const g = cv.getContext("2d");
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const lake = (x - 8) * (x - 8) + (y - 22) * (y - 22) < 30;
+      const path = Math.abs(y - (x * 0.6 + 4)) < 1;
+      const h = (Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1;
+      const tree = Math.abs(h) < 0.12;
+      const shade = ((x + y) & 1) ? 0 : 12;
+      g.fillStyle = lake ? `rgb(${52 + shade},${52 + shade},230)` : path ? "rgb(160,130,90)" : tree ? "rgb(0,100,0)" : `rgb(${100 + shade},${150 + shade},${44})`;
+      g.fillRect(x, y, 1, 1);
+    }
+  }
+  g.fillStyle = "rgb(255,48,48)";
+  g.fillRect(16, 16, 1, 1);
+  _minimapPreviewUrl = cv.toDataURL();
+  return _minimapPreviewUrl;
+}
+
+function drawMinimapPreview(div, el, scale) {
+  const circle = el.mapShape === "circle";
+  const rgb = (c, d) => { const a = Array.isArray(c) ? c : d; return `rgb(${Math.round(a[0] * 255)},${Math.round(a[1] * 255)},${Math.round(a[2] * 255)})`; };
+  const bgA = el.mapBgAlpha !== undefined ? el.mapBgAlpha : 0.45;
+  const bg = rgb(el.mapBgColor, [0, 0, 0]).replace("rgb(", "rgba(").replace(")", `,${bgA})`);
+  const inner = document.createElement("div");
+  inner.style.cssText = `position:absolute;inset:0;overflow:hidden;background:${bg};border-radius:${circle ? "50%" : "0"};`;
+  const img = document.createElement("img");
+  img.src = minimapPreviewImage();
+  img.draggable = false;
+  img.style.cssText = "width:100%;height:100%;image-rendering:pixelated;display:block;";
+  inner.appendChild(img);
+  if (el.mapFrameImage) {
+    const pad = (el.mapFramePad !== undefined ? el.mapFramePad : 6) / 2 * scale;
+    const fr = document.createElement("img");
+    fr.src = el.mapFrameImage;
+    fr.draggable = false;
+    fr.style.cssText = `position:absolute;left:${-pad}px;top:${-pad}px;width:calc(100% + ${2 * pad}px);height:calc(100% + ${2 * pad}px);pointer-events:none;z-index:3;image-rendering:pixelated;`;
+    div.appendChild(inner);
+    div.appendChild(fr);
+    return;
+  }
+  if (circle) {
+    // as in game (minimap.rs): the map shows inside 85% of the box, a ring covers 85%..106% (the round edge)
+    const box = parseFloat(div.style.width) || div.offsetWidth || 96;
+    inner.style.inset = "7.5%";
+    const ringCol = el.mapBorder !== false ? rgb(el.mapBorderColor, [0.85, 0.85, 0.85]) : rgb(el.mapBgColor, [0, 0, 0]);
+    inner.style.boxShadow = `0 0 0 ${(0.10625 * box).toFixed(2)}px ${ringCol}`;
+  } else if (el.mapBorder !== false) {
+    inner.style.boxShadow = `0 0 0 ${Math.max(1, 1.5 * scale)}px ${rgb(el.mapBorderColor, [0.85, 0.85, 0.85])}`;
+  }
+  div.appendChild(inner);
+}

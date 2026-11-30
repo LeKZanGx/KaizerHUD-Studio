@@ -5,6 +5,7 @@ mod guistudio;
 mod javaexport;
 mod javahud;
 mod js;
+mod minimap;
 mod live_sync;
 mod mcp_bridge;
 mod overrides;

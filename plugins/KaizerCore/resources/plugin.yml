@@ -1,0 +1,47 @@
+name: KaizerCore
+version: '${project.version}'
+main: kz.kaizercore.KaizerCorePlugin
+api-version: '1.21'
+folia-supported: true
+authors: [ KaizerMC, VisherRyz ]
+description: Everything KaizerHUD Studio makes — cursor GUI menus (holograms for Java, forms for Bedrock), the Bedrock HUD and the HUD map. Replaces KaizerUI and KaizerMultiBar.
+
+# All optional:
+#  packetevents     locks the camera so the mouse moves a cursor; pauses the Bedrock HUD while other plugins' titles show
+#  PlaceholderAPI   %placeholders% in menus and the HUD; adds %kaizerbar_...%
+#  floodgate/Geyser Bedrock players get menus as forms, the HUD and the map
+softdepend: [Vault, PlaceholderAPI, packetevents, floodgate, Geyser-Spigot, ItemsAdder, Nexo, Oraxen, CraftEngine, ModelEngine, BetterModel]
+
+commands:
+  kcore:
+    description: Menus, the Bedrock HUD and the HUD map.
+    usage: /kcore <open|close|list|reload|fov|speed|hud|minimap|link|unlink|live>
+    aliases: [kui, kaizerui]
+  kzbos:
+    description: Turn your Bedrock HUD on / off, or reload hud.yml (same as /kcore hud).
+    usage: /kzbos [toggle|reload|status]
+    permission: kaizermultibar.command
+
+# The permission names are KaizerUI's and KaizerMultiBar's, so servers moving over keep their setup.
+permissions:
+  kaizerui.use:
+    description: Open menus with /kcore open <menu> and the menus' own commands.
+    default: true
+  kaizerui.minimap:
+    description: Sees the minimap on the Bedrock HUD (when minimap.enabled) and turns it on / off with /kcore minimap.
+    default: true
+  kaizerui.update:
+    description: Told on join when a newer KaizerCore jar is on GitHub Releases.
+    default: op
+  kaizerui.live:
+    description: Live Sync tester — sees draft menus (and draft pictures) pushed from KaizerHUD Studio before they are published.
+    default: op
+  kaizerui.admin:
+    description: Reload, list, and open / close menus for other players; /kcore hud.
+    default: op
+  kaizermultibar.command:
+    description: /kzbos (turn your HUD on / off, reload hud.yml).
+    default: op
+  kaizermultibar.show:
+    description: Gets the Bedrock HUD data even when not detected as a Bedrock player.
+    default: false

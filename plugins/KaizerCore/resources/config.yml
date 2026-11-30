@@ -1,0 +1,142 @@
+# ─────────────────────────────────────────────────────────────
+#  KaizerCore — your settings.
+#  Menus come from KaizerHUD Studio (GUI Studio): put the exported
+#  plugins/KaizerCore/gui/menus/*.yml and gui/studio.yml here, then /kcore reload.
+#  The Bedrock HUD (HUD Studio) is in hud/hud.yml. Studio never writes this file.
+# ─────────────────────────────────────────────────────────────
+
+# Tell the console and ops (kaizerui.update) when a newer KaizerCore is on GitHub Releases
+update-check: true
+
+java:
+  enabled: true
+  # Field of view the menu is sized for, when the player has not set their own with /kcore fov.
+  # (The game does not tell the server the player's FOV.) Players are told once how to set theirs.
+  default-fov: 70
+  # Full-screen menus (GUI Studio: Full screen) use this share of the screen height.
+  # 1.0 = edge to edge; a little less keeps the edges visible when a player's FOV is set a bit off.
+  fullscreen-fill: 0.94
+  # Pictures look mirrored in game? Set true.
+  flip-facing: false
+  # Items in menus (Item elements) show their back? Set true.
+  item-flip: false
+  # Player Model: a real 3D player (Mannequin entity, needs a 1.21.9+ server and clients).
+  # false = always the flat skin drawn as pixels.
+  models-3d: true
+  # Move every hologram up (+) or down (-), in GUI pixels, if pictures sit a little off.
+  offset-y: 0
+  # Label colour of a button under the cursor when the button has no hover picture.
+  label-hover-color: "#ffff55"
+  # Ignore a second click this soon after the first (milliseconds).
+  click-cooldown-ms: 150
+  # With camera lock the player sits on an invisible entity (so the mouse can move the cursor).
+  # horse   = an invisible untamed horse: the E key (inventory) does nothing while a menu is open
+  # display = an invisible display entity: E still opens the inventory (use if horses can't spawn)
+  vehicle: horse
+  # Place client-side LIGHT blocks around 3D player models so they stay well-lit at night / in caves
+  light-3d-models: true
+  # Automatically normalize cursor speed from the player's Minecraft mouse sensitivity
+  auto-sensitivity: true
+  # Draw Java menus using virtual PacketEvents display packets (0 server entities for displays — best TPS).
+  # Automatically falls back to Bukkit entities if PacketEvents is not installed.
+  packet-displays: true
+  # Temporarily hide distracting HUD elements while a Java menu is open (requires PacketEvents)
+  hide-hud:
+    action-bar: true
+    boss-bars: true
+    scoreboard: true
+    # Something still shows while a menu is open? Set true, open a menu and send the
+    # "hide-hud debug" lines from the console: they list every kind of packet the player got.
+    debug: false
+
+bedrock:
+  enabled: true
+
+# Bedrock HUD (the bars and texts from HUD Studio are in hud/hud.yml). It goes out as the title; the map below as the
+# subtitle. KaizerCore owns both, so nothing else should send Bedrock HUD data (remove KaizerMultiBar).
+hud:
+  enabled: true
+  # Another plugin's title on a Bedrock player's screen: wait until it is gone before sending the HUD / map again,
+  # so ours never replaces it. Needs PacketEvents (without it nothing is paused).
+  pause-for-other-titles: true
+  # Wait at most this long for one (ticks, 20 = 1 second)
+  max-pause-ticks: 200
+  # Log (once per text) which titles paused the HUD
+  log-other-titles: true
+  # A HUD with several banks sends one bank every N ticks, so each lands in its own store in the pack
+  bank-gap-ticks: 2
+
+# Minimap on the Bedrock HUD: the area around the player, drawn by the server, sent as the subtitle.
+# Who draws it on the screen:
+#  - the HUD from HUD Studio, when it has a Minimap element (its place, size and blocks per cell come from there:
+#    hud/hud.yml says minimap.enabled), or
+#  - KaizerCore's own small pack (top-right corner) when the HUD has no Minimap element and own-pack is true.
+#    It is plugins/KaizerCore/bedrock/KaizerCore_map.mcpack (Geyser on this server hands it out at join; with Geyser
+#    on a proxy copy it into Geyser's packs folder).
+# Not on Folia. Players: /kcore minimap [on|off|status] (permission kaizerui.minimap).
+minimap:
+  enabled: false
+  own-pack: true
+  # On for players who never used /kcore minimap
+  default-on: true
+  # Blocks per map cell (32 x 32 cells): 1 = 32 x 32 blocks, 2 = 64, 4 = 128 (a Minimap element sets its own)
+  blocks-per-cell: 2
+  # How often the map is drawn again (ticks); only a changed map is sent. Walking, the map glides a little
+  # every time (an eighth of a cell): 2 = smoothest (more data), 4 = lighter.
+  interval-ticks: 3
+  # Chunks read per tick for all players together (more = the map fills in faster, costs more TPS).
+  # Only loaded chunks are read; the map never loads chunks.
+  chunks-per-tick: 8
+  # Read a chunk again after this many seconds (blocks broken / placed by players redraw it sooner)
+  refresh-seconds: 30
+  # Only in these worlds (empty = every world)
+  worlds: []
+  # Skip worlds with a roof (the Nether): a map from above shows only the roof
+  skip-ceiling-worlds: true
+
+# KaizerLive Sync: KaizerHUD Studio sends menu changes straight to this server, and menus players have open
+# update at once (no export / upload / restart). Link Studio with /kcore link, see the status with /kcore live.
+live-sync:
+  enabled: false
+  # Which network card of THIS machine listens (an IP, not a domain):
+  # 127.0.0.1 = only this machine (Studio on the same PC, or through an SSH tunnel).
+  # 0.0.0.0   = reachable from other machines too (VPS / host panel: open or ask for this port).
+  #             Requests are signed with a secret from /kcore link (cannot be faked or replayed), but not encrypted.
+  bind: "127.0.0.1"
+  port: 28420
+  # The address you type in Studio (your domain or public IP, e.g. "mc.example.net"); only shown by /kcore link.
+  public-address: ""
+  # Only accept Studio from these IPs (empty = any). Example: ["203.0.113.7"]
+  allowed-ips: []
+  # Zip pack host (no ItemsAdder / Nexo / Oraxen / CraftEngine): Live Sync serves the published Java pack itself
+  # and sends it to players when they join. Players download it from public-address on the port above.
+  send-published-pack: true
+  # Run after Publish wrote the Java pack into the pack plugin's folder ("" = do it yourself).
+  publish-commands:
+    itemsadder: "iazip"
+    nexo: ""
+    oraxen: ""
+    craftengine: "ce reload all"
+  # Also reload when menu files are uploaded another way (SFTP, a panel's file manager) — for hosts that
+  # cannot give you another port. Open menus update the same way.
+  watch-folder: false
+
+# Java resource pack with the menu pictures (KaizerUI_<namespace>_java_pack.zip from the export).
+# Leave url empty if ItemsAdder / Nexo / Oraxen or server.properties already sends it.
+resource-pack:
+  url: ""
+  sha1: ""
+  required: false
+  prompt: "This server uses a resource pack for its menus."
+
+messages:
+  prefix: "&8[&bKaizerCore&8] &r"
+  no-menu: "&cThere is no menu called &f%menu%&c."
+  no-permission: "&cYou can't do that."
+  players-only: "&cOnly players can do that."
+  player-not-found: "&cPlayer &f%player%&c is not online."
+  reloaded: "&aReloaded &f%count%&a menus."
+  fov-set: "&aMenus are now sized for FOV &f%fov%&a."
+  speed-set: "&aCursor speed is now &f%speed%&a."
+  no-packetevents: "&7(Tip: install PacketEvents so the mouse moves a cursor.)"
+  fov-hint: "&7Menu too big or too small on your screen? &f/kcore fov <number>&7 — bigger number = bigger menu (now &f%fov%&7) · &f/kcore fov reset&7 to go back."

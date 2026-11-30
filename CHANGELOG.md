@@ -2,6 +2,24 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.1.0 (2026-11-30)
+
+### English
+- **New server plugin `KaizerCore-1.0.0.jar`**: KaizerUI + KaizerMultiBar in one plugin. Remove the two old jars; KaizerCore copies their settings, menus and HUD at its first start. Commands `/kcore` (`/kui` and `/kzbos` still work); permissions and `%kaizerbar_…%` placeholders keep their names
+- Studio exports for KaizerCore in their own folders: HUD → `plugins/KaizerCore/hud/hud.yml`, GUI → `plugins/KaizerCore/gui/` (the plugin's `config.yml` is never replaced)
+- **Minimap (HUD Studio, Bedrock)**: new element — place it like any other, square or circle, 32–128 blocks; the map moves smoothly as you walk. Turn on with `minimap.enabled: true`
+- **Map (GUI Studio, Bedrock)**: new element showing the area around the player or a fixed point
+- Fixed: Bedrock players kept an old cached HUD after a new export
+- Fixed: some Bedrock menu item icons (wheat, enchanting table, shield) showed the missing texture
+
+### ภาษาไทย
+- **ปลั๊กอินใหม่ `KaizerCore-1.0.0.jar`**: รวม KaizerUI + KaizerMultiBar เป็นตัวเดียว ให้ถอด jar เก่าทั้งสองออก KaizerCore จะคัดลอกค่าตั้ง เมนู และ HUD เดิมมาให้ตอนเปิดครั้งแรก คำสั่ง `/kcore` (ยังใช้ `/kui` และ `/kzbos` ได้) permission และ `%kaizerbar_…%` ใช้ชื่อเดิม
+- Studio export ลงโฟลเดอร์ของ KaizerCore แยกกัน: HUD → `plugins/KaizerCore/hud/hud.yml`, GUI → `plugins/KaizerCore/gui/` (ไม่ทับ `config.yml` ของปลั๊กอิน)
+- **Minimap (HUD Studio, Bedrock)**: element ใหม่ วางตำแหน่งได้เหมือน element อื่น ทรงสี่เหลี่ยมหรือวงกลม 32–128 บล็อก แผนที่เลื่อนลื่นตอนเดิน เปิดด้วย `minimap.enabled: true`
+- **Map (GUI Studio, Bedrock)**: element ใหม่ แสดงแผนที่รอบตัวผู้เล่นหรือจุดที่กำหนด
+- แก้: ผู้เล่น Bedrock ค้าง HUD เก่าหลัง export ใหม่
+- แก้: ไอคอนไอเทมบางตัวในเมนู Bedrock (wheat, enchanting table, shield) ขึ้นรูปม่วงดำ
+
 ## v1.0.9 (2026-11-29)
 
 ### English

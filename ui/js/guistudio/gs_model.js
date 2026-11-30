@@ -19,7 +19,7 @@
         return (prefix || 'e') + Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-3);
     }
 
-    const TYPES = ['image', 'button', 'text', 'player_head', 'player_model', 'item', 'custom_model', 'input', 'roulette', 'scroll_area'];
+    const TYPES = ['image', 'button', 'text', 'player_head', 'player_model', 'item', 'custom_model', 'input', 'roulette', 'scroll_area', 'map'];
     const isPlayer = (e) => !!e && (e.type === 'player_head' || e.type === 'player_model');
     /** [a, b] numbers, or null (= worked out from the size) */
     function pair(v) {
@@ -177,6 +177,12 @@
                     { id: 'r5', name: 'Netherite Blade', item: 'minecraft:netherite_sword', color: '#f59e0b', weight: 4, actions: ['console:give %player_name% netherite_sword 1', 'message:&6&lLEGENDARY! &eYou won Netherite Blade!'] }
                 ]
             });
+        } else if (type === 'map') {
+            // a live map of the area (KaizerCore draws it when the menu opens): Bedrock form; Java later
+            Object.assign(base, {
+                w: 128, h: 128, mapCenter: 'player', mapWorld: '', mapX: 0, mapZ: 0, mapBlocksPerCell: 2,
+                mapShape: 'square', mapBgColor: '#000000', mapBgAlpha: 0.45, mapBorder: true, mapBorderColor: '#d9d9d9', tooltip: ''
+            });
         } else if (type === 'scroll_area') {
             // Scrollable / 2D Pannable viewport container inside a menu
             Object.assign(base, {
@@ -193,7 +199,7 @@
     }
 
     function defaultName(type, menu) {
-        const label = { image: 'Image', button: 'Button', text: 'Text', player_head: 'Player Head', player_model: 'Player Model', item: 'Item', custom_model: '3D Model', input: 'Input', roulette: 'Crate Roulette', scroll_area: 'Scroll / Map Area' }[type] || 'Element';
+        const label = { image: 'Image', button: 'Button', text: 'Text', player_head: 'Player Head', player_model: 'Player Model', item: 'Item', custom_model: '3D Model', input: 'Input', roulette: 'Crate Roulette', scroll_area: 'Scroll / Map Area', map: 'Map' }[type] || 'Element';
         let n = 1;
         const names = new Set(menu.elements.map(e => e.name));
         while (names.has(`${label} ${n}`)) n++;
@@ -291,6 +297,17 @@
                         ee.shadow = ee.shadow !== false;
                         ee.align = ['left', 'center', 'right'].includes(ee.align) ? ee.align : 'center';
                         ee.actions = Array.isArray(ee.actions) ? ee.actions.filter(Boolean) : [];
+                    } else if (ee.type === 'map') {
+                        ee.mapCenter = ee.mapCenter === 'point' ? 'point' : 'player';
+                        ee.mapWorld = String(ee.mapWorld || '').trim();
+                        ee.mapX = int(ee.mapX, 0);
+                        ee.mapZ = int(ee.mapZ, 0);
+                        ee.mapBlocksPerCell = [1, 2, 4, 8].includes(int(ee.mapBlocksPerCell, 2)) ? int(ee.mapBlocksPerCell, 2) : 2;
+                        ee.mapShape = ee.mapShape === 'circle' ? 'circle' : 'square';
+                        ee.mapBgColor = String(ee.mapBgColor || '#000000');
+                        ee.mapBgAlpha = clamp(num(ee.mapBgAlpha, 0.45), 0, 1);
+                        ee.mapBorder = ee.mapBorder !== false;
+                        ee.mapBorderColor = String(ee.mapBorderColor || '#d9d9d9');
                     } else if (ee.type === 'roulette') {
                         ee.slotSize = clamp(int(ee.slotSize, 44), 16, 128);
                         ee.slotGap = clamp(int(ee.slotGap, 6), 0, 32);

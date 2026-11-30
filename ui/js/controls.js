@@ -169,6 +169,8 @@ function getTypeBadgeInfo(type) {
     bossbar_text: { icon: "⚑", label: "Bossbar Text" },
 
     nameplate: { icon: "▭", label: "Nameplate" },
+
+    minimap: { icon: "◩", label: "Minimap" },
   };
 
   return map[type] || { icon: "?", label: type };
@@ -733,6 +735,97 @@ function renderProperties() {
             <input type="checkbox" id="prop-bossbar-shadow" ${el.bossbar_shadow ? "checked" : ""} />
 
           </div>
+
+        </div>
+
+      </div>`;
+  }
+
+  // Minimap specific (KaizerCore sends the map; the HUD pack draws it here)
+
+  if (el.type === "minimap") {
+    const sh = el.mapShape === "circle" ? "circle" : "square";
+    html += `
+
+      <div class="prop-group">
+
+        <div class="prop-group-title">Minimap</div>
+
+        <div class="prop-group-body">
+
+          <div class="prop-row">
+
+            <label title="Square, or a circle (the corners are left out)">Shape</label>
+
+            <select id="prop-map-shape">
+              <option value="square" ${sh === "square" ? "selected" : ""}>Square</option>
+              <option value="circle" ${sh === "circle" ? "selected" : ""}>Circle</option>
+            </select>
+
+          </div>
+
+          <div class="prop-row">
+
+            <label title="32 x 32 cells: blocks per cell sets how far the map reaches">Area</label>
+
+            <select id="prop-map-blocks">
+              ${[1, 2, 4].map((n) => `<option value="${n}" ${(el.mapBlocksPerCell || 2) === n ? "selected" : ""}>${32 * n} x ${32 * n} blocks (${n} per cell)</option>`).join("")}
+            </select>
+
+          </div>
+
+          <div class="prop-row">
+
+            <label>Background</label>
+
+            ${renderHexColorPickerFromRgb("prop-map-bg", el.mapBgColor || [0, 0, 0])}
+
+          </div>
+
+          <div class="prop-row">
+
+            <label title="0 = no background">Background Opacity</label>
+
+            <input type="number" id="prop-map-bg-alpha" value="${el.mapBgAlpha !== undefined ? el.mapBgAlpha : 0.45}" min="0" max="1" step="0.05" />
+
+          </div>
+
+          <div class="prop-row">
+
+            <label title="A ring for a circle, an outline for a square">Frame</label>
+
+            <input type="checkbox" id="prop-map-border" ${el.mapBorder !== false ? "checked" : ""} />
+
+          </div>
+
+          <div class="prop-row">
+
+            <label>Frame Color</label>
+
+            ${renderHexColorPickerFromRgb("prop-map-border-color", el.mapBorderColor || [0.85, 0.85, 0.85])}
+
+          </div>
+
+          <div class="prop-row">
+
+            <label title="Your own frame picture, drawn over the map (transparent in the middle). Replaces the built-in frame.">Frame Picture</label>
+
+            <div style="display:flex;gap:6px;align-items:center">
+              <button class="ghost-btn" id="prop-map-frame-upload">${el.mapFrameImage ? "Change…" : "Choose…"}</button>
+              ${el.mapFrameImage ? '<button class="ghost-btn" id="prop-map-frame-clear">Remove</button>' : ""}
+            </div>
+
+          </div>
+
+          ${el.mapFrameImage ? `<div class="prop-row">
+
+            <label title="How much bigger than the map the frame picture is (px, all round)">Frame Margin</label>
+
+            <input type="number" id="prop-map-frame-pad" value="${el.mapFramePad !== undefined ? el.mapFramePad : 6}" min="0" max="64" step="1" />
+
+          </div>` : ""}
+
+          <div class="kz-note">Size snaps to 64, 96, 128 or 160 px: 32 cells, 1 cell = ${Math.max(2, Math.min(5, Math.round((el.size ? el.size[0] : 96) / 32)))} px = ${el.mapBlocksPerCell || 2} block${(el.mapBlocksPerCell || 2) > 1 ? "s" : ""}. Needs the KaizerCore plugin (<code>minimap.enabled: true</code> in its config.yml). The server draws the area around each Bedrock player; the red dot is the player.</div>
 
         </div>
 
@@ -1946,6 +2039,52 @@ function attachPropertyListeners(el) {
     }
   }
 
+  // Minimap specific
+
+  if (el.type === "minimap") {
+    bindInput("prop-map-shape", "change", (val) => App.updateElement(el.id, { mapShape: val === "circle" ? "circle" : "square" }, true));
+    bindInput("prop-map-blocks", "change", (val) => App.updateElement(el.id, { mapBlocksPerCell: parseInt(val, 10) || 2 }, true));
+    bindInput("prop-map-bg-alpha", "input", (val) => {
+      const a = Math.max(0, Math.min(1, parseFloat(val)));
+      App.updateElement(el.id, { mapBgAlpha: isNaN(a) ? 0.45 : a }, true);
+    });
+    bindInput("prop-map-border", "change", (val, input) => App.updateElement(el.id, { mapBorder: !!input.checked }, true));
+    const hexPair = (prefix, key) => {
+      const picker = document.getElementById(prefix + "-picker");
+      const hexIn = document.getElementById(prefix + "-hex");
+      const apply = (hex) => {
+        App.updateElement(el.id, { [key]: hexToRgb(hex) }, true);
+        if (picker) picker.value = hex.toUpperCase();
+        if (hexIn) hexIn.value = hex.toUpperCase();
+      };
+      if (picker) picker.addEventListener("input", (e) => apply(e.target.value));
+      if (hexIn) hexIn.addEventListener("change", (e) => {
+        let hex = e.target.value.trim();
+        if (!hex.startsWith("#")) hex = "#" + hex;
+        if (/^#[0-9A-Fa-f]{6}$/.test(hex)) apply(hex);
+      });
+    };
+    hexPair("prop-map-bg", "mapBgColor");
+    bindInput("prop-map-frame-pad", "input", (val) => App.updateElement(el.id, { mapFramePad: Math.max(0, Math.min(64, parseInt(val, 10) || 0)) }, true));
+    const frameUp = document.getElementById("prop-map-frame-upload");
+    if (frameUp) frameUp.addEventListener("click", () => {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = "image/png";
+      input.onchange = () => {
+        const f = input.files && input.files[0];
+        if (!f) return;
+        const r = new FileReader();
+        r.onload = () => App.updateElement(el.id, { mapFrameImage: String(r.result) });
+        r.readAsDataURL(f);
+      };
+      input.click();
+    });
+    const frameClear = document.getElementById("prop-map-frame-clear");
+    if (frameClear) frameClear.addEventListener("click", () => App.updateElement(el.id, { mapFrameImage: null }));
+    hexPair("prop-map-border-color", "mapBorderColor");
+  }
+
   // Player Head specific
 
   if (el.type === "player_head") {
@@ -2261,7 +2400,7 @@ function padBudgetText() {
   if (typeof window.bossbarTitleBudget !== "function") return { text: "", over: false };
   const b = window.bossbarTitleBudget(App.elements);
   const label = b.banks > 1 ? `HUD ${b.total}B (${b.banks} banks)` : `HUD ${b.total} / ${b.singleLimit || 255}`;
-  return { text: label, over: b.over, title: `prefix 25 + bars ${b.bars} + slots ${b.pads} (${b.banks} bank${b.banks > 1 ? 's' : ''}, needs KaizerMultiBar 2.2+ if >1)` };
+  return { text: label, over: b.over, title: `prefix 25 + bars ${b.bars} + slots ${b.pads} (${b.banks} bank${b.banks > 1 ? 's' : ''}, needs KaizerCore if >1)` };
 }
 
 /* Pad length of a bossbar text / nameplate: "Auto" sizes it from the placeholders

@@ -741,7 +741,7 @@
                             <li>Set visibility conditions via PlaceholderAPI (PAPI)</li>
                             <li>Upload bar textures and auto-slice them into 16 fill steps</li>
                             <li>Preview your HUD in real-time at Bedrock screen resolution (480×270)</li>
-                            <li>Export everything as a single ZIP containing .mcpack + KaizerMultiBar config</li>
+                            <li>Export everything as a single ZIP containing .mcpack + the KaizerCore HUD file (hud/hud.yml)</li>
                         </ul>
                     </div>
                     <div class="lang-th">
@@ -757,7 +757,7 @@
                             <li>ตั้งเงื่อนไขการแสดงผลผ่าน PlaceholderAPI (PAPI)</li>
                             <li>อัปโหลด Texture ของ Bar และตัดอัตโนมัติเป็น 16 ขั้นตอน</li>
                             <li>ดูตัวอย่าง HUD แบบ Real-time ที่ความละเอียด Bedrock (480×270)</li>
-                            <li>Export ทุกอย่างเป็น ZIP เดียว บรรจุ .mcpack + KaizerMultiBar config</li>
+                            <li>Export ทุกอย่างเป็น ZIP เดียว บรรจุ .mcpack + ไฟล์ HUD ของ KaizerCore (hud/hud.yml)</li>
                         </ul>
                     </div>
                 </div>
@@ -1869,12 +1869,12 @@
                         <p style="margin-top:8px;font-size:0.9rem;color:var(--text2)">
                             <strong>What does this do?</strong> This is the final step! It takes your visual layout from
                             the editor and physically writes all the necessary Bedrock UI JSON files, places your images
-                            in the correct folders, and writes the KaizerMultiBar setup config. It bundles everything
+                            in the correct folders, and writes the HUD file for the KaizerCore plugin. It bundles everything
                             into a single ready-to-use ZIP file that you can plug directly into your server.
                         </p>
                         <ul>
                             <li><code>GeyserMC/packs/{namespace}.mcpack</code> — Bedrock resource pack</li>
-                            <li><code>plugins/KaizerMultiBar/config.yml</code> — Plugin configuration</li>
+                            <li><code>plugins/KaizerCore/hud/hud.yml</code> — the HUD for KaizerCore (its own folder: the plugin's <code>config.yml</code> is never replaced)</li>
                         </ul>
                         <div class="warn">⚠️ All Text elements must have PAPI placeholder set, and bar types must not be
                             duplicated.</div>
@@ -1885,12 +1885,12 @@
                         <p style="margin-top:8px;font-size:0.9rem;color:var(--text2)">
                             <strong>ฟีเจอร์นี้คืออะไร?</strong> นี่คือขั้นตอนสุดท้าย!
                             ระบบจะนำสิ่งที่คุณจัดวางบนหน้าจอไปเขียนเป็นโค้ด Bedrock UI JSON เรียบเรียงโฟลเดอร์รูปภาพ
-                            และจัดทำไฟล์ Config สำหรับปลั๊กอิน KaizerMultiBar ให้อัตโนมัติ โดยแพ็คทั้งหมดให้กลายเป็นไฟล์
+                            และจัดทำไฟล์ HUD สำหรับปลั๊กอิน KaizerCore ให้อัตโนมัติ โดยแพ็คทั้งหมดให้กลายเป็นไฟล์
                             ZIP ไฟล์เดียวที่คุณสามารถนำไปลงในเซิร์ฟเวอร์และใช้งานได้ทันที
                         </p>
                         <ul>
                             <li><code>GeyserMC/packs/{namespace}.mcpack</code> — Resource Pack</li>
-                            <li><code>plugins/KaizerMultiBar/config.yml</code> — Config ปลั๊กอิน</li>
+                            <li><code>plugins/KaizerCore/hud/hud.yml</code> — ไฟล์ HUD ของ KaizerCore (อยู่โฟลเดอร์แยก ไม่ทับ <code>config.yml</code> ของปลั๊กอิน)</li>
                         </ul>
                         <div class="warn">⚠️ Text ทุกอันต้องกรอก PAPI และ Bar Type ต้องไม่ซ้ำกัน</div>
                     </div>
@@ -2596,7 +2596,7 @@
                                 config files</li>
                             <li data-step="3.">Replace the old <code>.mcpack</code> file in <code>GeyserMC/packs/</code>
                                 with the new one</li>
-                            <li data-step="4.">Replace the plugin config files in <code>plugins/KaizerMultiBar/</code>
+                            <li data-step="4.">Replace <code>plugins/KaizerCore/hud/hud.yml</code> with the new one, then <code>/kcore hud reload</code>
                             </li>
                             <li data-step="5."><strong>Restart the server</strong> (not just reload) — GeyserMC only
                                 loads packs on startup</li>
@@ -2621,8 +2621,8 @@
                                 ปลั๊กอินที่อัพเดทแล้ว</li>
                             <li data-step="3.">เอาไฟล์ <code>.mcpack</code> ใหม่ไปแทนที่ไฟล์เก่าในโฟลเดอร์
                                 <code>GeyserMC/packs/</code></li>
-                            <li data-step="4.">เอาไฟล์ Config ปลั๊กอินไปแทนที่ในโฟลเดอร์
-                                <code>plugins/KaizerMultiBar/</code></li>
+                            <li data-step="4.">เอาไฟล์ <code>hud.yml</code> ไปแทนที่ใน
+                                <code>plugins/KaizerCore/hud/</code> แล้วพิมพ์ <code>/kcore hud reload</code></li>
                             <li data-step="5."><strong>รีสตาร์ทเซิร์ฟเวอร์</strong> (ไม่ใช่แค่ reload) — GeyserMC โหลด
                                 Pack ตอนเริ่มต้นเท่านั้น</li>
                             <li data-step="6.">แจ้งผู้เล่นให้ <strong>ล้าง Cache Resource Pack</strong> ใน Bedrock:

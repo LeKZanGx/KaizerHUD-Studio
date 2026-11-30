@@ -1,8 +1,8 @@
 /* ========================================
    HUD Studio — KaizerLive Sync (send the HUD to a server)
    Uses the same link as GUI Studio's Live window (stored in this app): the HUD's Bedrock pack and
-   KaizerMultiBar's config.yml go to KaizerUI on the server, which writes them (with a backup), reloads
-   KaizerMultiBar and gives Bedrock players the new pack when they rejoin.
+   hud.yml go to KaizerCore on the server, which writes plugins/KaizerCore/hud/hud.yml (with a backup),
+   reloads the HUD and gives Bedrock players the new pack when they rejoin.
    ======================================== */
 (function () {
     'use strict';
@@ -57,14 +57,14 @@
     async function send() {
         const c = conf();
         if (!linked(c)) {
-            toast('Not linked yet: open GUI Studio → Live and link with /kui link (the same link sends the HUD)', 'error');
+            toast('Not linked yet: open GUI Studio → Live and link with /kcore link (the same link sends the HUD)', 'error');
             return;
         }
         if (!window.App || !App.elements || !App.elements.length) { toast('Add at least one element first!', 'error'); return; }
         if (typeof validateElements === 'function' && !validateElements()) return;
         const where = c.server || normUrl(c.url);
         const ok = window.kzConfirm
-            ? await window.kzConfirm(`Send this HUD to ${where}?\n\nKaizerMultiBar's config.yml is replaced (the old one is backed up in plugins/KaizerUI/backups) and reloaded. Bedrock players get the new HUD pack when they rejoin.`, { okText: 'Send HUD' })
+            ? await window.kzConfirm(`Send this HUD to ${where}?\n\nKaizerCore's hud/hud.yml is replaced (the old one is backed up in plugins/KaizerCore/backups) and reloaded. Bedrock players get the new HUD pack when they rejoin.`, { okText: 'Send HUD' })
             : true;
         if (!ok) return;
         const btn = document.getElementById('btn-live-hud');

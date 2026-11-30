@@ -6,7 +6,7 @@
    - Publish: everyone gets it — menus + backups on the server, the Java pack into the pack host's folder
      (+ its reload command), the Bedrock pack for players' next join.
    - Pull: merge menu files edited on the server back into this project.
-   - Link once with the code from /kui link (key + secret kept on this computer); every request is signed
+   - Link once with the code from /kcore link (key + secret kept on this computer); every request is signed
      with HMAC-SHA256(secret, method \n path \n time \n body). The desktop app sends through Rust
      (live_request); a browser (dev mode) uses fetch.
    ======================================== */
@@ -121,7 +121,7 @@
     }
 
     function failed(r, manual) {
-        const m = r.status === 401 ? 'The server does not know this Studio any more (/kui unlink?) — link again' : (r.json.message || `HTTP ${r.status}`);
+        const m = r.status === 401 ? 'The server does not know this Studio any more (/kcore unlink?) — link again' : (r.json.message || `HTTP ${r.status}`);
         setStatus(r.status === 409 ? 'warn' : 'bad', m);
         if (manual) GS.toast(m, 'error');
     }
@@ -328,7 +328,7 @@
             </fieldset>
             <fieldset class="gs-fieldset">
               <legend>Publish — everyone</legend>
-              <div class="gs-muted small">Writes the menus (backups in <code>plugins/KaizerUI/backups/</code>, removed pages moved there), puts the Java pack into the ${esc(host)} folder and runs its reload, and gives Bedrock players the new look when they rejoin${st && st.geyser === false ? ' — <b>Geyser is not on this server: copy the Bedrock pack to your proxy</b>' : ''}.</div>
+              <div class="gs-muted small">Writes the menus into <code>plugins/KaizerCore/gui/</code> (backups in <code>plugins/KaizerCore/backups/</code>, removed pages moved there), puts the Java pack into the ${esc(host)} folder and runs its reload, and gives Bedrock players the new look when they rejoin${st && st.geyser === false ? ' — <b>Geyser is not on this server: copy the Bedrock pack to your proxy</b>' : ''}.</div>
             </fieldset>
             <fieldset class="gs-fieldset">
               <legend>Open in game</legend>
@@ -365,7 +365,7 @@
                             const res = await pull();
                             GS.toast(`Pulled ${plural(res.fields, 'change')} in ${plural(res.elements, 'element')}` + (res.unknown.length ? ` · not in this project: ${res.unknown.join(', ')}` : ''), 'ok');
                         }
-                        if (b.dataset.btn === 'unlink') { unlink(); GS.toast('Live Sync unlinked on this computer (the server still knows it until /kui unlink)'); done(null); }
+                        if (b.dataset.btn === 'unlink') { unlink(); GS.toast('Live Sync unlinked on this computer (the server still knows it until /kcore unlink)'); done(null); }
                     } catch (err) {
                         GS.toast(err.message, 'error');
                     } finally {
@@ -380,8 +380,8 @@
         const body = `
             <p class="gs-muted">Send menu changes straight to your server while you edit. Menus players have open update at once.</p>
             <ol class="gs-export-list">
-              <li>On the server, in <code>plugins/KaizerUI/config.yml</code>: <code>live-sync: enabled: true</code> (other computers: <code>bind: "0.0.0.0"</code> and open the port), then <code>/kui reload</code>.</li>
-              <li>Type <code>/kui link</code> in game or in the console — it shows a 6-digit code.</li>
+              <li>On the server, in <code>plugins/KaizerCore/config.yml</code>: <code>live-sync: enabled: true</code> (other computers: <code>bind: "0.0.0.0"</code> and open the port), then <code>/kcore reload</code>.</li>
+              <li>Type <code>/kcore link</code> in game or in the console — it shows a 6-digit code.</li>
               <li>Enter the server address and the code here.</li>
             </ol>
             <div class="gs-live-grid">

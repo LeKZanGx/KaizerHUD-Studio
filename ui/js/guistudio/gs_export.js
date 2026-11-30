@@ -1,9 +1,9 @@
 /* ========================================
    GUI Studio — export
    Turns a GUI project into three sets of files:
-     • Java resource pack   (font glyphs the KaizerUI plugin shows as TextDisplay holograms)
+     • Java resource pack   (font glyphs the KaizerCore plugin shows as TextDisplay holograms)
      • Bedrock resource pack (server_form.json that redraws our server forms)
-     • plugins/KaizerUI/     (menus/<id>.yml + studio.yml read by the plugin)
+     • plugins/KaizerCore/gui/ (menus/<id>.yml + studio.yml read by the plugin; never its config.yml)
    Rust (gui_export) only zips them; every rule about the content lives here.
    Format notes: docs/GUI_STUDIO.md
    ======================================== */
@@ -37,7 +37,7 @@
             apply: 'Run /ce reload all — CraftEngine rebuilds its pack with the menu pictures and sends it to players.'
         },
         zip: { label: 'Separate .zip', dir: null, mcmeta: true,
-            apply: 'Send the zip as the server resource pack: upload it and set resource-pack.url in plugins/KaizerUI/config.yml (or server.properties).' }
+            apply: 'Send the zip as the server resource pack: upload it and set resource-pack.url in plugins/KaizerCore/config.yml (or server.properties).' }
     };
     const JAVA_PACK_FORMAT = 34;       // 1.21
     const JAVA_PACK_MAX = 1000;        // any newer client
@@ -409,6 +409,95 @@
         return controls;
     }
 
+    /* ───────────── Map element (KaizerCore) ─────────────
+       The plugin puts the map in the element's form slot when the page opens: "KZMg" + X + Y + 2 letters per
+       cell, 33 x 33 cells (the same string as the HUD minimap: KaizerCore HudMap.data). The form shows the
+       first 32 x 32 cells; each picture picks textures/kaizercore_map/c<2 letters>. Same palette as
+       src-tauri/src/minimap.rs. */
+    const MAP_BASE = [
+        0x000000, 0x7FB238, 0xF7E9A3, 0xC7C7C7, 0xFF0000, 0xA0A0FF, 0xA7A7A7, 0x007C00, 0xFFFFFF, 0xA4A8B8,
+        0x976D4D, 0x707070, 0x4040FF, 0x8F7748, 0xFFFCF5, 0xD87F33, 0xB24CD8, 0x6699D8, 0xE5E533, 0x7FCC19,
+        0xF27FA5, 0x4C4C4C, 0x999999, 0x4C7F99, 0x7F3FB2, 0x334CB2, 0x664C33, 0x667F33, 0x993333, 0x191919,
+        0xFAEE4D, 0x5CDBD5, 0x4A80FF, 0x00D93A, 0x815631, 0x700200, 0xD1B1A1, 0x9F5224, 0x95576C, 0x706C8A,
+        0xBA8524, 0x677535, 0xA04D4E, 0x392923, 0x876B62, 0x575C5C, 0x7A4958, 0x4C3E5C, 0x4C3223, 0x4C522A,
+        0x8E3C2E, 0x251610, 0xBD3031, 0x943F61, 0x5C191D, 0x167E86, 0x3A8E8C, 0x562C3E, 0x14B485, 0x646464,
+        0xD8AF93, 0x7FA796
+    ];
+    const MAP_SHADE = [180, 220, 255, 135];
+    const MAP_TEX = 'textures/kaizercore_map';
+    const MAP_CELLS = 32, MAP_DATA_CELLS = 33, MAP_HEAD = 6;
+    const mapCode = (idx) => (idx >> 2) === 0 ? 'aa' : String.fromCharCode(97 + Math.floor(idx / 26), 97 + idx % 26);
+
+    /** the map pictures for the Bedrock pack (4 x 4 colour squares, shapes): [{ path, base64 }] */
+    function mapTextures() {
+        const out = [];
+        const png = (w, h, draw) => {
+            const c = document.createElement('canvas');
+            c.width = w; c.height = h;
+            draw(c.getContext('2d'), w, h);
+            return c.toDataURL('image/png').split(',')[1];
+        };
+        const solid = (css) => png(4, 4, (g) => { g.fillStyle = css; g.fillRect(0, 0, 4, 4); });
+        out.push({ path: `${MAP_TEX}/caa.png`, base64: png(4, 4, () => {}) });
+        out.push({ path: `${MAP_TEX}/czz.png`, base64: solid('rgb(255,48,48)') });
+        for (let i = 4; i < MAP_BASE.length * 4; i++) {
+            const c = MAP_BASE[i >> 2], m = MAP_SHADE[i & 3];
+            const ch = (sh) => Math.floor(((c >> sh) & 255) * m / 255);
+            out.push({ path: `${MAP_TEX}/c${mapCode(i)}.png`, base64: solid(`rgb(${ch(16)},${ch(8)},${ch(0)})`) });
+        }
+        out.push({ path: `${MAP_TEX}/round_bg.png`, base64: png(128, 128, (g) => { g.fillStyle = '#fff'; g.beginPath(); g.arc(64, 64, 64, 0, Math.PI * 2); g.fill(); }) });
+        out.push({ path: `${MAP_TEX}/ring.png`, base64: png(128, 128, (g) => { g.strokeStyle = '#fff'; g.lineWidth = 5; g.beginPath(); g.arc(64, 64, 61.5, 0, Math.PI * 2); g.stroke(); }) });
+        // menu map ring: inner edge 0.86 of the outer one (covers the circle's stepped edge)
+        out.push({ path: `${MAP_TEX}/ring_form.png`, base64: png(128, 128, (g) => { g.fillStyle = '#fff'; g.beginPath(); g.arc(64, 64, 64, 0, Math.PI * 2); g.arc(64, 64, 64 * 0.86, 0, Math.PI * 2, true); g.fill('evenodd'); }) });
+        out.push({ path: `${MAP_TEX}/square_frame.png`, base64: png(128, 128, (g) => { g.strokeStyle = '#fff'; g.lineWidth = 5; g.strokeRect(2.5, 2.5, 123, 123); }) });
+        return out;
+    }
+
+    /** Bedrock form control for a Map element in slot `slot` */
+    function bedrockMap(el, slot, pos) {
+        const circle = el.mapShape === 'circle';
+        const cw = 100 / MAP_CELLS;
+        const pct = (v) => `${v.toFixed(4)}%`;
+        const cells = [];
+        for (let r = 0; r < MAP_CELLS; r++) {
+            for (let c = 0; c < MAP_CELLS; c++) {
+                // circle: only cells whose corners (+1 px overlap, up to half a cell) stay within 16.4 cells; the
+                // ring (outer edge 16.5 cells, inner 0.86 of that) covers the stepped edge (worked out: the filled
+                // area never stops before 0.874 x 16.5)
+                if (circle) {
+                    const h = MAP_CELLS / 2, far = (x, y) => (x - h) * (x - h) + (y - h) * (y - h) > 16.4 * 16.4;
+                    if (far(c, r) || far(c + 1.5, r) || far(c, r + 1.5) || far(c + 1.5, r + 1.5)) continue;
+                }
+                const i = r * MAP_DATA_CELLS + c, s = MAP_HEAD + 2 * i, e = s + 2;
+                cells.push({ [`c${i}`]: {
+                    type: 'image', texture: `${MAP_TEX}/caa`, keep_ratio: false,
+                    size: [`${cw.toFixed(4)}%+1px`, `${cw.toFixed(4)}%+1px`], offset: [pct(c * cw), pct(r * cw)],
+                    anchor_from: 'top_left', anchor_to: 'top_left',
+                    bindings: [{ binding_type: 'view', source_control_name: 'kzgm', resolve_ancestor_scope: true,
+                        source_property_name: `('${MAP_TEX}/c' + (('%.${e}s' * #s) - ('%.${s}s' * #s)))`, target_property_name: '#texture' }]
+                } });
+            }
+        }
+        const rgb = (hex) => hexToRgb(hex || '#000000');
+        const controls = [];
+        const bgA = M().clamp(M().num(el.mapBgAlpha, 0.45), 0, 1);
+        if (bgA > 0) controls.push({ bg: { type: 'image', texture: circle ? `${MAP_TEX}/round_bg` : 'textures/ui/white_background', keep_ratio: false, color: rgb(el.mapBgColor), alpha: bgA, size: ['100%', '100%'], layer: 0 } });
+        controls.push({ kzgm: {
+            type: 'panel', size: ['100%', '100%'], layer: 1,
+            bindings: [COLLECTION_TEXT, { binding_type: 'view', source_property_name: `(#form_button_text - '${slotMarker(slot)}')`, target_property_name: '#s' }],
+            controls: cells
+        } });
+        if (el.mapCenter !== 'point') controls.push({ player: { type: 'image', texture: `${MAP_TEX}/czz`, size: [`${cw.toFixed(4)}%`, `${cw.toFixed(4)}%`], layer: 2 } });
+        if (circle) {
+            // always a ring on a circle (it makes the round edge); "no frame" = the ring in the background colour
+            const ringCol = el.mapBorder !== false ? rgb(el.mapBorderColor || '#d9d9d9') : rgb(el.mapBgColor);
+            controls.push({ frame: { type: 'image', texture: `${MAP_TEX}/ring_form`, keep_ratio: false, color: ringCol, size: ['103.125%', '103.125%'], layer: 3 } });
+        } else if (el.mapBorder !== false) {
+            controls.push({ frame: { type: 'image', texture: `${MAP_TEX}/square_frame`, keep_ratio: false, color: rgb(el.mapBorderColor || '#d9d9d9'), size: ['100%+4px', '100%+4px'], layer: 3 } });
+        }
+        return { type: 'panel', ...pos, controls };
+    }
+
     function bedrockElement(el, slot, layer, texOf, stripOf, commonNs) {
         const pos = { anchor_from: 'top_left', anchor_to: 'top_left', offset: [el.x, el.y], size: [el.w, el.h], layer };
         // animated picture: every frame stacked in one texture, played with a flip_book anim
@@ -420,6 +509,7 @@
             return { type: 'image', ...pic(texOf(el.image)), keep_ratio: false, ...pos };
         }
         if (M().isPlayer(el)) return bedrockPlayer(el, pos);
+        if (el.type === 'map') return bedrockMap(el, slot, pos);
         if (el.type === 'roulette') {
             const rewards = Array.isArray(el.rewards) && el.rewards.length ? el.rewards : [{ name: 'Prize', item: 'minecraft:diamond', color: '#3b82f6' }];
             const style = ['csgo', 'tease', 'slot_v', 'flash', 'flip'].includes(el.spinStyle) ? el.spinStyle : 'csgo';
@@ -810,6 +900,7 @@
         els.filter(e => isDynamicBedrockText(e)).forEach(e => slots.set(e.id, n++));
         els.filter(e => e.type === 'input').forEach(e => slots.set(e.id, n++));
         els.filter(e => isDynamicBedrockItem(e)).forEach(e => slots.set(e.id, n++));
+        els.filter(e => e.type === 'map').forEach(e => slots.set(e.id, n++));
         els.filter(e => !slots.has(e.id) && hasVisibility(e)).forEach(e => slots.set(e.id, n++));
         return slots;
     }
@@ -1929,6 +2020,15 @@
                 L.push(`    align: ${q(e.align || 'center')}`);
                 if (slots.has(e.id)) L.push(`    bedrock-slot: ${slots.get(e.id)}`);
             }
+            if (e.type === 'map') {
+                L.push(`    map-center: ${q(e.mapCenter === 'point' ? 'point' : 'player')}`);
+                if (e.mapCenter === 'point') {
+                    L.push(`    map-world: ${q(e.mapWorld || '')}`);
+                    L.push(`    map-x: ${M().int(e.mapX, 0)}`);
+                    L.push(`    map-z: ${M().int(e.mapZ, 0)}`);
+                }
+                L.push(`    map-blocks-per-cell: ${M().int(e.mapBlocksPerCell, 2)}`);
+            }
             if (slots.has(e.id) && !['button', 'input', 'item', 'text'].includes(e.type)) {
                 L.push(`    bedrock-slot: ${slots.get(e.id)}`);
             }
@@ -1973,26 +2073,28 @@
     }
 
     function readme(p, javaPackName, bedrockPackPath) {
-        const cmds = p.menus.map(m => `  /kui open ${m.id}${m.command ? `   (or /${m.command})` : ''}`).join('\n');
+        const cmds = p.menus.map(m => `  /kcore open ${m.id}${m.command ? `   (or /${m.command})` : ''}`).join('\n');
         const host = PACK_HOSTS[p.settings.packHost] || PACK_HOSTS.itemsadder;
         const pad = '\n                                   ';
         const javaLine = host.dir ? `${host.dir(p.namespace)}${pad}Java pictures, merged by ${host.label}` : `${javaPackName}${pad}Java resource pack (send it to players)`;
         const credits = GS.Assets ? GS.Assets.credits(p) : [];
         const creditText = credits.length ? `\nIcon credits (these icon sets ask to be credited — put this on your website / store page)\n--------------------------------------------------------------\n${credits.join('\n')}\n` : '';
-        return `KaizerUI — cursor GUI export (${p.namespace})
+        return `KaizerCore — cursor GUI export (${p.namespace})
 ==============================================
 
 What is in this zip
 -------------------
-plugins/KaizerUI/menus/*.yml       your menus (one file per page)
-plugins/KaizerUI/studio.yml        cursor + in-game settings from GUI Studio
+plugins/KaizerCore/gui/menus/*.yml your menus (one file per page)
+plugins/KaizerCore/gui/studio.yml  cursor + in-game settings from GUI Studio
+                                   (the plugin's own settings stay in plugins/KaizerCore/config.yml)
 ${bedrockPackPath}
                                    Bedrock pack: Geyser sends it to Bedrock players
 ${javaLine}
 
 Install
 -------
-1. Put KaizerUI-1.2.4.jar in plugins/ (from plugins/KaizerUI/target).
+1. Put KaizerCore-1.0.0.jar in plugins/ (from GitHub Releases, or plugins/KaizerCore/target).
+   It replaces KaizerUI and KaizerMultiBar: remove their jars (KaizerCore copies their files at its first start).
    Needed: Paper / Purpur / Folia 1.21+.
    Recommended: PacketEvents (locks the camera so the mouse moves a cursor),
                 PlaceholderAPI (placeholders in texts and labels),
@@ -2001,7 +2103,7 @@ Install
    (Geyser on a proxy: put the .mcpack in that Geyser's packs/ folder instead.)
 3. Java pictures (${host.label}): ${host.apply}
    Java players need these pictures; without them they see odd characters instead.
-4. Restart, or /kui reload after replacing menus.
+4. Restart, or /kcore reload after replacing menus.
 
 Open a menu
 -----------
@@ -2178,8 +2280,8 @@ ${creditText}`;
         const { glyphs, cursorSrc } = files;
 
         const root = [];
-        files.menus.forEach(m => root.push({ path: `plugins/KaizerUI/menus/${m.id}.yml`, text: m.yml }));
-        root.push({ path: 'plugins/KaizerUI/studio.yml', text: files.studio });
+        files.menus.forEach(m => root.push({ path: `plugins/KaizerCore/gui/menus/${m.id}.yml`, text: m.yml }));
+        root.push({ path: 'plugins/KaizerCore/gui/studio.yml', text: files.studio });
 
         /* Java pack */
         const host = PACK_HOSTS[p.settings.packHost] || PACK_HOSTS.itemsadder;
@@ -2287,6 +2389,9 @@ ${creditText}`;
             }, null, 2) + '\n'
         });
         bedrockPack.push({ path: 'ui/_ui_defs.json', text: uiOut.defsJson });
+        if (p.menus.some(m => m.elements.some(e => e.type === 'map' && !e.hidden))) {
+            for (const t of mapTextures()) bedrockPack.push(t);
+        }
         bedrockPack.push({ path: 'ui/server_form.json', text: uiOut.serverFormJson });
         for (const uf of uiOut.files) bedrockPack.push({ path: uf.path, text: uf.text });
         for (const id of usedTex) {
@@ -2324,5 +2429,5 @@ ${creditText}`;
         };
     }
 
-    GS.Export = { PACK_HOSTS, buildLive, buildLivePack, bedrockScale, BEDROCK_MAX_W, BEDROCK_MAX_H, build, bedrockMarker, slotMarker, bedrockSlots, hexToRgb, defaultCursorPng, menuYaml, bedrockUiFiles, serverFormJson, bedrockMotion };
+    GS.Export = { PACK_HOSTS, buildLive, buildLivePack, bedrockScale, BEDROCK_MAX_W, BEDROCK_MAX_H, build, bedrockMarker, slotMarker, bedrockSlots, hexToRgb, defaultCursorPng, menuYaml, bedrockUiFiles, serverFormJson, bedrockMotion, mapTextures };
 })();

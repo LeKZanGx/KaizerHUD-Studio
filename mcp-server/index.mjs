@@ -394,7 +394,7 @@ const TOOLS = [
   },
   {
     name: 'hud_preview_code',
-    description: 'Generate actual Bedrock ui/hud_screen.json and KaizerMultiBar config.yml via Rust codegen engine (requires running app bridge).',
+    description: 'Generate actual Bedrock ui/hud_screen.json and the KaizerCore HUD file (plugins/KaizerCore/hud/hud.yml) via Rust codegen engine (requires running app bridge).',
     inputSchema: {
       type: 'object',
       properties: { project_id: { type: 'string' } },
@@ -665,7 +665,7 @@ const TOOLS = [
   },
   {
     name: 'gui_live',
-    description: 'KaizerLive Sync between the open GUI Studio and a Minecraft server running KaizerUI (GUI Studio must be open and linked with /kui link). action: status (server, online players, testers, drafts) | push_draft (send the menus as a draft: only players with kaizerui.live see it) | open_in_game (open the current page for an online player) | pull (merge menus edited on the server into the project) | publish (every player gets it, files are written on the server, ItemsAdder / CraftEngine reload runs). Publish changes the live server: ask the user first and pass confirm: true only when they said yes.',
+    description: 'KaizerLive Sync between the open GUI Studio and a Minecraft server running KaizerCore (GUI Studio must be open and linked with /kcore link). action: status (server, online players, testers, drafts) | push_draft (send the menus as a draft: only players with kaizerui.live see it) | open_in_game (open the current page for an online player) | pull (merge menus edited on the server into the project) | publish (every player gets it, files are written on the server, ItemsAdder / CraftEngine reload runs). Publish changes the live server: ask the user first and pass confirm: true only when they said yes.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -819,7 +819,7 @@ const SCHEMA_DOC = `# KaizerHUD Studio Unified MCP v2.0 Schema
 - Anchors: \`${HUD_ANCHORS.join(', ')}\`.
 - \`barType\`: \`hp\`, \`food\`, \`armor\`, \`air\`, \`exp\`, \`custom\` (\`barCustomPapi\`, \`barCustomMax\`, \`barCustomTag\`).
 - Custom bar slices: \`slicedImages\` takes 16 frames (\`[1..16]\` from \`art_generate_bar_set\`).
-- Text slots use \`papi_placeholder\` + \`pad_auto\` (auto-calculated Multi-Bank Title budget up to 8 banks / ~2,000B via KaizerMultiBar 2.2.0).
+- Text slots use \`papi_placeholder\` + \`pad_auto\` (auto-calculated Multi-Bank Title budget up to 8 banks / ~2,000B via KaizerCore).
 
 ## GUI Studio (${TYPES.join(', ')})
 - \`button.actions\` / \`input.actions\`:
@@ -1734,7 +1734,7 @@ async function handleToolCall(name, args = {}) {
 
     case 'gui_live': {
       const st = await getLiveStatus();
-      if (!st.live || st.workspace !== 'gui') throw new Error('KaizerLive Sync needs GUI Studio open (and linked to the server with /kui link in game, then Live in the toolbar).');
+      if (!st.live || st.workspace !== 'gui') throw new Error('KaizerLive Sync needs GUI Studio open (and linked to the server with /kcore link in game, then Live in the toolbar).');
       if (args.action === 'publish' && args.confirm !== true) {
         return { published: false, note: 'Publish changes the live server for every player. Ask the user, then call again with confirm: true.' };
       }

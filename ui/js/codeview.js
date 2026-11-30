@@ -271,8 +271,8 @@
             <details class="tree-assets"><summary>textures <em>${assets.length}</em></summary>
                 ${[...new Set(assets)].sort().map(p => `<div class="tree-asset">${fileIcon(p)}<span>${esc(p)}</span></div>`).join('')}
             </details>
-            <div class="tree-section">plugins/KaizerMultiBar</div>
-            ${yml ? item(yml) : ''}`;
+            <div class="tree-section">plugins/KaizerCore/hud</div>
+            ${yml ? item(yml, 'hud.yml') : ''}`;
         $$('.tree-item', tree).forEach(b => b.addEventListener('click', () => {
             if (state.editing && !confirmLeaveEdit()) return;
             state.path = b.dataset.path;
@@ -294,7 +294,8 @@
             return;
         }
         state.path = f.path;
-        pathEl.textContent = f.path;
+        // the HUD file keeps its old key ("config.yml") inside Studio; on the server it is KaizerCore's hud/hud.yml
+        pathEl.textContent = f.path === 'config.yml' ? 'plugins/KaizerCore/hud/hud.yml' : f.path;
         badge.textContent = f.overridden ? 'Edited' : (f.editable ? 'Generated' : 'Read-only');
         badge.className = 'code-badge' + (f.overridden ? ' edited' : '');
         $('#code-btn-edit').style.display = f.editable && !state.editing ? '' : 'none';

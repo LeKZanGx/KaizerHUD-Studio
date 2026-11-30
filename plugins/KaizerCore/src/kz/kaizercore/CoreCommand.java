@@ -1,0 +1,219 @@
+package kz.kaizercore;
+
+import org.bukkit.Bukkit;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.TabExecutor;
+import org.bukkit.entity.Player;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/** /kcore (also /kui) open|close|list|reload|fov|speed|hud|map|link|unlink|live, and /kzbos = /kcore hud */
+final class CoreCommand implements TabExecutor {
+    private final KaizerCorePlugin plugin;
+
+    CoreCommand(KaizerCorePlugin plugin) { this.plugin = plugin; }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (command.getName().equalsIgnoreCase("kzbos")) return hud(sender, label, args, 0);
+        String sub = args.length == 0 ? "help" : args[0].toLowerCase(Locale.ROOT);
+        boolean admin = sender.hasPermission("kaizerui.admin");
+        switch (sub) {
+            case "open" -> {
+                if (args.length < 2) { usage(sender, label); return true; }
+                Player target = target(sender, args, 2, admin);
+                if (target == null) return true;
+                MenuDef m = plugin.menuFor(target, args[1]);
+                if (m == null) { sender.sendMessage(plugin.msg("no-menu", "%menu%", args[1])); return true; }
+                if (target == sender && !sender.hasPermission("kaizerui.use")) { sender.sendMessage(plugin.msg("no-permission")); return true; }
+                plugin.open(target, m);
+            }
+            case "close" -> {
+                Player target = target(sender, args, 1, admin);
+                if (target != null) plugin.close(target);
+            }
+            case "list" -> {
+                if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
+                StringBuilder sb = new StringBuilder("&7Menus: ");
+                for (MenuDef m : plugin.menus()) sb.append("&f").append(m.id).append(m.command.isEmpty() ? "" : " &8(/" + m.command + ")").append("&7, ");
+                sender.sendMessage(Texts.component(sb.length() > 9 ? sb.substring(0, sb.length() - 4) : "&7No menus loaded."));
+            }
+            case "reload" -> {
+                if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
+                for (Player p : Bukkit.getOnlinePlayers()) if (plugin.java().isOpen(p)) plugin.close(p);
+                int n = plugin.reloadAll();
+                if (plugin.liveSync() != null) plugin.liveSync().start();
+                plugin.reloadHud();
+                sender.sendMessage(plugin.msg("reloaded", "%count%", String.valueOf(n)));
+            }
+            case "fov" -> {
+                if (!(sender instanceof Player p)) { sender.sendMessage(plugin.msg("players-only")); return true; }
+                if (args.length < 2) {
+                    sender.sendMessage(Texts.component("&7Menus are sized for FOV &f" + (int) plugin.fovOf(p) + "&7. &f/" + label + " fov <30-110>&7: bigger number = bigger menu · &f/" + label + " fov reset&7: back to the server default"));
+                    return true;
+                }
+                if (args[1].equalsIgnoreCase("reset")) {
+                    plugin.clearFov(p);
+                    sender.sendMessage(plugin.msg("fov-set", "%fov%", String.valueOf((int) plugin.fovOf(p))));
+                    return true;
+                }
+                double v = parse(args[1], 70);
+                v = Math.max(30, Math.min(110, v));
+                plugin.setFov(p, v);
+                sender.sendMessage(plugin.msg("fov-set", "%fov%", String.valueOf((int) v)));
+            }
+            case "speed" -> {
+                if (!(sender instanceof Player p)) { sender.sendMessage(plugin.msg("players-only")); return true; }
+                if (args.length < 2) {
+                    int pct = plugin.sensitivity().detectedPercent(p.getUniqueId());
+                    String auto = pct >= 0 ? (pct + "%") : "learning (look around in game)";
+                    sender.sendMessage(Texts.component("&7Auto-sensitivity: &f" + auto + " &8· &7multiplier: &f" + plugin.speedOf(p) + " &8· &f/" + label + " speed <0.2-5>"));
+                    return true;
+                }
+                double v = Math.max(0.2, Math.min(5, parse(args[1], 1)));
+                plugin.setSpeed(p, v);
+                sender.sendMessage(plugin.msg("speed-set", "%speed%", String.valueOf(v)));
+            }
+            case "hud" -> { return hud(sender, label, args, 1); }
+            case "minimap", "map" -> {
+                HudMap mm = plugin.hudMap();
+                if (!(sender instanceof Player p)) { sender.sendMessage(plugin.msg("players-only")); return true; }
+                if (args.length >= 2 && args[1].equalsIgnoreCase("status")) {
+                    String why = mm.whyNot(p);
+                    int[] c = mm.running() ? mm.counts(p) : new int[2];
+                    int[] st = plugin.channel().stats(p);
+                    sender.sendMessage(Texts.component("&7Minimap: " + (mm.running() ? "&arunning &7(drawn by " + (mm.inHud() ? "the HUD's Minimap element" : "KaizerCore_map.mcpack, top-right") + ")" : "&coff &7(minimap.enabled" + (MapRenderer.folia() ? ", not on Folia" : "") + ")")
+                            + "\n&7for you: " + (why == null ? "&ayes" : "&cno &7- " + why)
+                            + "\n&7chunks drawn in this world: &f" + c[0] + " &8- &7waiting: &f" + c[1]
+                            + (st == null ? "" : "\n&7sent: HUD titles &f" + st[0] + "&7, maps &f" + st[1] + "&7, paused for other titles &f" + st[2] + "&7 times")));
+                    return true;
+                }
+                if (!mm.running()) {
+                    sender.sendMessage(Texts.component("&cThe minimap is off on this server."
+                            + (admin ? " &7Set &fminimap.enabled: true&7 in config.yml (and add a Minimap element in HUD Studio, or keep &fminimap.own-pack: true&7), then &f/" + label + " reload&7." : "")));
+                    return true;
+                }
+                if (!sender.hasPermission("kaizerui.minimap")) { sender.sendMessage(plugin.msg("no-permission")); return true; }
+                boolean on = args.length >= 2 ? !args[1].equalsIgnoreCase("off") : !mm.isOn(p);
+                mm.setOn(p, on);
+                sender.sendMessage(Texts.component(on
+                        ? "&aMinimap on." + (plugin.isBedrock(p) ? "" : " &7(It shows for Bedrock players.)")
+                        : "&7Minimap off. &f/" + label + " minimap&7 turns it back on."));
+            }
+            case "link" -> {
+                if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
+                LiveSync ls = plugin.liveSync();
+                if (ls == null || !ls.listening()) {
+                    sender.sendMessage(Texts.component("&cLive Sync is off. &7Set &flive-sync.enabled: true&7 in config.yml, then &f/" + label + " reload&7."));
+                    return true;
+                }
+                String code = ls.newPairCode();
+                sender.sendMessage(Texts.component("&bLive Sync &7pairing code: &f&l" + code + " &7(5 minutes)\n"
+                        + "&7In KaizerHUD Studio press &fLive&7, enter &f" + ls.address() + "&7 (your server's address and port) and this code."));
+            }
+            case "unlink" -> {
+                if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
+                int n = plugin.liveSync() == null ? 0 : plugin.liveSync().unlinkAll();
+                sender.sendMessage(Texts.component("&7Live Sync: removed &f" + n + "&7 linked Studio" + (n == 1 ? "" : "s") + ". Link again with &f/" + label + " link&7."));
+            }
+            case "live" -> {
+                if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
+                LiveSync ls = plugin.liveSync();
+                boolean on = ls != null && ls.listening();
+                sender.sendMessage(Texts.component("&bLive Sync: " + (on ? "&aon &7(listening on &f" + ls.listenAddress() + "&7, Studio uses &f" + ls.address() + "&7)" : "&coff")
+                        + " &8· &7linked: &f" + (ls == null ? 0 : ls.linkedCount())
+                        + " &8· &7drafts: &f" + (ls == null ? 0 : ls.draftCount())
+                        + " &8· &7pack signature: &f" + (plugin.studio() == null || plugin.studio().packSignature.isEmpty() ? "none (export once)" : plugin.studio().packSignature)));
+            }
+            default -> usage(sender, label);
+        }
+        return true;
+    }
+
+    /**
+     * /kcore hud [toggle|reload|status], and /kzbos [reload] (KaizerMultiBar's command: no word = toggle).
+     * Needs kaizermultibar.command (as before) or kaizerui.admin.
+     */
+    private boolean hud(CommandSender sender, String label, String[] args, int at) {
+        String what = args.length > at ? args[at].toLowerCase(Locale.ROOT) : "toggle";
+        if (!sender.hasPermission("kaizermultibar.command") && !sender.hasPermission("kaizerui.admin")) {
+            sender.sendMessage(plugin.msg("no-permission"));
+            return true;
+        }
+        Hud hud = plugin.hud();
+        String cmd = "/" + label + (at == 0 ? "" : " hud");
+        switch (what) {
+            case "reload" -> {
+                plugin.reloadHud();
+                String why = hud.offReason();
+                sender.sendMessage(Texts.component("&aHUD reloaded (hud/hud.yml)." + (why == null ? " &7It is on." : " &eThe HUD is off: &7" + why + ".")));
+            }
+            case "status" -> {
+                if (!(sender instanceof Player p)) { sender.sendMessage(plugin.msg("players-only")); return true; }
+                int[] st = plugin.channel().stats(p);
+                sender.sendMessage(Texts.component("&7HUD: " + (hud.enabled() ? "&aon" : "&coff &7(" + hud.offReason() + ")")
+                        + " &8- &7you: " + (plugin.isBedrock(p) ? "Bedrock" : "Java") + (hud.shows(p) ? "&a (gets the HUD)" : "&7 (no HUD: Java players need kaizermultibar.show)")
+                        + (hud.isHidden(p) ? " &8- &cturned off (" + cmd + ")" : "")
+                        + (st == null ? "" : "\n&7sent: HUD titles &f" + st[0] + "&7, maps &f" + st[1] + "&7, paused for other titles &f" + st[2] + "&7 times")));
+            }
+            case "toggle" -> {
+                if (!(sender instanceof Player p)) { sender.sendMessage(plugin.msg("players-only")); return true; }
+                if (!hud.enabled()) { sender.sendMessage(Texts.component("&cThe HUD is off on this server" + (sender.hasPermission("kaizerui.admin") ? ": &7" + hud.offReason() : "") + ".")); return true; }
+                boolean on = hud.toggle(p);
+                plugin.channel().hudChanged(p);
+                sender.sendMessage(Texts.component(on ? "&aHUD on." : "&7HUD off. &f" + cmd + "&7 turns it back on."));
+            }
+            default -> sender.sendMessage(Texts.component("&b" + cmd + " [toggle|reload|status]"));
+        }
+        return true;
+    }
+
+    private Player target(CommandSender sender, String[] args, int idx, boolean admin) {
+        if (args.length > idx) {
+            if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return null; }
+            Player p = Bukkit.getPlayerExact(args[idx]);
+            if (p == null) sender.sendMessage(plugin.msg("player-not-found", "%player%", args[idx]));
+            return p;
+        }
+        if (sender instanceof Player p) return p;
+        sender.sendMessage(plugin.msg("players-only"));
+        return null;
+    }
+
+    private static double parse(String s, double def) {
+        try { return Double.parseDouble(s); } catch (NumberFormatException e) { return def; }
+    }
+
+    private void usage(CommandSender sender, String label) {
+        sender.sendMessage(Texts.component("&b/" + label + " open <menu> [player] &7— open a menu\n"
+                + "&b/" + label + " close [player] &7— close it\n"
+                + "&b/" + label + " fov <degrees> &7— size menus for your FOV\n"
+                + "&b/" + label + " speed <x> &7— cursor speed\n"
+                + "&b/" + label + " hud [toggle|reload|status] &7— the Bedrock HUD (also /kzbos)\n"
+                + "&b/" + label + " minimap [on|off|status] &7— the map on the Bedrock HUD\n"
+                + "&b/" + label + " list &7| &b/" + label + " reload\n"
+                + "&b/" + label + " link &7| &b/" + label + " unlink &7| &b/" + label + " live &7— KaizerHUD Studio Live Sync"));
+    }
+
+    @Override
+    public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        List<String> out = new ArrayList<>();
+        if (args.length == 1 && !command.getName().equalsIgnoreCase("kzbos")) {
+            for (String s : List.of("open", "close", "fov", "speed", "hud", "minimap", "list", "reload", "link", "unlink", "live")) if (s.startsWith(args[0].toLowerCase(Locale.ROOT))) out.add(s);
+        } else if (command.getName().equalsIgnoreCase("kzbos") || (args.length == 2 && args[0].equalsIgnoreCase("hud"))) {
+            String a = args[args.length - 1].toLowerCase(Locale.ROOT);
+            if (args.length == (command.getName().equalsIgnoreCase("kzbos") ? 1 : 2))
+                for (String s : List.of("toggle", "reload", "status")) if (s.startsWith(a)) out.add(s);
+        } else if (args.length == 2 && (args[0].equalsIgnoreCase("minimap") || args[0].equalsIgnoreCase("map"))) {
+            for (String s : List.of("on", "off", "status")) if (s.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(s);
+        } else if (args.length == 2 && args[0].equalsIgnoreCase("open")) {
+            for (MenuDef m : plugin.menus()) if (m.id.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(m.id);
+        } else if ((args.length == 3 && args[0].equalsIgnoreCase("open")) || (args.length == 2 && args[0].equalsIgnoreCase("close"))) {
+            if (sender.hasPermission("kaizerui.admin")) for (Player p : Bukkit.getOnlinePlayers()) out.add(p.getName());
+        }
+        return out;
+    }
+}

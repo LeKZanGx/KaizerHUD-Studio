@@ -137,11 +137,15 @@ jobs:
       - name: Build KaizerUI
         working-directory: plugins/KaizerUI
         run: mvn -B clean package
+      - name: Build KaizerCore
+        working-directory: plugins/KaizerCore
+        run: mvn -B clean package
       - name: Collect plugin jars
         run: |
           mkdir -p dist-plugins
           cp plugins/KaizerMultiBar/target/KaizerMultiBar-*.jar dist-plugins/
           cp plugins/KaizerUI/target/KaizerUI-*.jar dist-plugins/
+          cp plugins/KaizerCore/target/KaizerCore-*.jar dist-plugins/
           rm -f dist-plugins/original-*.jar
           ls -la dist-plugins/
       - name: Upload plugin jars artifact

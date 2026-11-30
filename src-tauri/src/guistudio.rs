@@ -61,7 +61,7 @@ fn check_path(p: &str, ext: &str) -> Result<String, String> {
 
 /// Builds the GUI export zip:
 /// ```text
-/// plugins/KaizerUI/menus/*.yml, plugins/KaizerUI/studio.yml, README_KaizerUI.txt   (root)
+/// plugins/KaizerCore/gui/menus/*.yml, plugins/KaizerCore/gui/studio.yml, README_KaizerUI.txt   (root)
 /// <java_pack_name>                      nested zip = Java resource pack (only when not merged into a pack plugin)
 /// <bedrock_pack_path> (.mcpack)         nested zip = Bedrock resource pack
 /// ```
@@ -165,7 +165,7 @@ mod tests {
     fn payload() -> ExportPayload {
         ExportPayload {
             file_name: Some("KaizerUI_kaizerui".into()),
-            root: vec![t("plugins/KaizerUI/menus/main.yml", "id: \"main\"\n"), t("README_KaizerUI.txt", "hi\n")],
+            root: vec![t("plugins/KaizerCore/gui/menus/main.yml", "id: \"main\"\n"), t("README_KaizerUI.txt", "hi\n")],
             java_pack: vec![t("pack.mcmeta", "{}"), t("assets/kaizerui/font/gui.json", "{\"providers\":[]}")],
             java_pack_name: Some("KaizerUI_kaizerui_java_pack.zip".into()),
             bedrock_pack: vec![t("manifest.json", "{}"), t("ui/server_form.json", "{}")],
@@ -179,7 +179,7 @@ mod tests {
         let mut z = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
         let names: Vec<String> = (0..z.len()).map(|i| z.by_index(i).unwrap().name().to_string()).collect();
         assert_eq!(names, vec![
-            "plugins/KaizerUI/menus/main.yml",
+            "plugins/KaizerCore/gui/menus/main.yml",
             "README_KaizerUI.txt",
             "KaizerUI_kaizerui_java_pack.zip",
             "plugins/Geyser-Spigot/packs/KaizerUI_kaizerui.mcpack",

@@ -371,6 +371,7 @@
         'add-head': () => click('btn-add-player-head'),
         'add-bar': () => click('btn-add-bar'),
         'add-xp': () => click('btn-add-xp'),
+        'add-minimap': () => click('btn-add-minimap'),
         'add-nameplate': () => click('btn-add-nameplate'),
         'zoom-in': () => click('btn-zoom-in'),
         'zoom-out': () => click('btn-zoom-out'),
@@ -462,7 +463,7 @@
             if (isTyping(e) || e.altKey) return;
 
             if (e.key === 'Tab') { e.preventDefault(); run('toggle-panels'); return; }
-            const tools = { i: 'add-image', t: 'add-text', h: 'add-head', b: 'add-bar', x: 'add-xp', n: 'add-nameplate', g: 'grid', f: 'hud-forge' };
+            const tools = { i: 'add-image', t: 'add-text', h: 'add-head', b: 'add-bar', x: 'add-xp', m: 'add-minimap', n: 'add-nameplate', g: 'grid', f: 'hud-forge' };
             if (tools[k]) { e.preventDefault(); run(tools[k]); }
         });
 

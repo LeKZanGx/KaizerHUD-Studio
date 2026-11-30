@@ -1,5 +1,5 @@
 //! Port of `server_export.js`: builds `output.zip` containing the `.mcpack`
-//! resource pack and the KaizerMultiBar `config.yml`.
+//! resource pack and KaizerCore's HUD file (`plugins/KaizerCore/hud/hud.yml`).
 
 use crate::codegen;
 use crate::js::{self, get, str_eq};
@@ -244,6 +244,10 @@ impl<'a> ProjectView<'a> {
     }
 }
 
+/// Where the HUD file goes in output.zip: KaizerCore keeps it in its own folder, so it never meets the
+/// plugin's config.yml. (Inside Studio it is still called "config.yml": code-view overrides keep that key.)
+pub const HUD_YML_PATH: &str = "plugins/KaizerCore/hud/hud.yml";
+
 /// Every file of the resource pack (path → bytes), in JSZip order.
 pub fn build_pack_files(view: &ProjectView) -> Vec<(String, Vec<u8>)> {
     let elements = view.elements;
@@ -288,6 +292,11 @@ pub fn build_pack_files(view: &ProjectView) -> Vec<(String, Vec<u8>)> {
         used_paths.insert(tex.clone());
         let no_ext = js::replace_first(&tex, ".png", "");
         put(format!("{}.png", no_ext), bytes);
+    }
+
+    // 4b. Minimap element: one picture per map colour
+    for (path, bytes) in crate::minimap::textures(elements) {
+        put(path, bytes);
     }
 
     // 5. Bar textures (16 slices)
@@ -337,7 +346,40 @@ pub fn build_pack_files(view: &ProjectView) -> Vec<(String, Vec<u8>)> {
         put("textures/ui/filled_progress_bar.png".into(), BOSSBAR_FILLED.to_vec());
     }
 
+    // The pack version follows its content: Bedrock keeps a cached pack while UUID + version stay the same, so a
+    // fixed [1, 0, 0] left players on the old HUD until they cleared their cache. Small parts only
+    // ([1, x, y], x and y < 1000): a large version part stopped Bedrock from joining. A version written in the
+    // code view (manifest override) wins.
+    let user_version = view.override_for("manifest.json").map(|o| o.get("header").and_then(|h| h.get("version")).is_some()).unwrap_or(false);
+    if !user_version {
+        if let Some(slot) = out.iter().position(|(p, _)| p == "manifest.json") {
+            let ver = content_version(&out);
+            let (_, mut manifest) = view.manifest();
+            if let Some(h) = manifest.get_mut("header") {
+                h["version"] = ver.clone();
+            }
+            if let Some(Value::Array(mods)) = manifest.get_mut("modules") {
+                for m in mods.iter_mut() {
+                    m["version"] = ver.clone();
+                }
+            }
+            out[slot].1 = js::stringify(&manifest, 4).into_bytes();
+        }
+    }
+
     out
+}
+
+/// [1, x, y] from a hash of every file but the manifest (FNV-1a), x and y in 0..999
+fn content_version(files: &[(String, Vec<u8>)]) -> Value {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for (p, b) in files.iter().filter(|(p, _)| p != "manifest.json") {
+        for byte in p.as_bytes().iter().chain(b.iter()) {
+            h ^= *byte as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+    }
+    serde_json::json!([1, (h / 1000) % 1000, h % 1000])
 }
 
 pub fn build_export_zip(input: ExportInput) -> Result<Vec<u8>, String> {
@@ -357,7 +399,7 @@ pub fn build_export_zip_with(input: ExportInput, extra: Vec<(String, Vec<u8>)>) 
     let mut output = ZipBuilder::new();
     output.file(&format!("GeyserMC/packs/{}.mcpack", view.namespace), &mcpack_bytes)?;
     let (_, yml) = view.config_yml();
-    output.file("plugins/KaizerMultiBar/config.yml", yml.as_bytes())?;
+    output.file(HUD_YML_PATH, yml.as_bytes())?;
     for (path, bytes) in extra {
         if output.entries.keys().any(|k| k.eq_ignore_ascii_case(&path)) {
             return Err(format!("The Java export would replace {} in output.zip", path));
@@ -367,7 +409,7 @@ pub fn build_export_zip_with(input: ExportInput, extra: Vec<(String, Vec<u8>)>) 
     output.finish()
 }
 
-/// KaizerLive Sync for the HUD: the Bedrock pack (.mcpack bytes) and KaizerMultiBar's config.yml,
+/// KaizerLive Sync for the HUD: the Bedrock pack (.mcpack bytes) and KaizerCore's hud/hud.yml,
 /// the same two files output.zip carries.
 pub fn build_live_bundle(input: ExportInput) -> Result<(String, Vec<u8>, String), String> {
     let view = ProjectView::new(input.data);
@@ -522,7 +564,7 @@ mod tests {
         }
     }
 
-    /// Extra (Java) files land next to KaizerMultiBar under plugins/ and cannot replace output.zip's own files.
+    /// Extra (Java) files land next to KaizerCore under plugins/ and cannot replace output.zip's own files.
     #[test]
     fn output_zip_with_java_files() {
         let data = serde_json::json!({
@@ -539,10 +581,10 @@ mod tests {
         let bytes = build_export_zip_with(ExportInput { data: &data }, extra).unwrap();
         let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
         let names: Vec<String> = (0..z.len()).map(|i| z.by_index(i).unwrap().name().to_string()).collect();
-        for n in ["GeyserMC/packs/jz_test.mcpack", "plugins/KaizerMultiBar/config.yml", "plugins/BetterHud/config.yml", "README_KaizerHUD_Java.txt"] {
+        for n in ["GeyserMC/packs/jz_test.mcpack", HUD_YML_PATH, "plugins/BetterHud/config.yml", "README_KaizerHUD_Java.txt"] {
             assert!(names.iter().any(|x| x == n), "missing {} in {:?}", n, names);
         }
-        let clash = vec![("plugins/KaizerMultiBar/config.yml".to_string(), b"x".to_vec())];
+        let clash = vec![(HUD_YML_PATH.to_string(), b"x".to_vec())];
         assert!(build_export_zip_with(ExportInput { data: &data }, clash).is_err());
     }
 
@@ -563,8 +605,64 @@ mod tests {
         let out = build_export_zip(ExportInput { data: &data }).unwrap();
         let mut z = zip::ZipArchive::new(std::io::Cursor::new(out)).unwrap();
         let mut cfg = String::new();
-        std::io::Read::read_to_string(&mut z.by_name("plugins/KaizerMultiBar/config.yml").unwrap(), &mut cfg).unwrap();
+        std::io::Read::read_to_string(&mut z.by_name(HUD_YML_PATH).unwrap(), &mut cfg).unwrap();
         assert_eq!(cfg, yml);
+    }
+
+    /// A HUD with a Minimap element: output.zip's pack has the map UI, its pictures and ONE title rule; hud.yml
+    /// tells KaizerCore; Live Sync carries the same; the pack version follows the content.
+    #[test]
+    fn minimap_export_and_live_sync() {
+        let data = serde_json::json!({
+            "namespace": "mm_zip",
+            "packUuids": ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"],
+            "elements": [
+                { "id": 1, "type": "minimap", "name": "Minimap", "anchor_from": "top_right", "anchor_to": "top_right",
+                  "offset": [-6, 30], "size": [128, 128], "layer": 30, "alpha": 1, "mapShape": "circle", "mapBlocksPerCell": 2 }
+            ]
+        });
+        let read = |z: &mut zip::ZipArchive<std::io::Cursor<Vec<u8>>>, n: &str| -> Vec<u8> {
+            let mut v = vec![];
+            std::io::Read::read_to_end(&mut z.by_name(n).unwrap_or_else(|_| panic!("missing {}", n)), &mut v).unwrap();
+            v
+        };
+        let out = build_export_zip(ExportInput { data: &data }).unwrap();
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(out)).unwrap();
+        let hud_yml = String::from_utf8(read(&mut z, HUD_YML_PATH)).unwrap();
+        assert!(hud_yml.contains("minimap:
+  enabled: true
+  blocks-per-cell: 2"));
+        let mcpack = read(&mut z, "GeyserMC/packs/mm_zip.mcpack");
+        let mut pack = zip::ZipArchive::new(std::io::Cursor::new(mcpack.clone())).unwrap();
+        let defs = String::from_utf8(read(&mut pack, "ui/_ui_defs.json")).unwrap();
+        assert!(defs.contains("ui/kz_minimap.json"));
+        let ui = String::from_utf8(read(&mut pack, "ui/kz_minimap.json")).unwrap();
+        assert!(ui.contains("kz_map_store") && ui.contains("clips_children"));
+        for t in ["caa", "czz", "ring", "round_bg", "cae"] {
+            let png = read(&mut pack, &format!("textures/kaizercore_map/{}.png", t));
+            assert!(png.starts_with(&[0x89, b'P', b'N', b'G']), "{}", t);
+        }
+        let screen = String::from_utf8(read(&mut pack, "ui/hud_screen.json")).unwrap();
+        assert_eq!(screen.matches("\"hud_title_text\"").count(), 1);
+        assert!(screen.contains("#hud_subtitle_text_string - 'KZMg'"));
+        let manifest: Value = serde_json::from_slice(&read(&mut pack, "manifest.json")).unwrap();
+        let v = manifest["header"]["version"].as_array().unwrap().clone();
+        assert_eq!(v[0], 1);
+        assert!(v[1].as_u64().unwrap() < 1000 && v[2].as_u64().unwrap() < 1000);
+        assert_eq!(manifest["modules"][0]["version"], manifest["header"]["version"]);
+        // Live Sync: the same pack and hud.yml
+        let (_, live_pack, live_yml) = build_live_bundle(ExportInput { data: &data }).unwrap();
+        assert_eq!(live_yml, hud_yml);
+        let mut lp = zip::ZipArchive::new(std::io::Cursor::new(live_pack)).unwrap();
+        assert_eq!(read(&mut lp, "ui/kz_minimap.json"), ui.into_bytes());
+        assert_eq!(read(&mut lp, "manifest.json"), read(&mut pack, "manifest.json"));
+        // another layout = another version (players get the new pack without clearing their cache)
+        let mut moved = data.clone();
+        moved["elements"][0]["offset"] = serde_json::json!([-10, 40]);
+        let (_, p2, _) = build_live_bundle(ExportInput { data: &moved }).unwrap();
+        let mut z2 = zip::ZipArchive::new(std::io::Cursor::new(p2)).unwrap();
+        let m2: Value = serde_json::from_slice(&read(&mut z2, "manifest.json")).unwrap();
+        assert_ne!(m2["header"]["version"], manifest["header"]["version"]);
     }
 
     /// Overrides reach readable output, the live preview

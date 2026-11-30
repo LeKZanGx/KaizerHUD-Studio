@@ -99,7 +99,7 @@ function writeStudioVersion(newVer) {
 function syncExportJarName(newUiVer) {
   const exportPath = path.join(REPO_ROOT, 'ui/js/guistudio/gs_export.js');
   const raw = fs.readFileSync(exportPath, 'utf8');
-  const next = raw.replace(/KaizerUI-\d+\.\d+\.\d+\.jar/g, `KaizerUI-${newUiVer}.jar`);
+  const next = raw.replace(/KaizerCore-\d+\.\d+\.\d+\.jar/g, `KaizerCore-${newUiVer}.jar`);
   if (next !== raw) fs.writeFileSync(exportPath, next, 'utf8');
 }
 
@@ -116,6 +116,12 @@ function main() {
       name: 'KaizerUI',
       pom: 'plugins/KaizerUI/pom.xml',
       watch: ['plugins/KaizerUI/src', 'plugins/KaizerUI/resources'],
+      onUpdated: null,
+    },
+    {
+      name: 'KaizerCore',
+      pom: 'plugins/KaizerCore/pom.xml',
+      watch: ['plugins/KaizerCore/src', 'plugins/KaizerCore/resources'],
       onUpdated: (v) => syncExportJarName(v),
     },
     {

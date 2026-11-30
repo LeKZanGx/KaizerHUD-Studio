@@ -14,6 +14,7 @@
     <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></symbol>
     <symbol id="i-head" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="14" rx="1.5"/><path d="M9 9h.01M15 9h.01M9 13h6M7 21v-1a3 3 0 013-3h4a3 3 0 013 3v1"/></symbol>
     <symbol id="i-bar" viewBox="0 0 24 24"><rect x="2.5" y="8" width="19" height="8" rx="1.5"/><path d="M5 11v2M8 11v2M11 11v2"/></symbol>
+    <symbol id="i-minimap" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 14l5-4 4 3 4-5 5 4"/><path d="M12 12l.01 0"/></symbol>
     <symbol id="i-xp" viewBox="0 0 24 24"><path d="M12 3l2.6 5.6L20 9.3l-4 4 1 5.7L12 16.3 7 19l1-5.7-4-4 5.4-.7z"/></symbol>
     <symbol id="i-nameplate" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 12h7"/></symbol>
     <symbol id="i-widgets" viewBox="0 0 24 24"><rect x="2" y="9" width="20" height="7" rx="1"/><path d="M6 9v7M10 9v7M14 9v7M18 9v7"/></symbol>
@@ -84,6 +85,7 @@
             <button data-cmd="add-head"><span>Player Head</span><kbd>H</kbd></button>
             <button data-cmd="add-bar"><span>Status Bar…</span><kbd>B</kbd></button>
             <button data-cmd="add-xp"><span>XP Level Number</span><kbd>X</kbd></button>
+            <button data-cmd="add-minimap"><span>Minimap</span><kbd>M</kbd></button>
             <button data-cmd="add-nameplate"><span>Nameplate Slot</span><kbd>N</kbd></button>
             <div class="menu-sep"></div>
             <button data-cmd="hud-forge"><span>HUD from Templates (HUD Forge)…</span><kbd>F</kbd></button>
@@ -175,6 +177,7 @@
       <button class="tool" id="btn-add-player-head" data-tip="Player Head" data-key="H"><svg><use href="#i-head"/></svg></button>
       <button class="tool" id="btn-add-bar" data-tip="Status Bar" data-key="B"><svg><use href="#i-bar"/></svg></button>
       <button class="tool" id="btn-add-xp" data-tip="XP Level Number" data-key="X"><svg><use href="#i-xp"/></svg></button>
+      <button class="tool" id="btn-add-minimap" data-tip="Minimap (KaizerCore)" data-key="M"><svg><use href="#i-minimap"/></svg></button>
       <button class="tool" id="btn-add-nameplate" data-tip="Nameplate Slot" data-key="N"><svg><use href="#i-nameplate"/></svg></button>
       <div class="tool-sep"></div>
       <button class="tool" id="btn-tool-forge" data-tip="HUD Forge — templates" data-key="F"><svg><use href="#i-forge"/></svg></button>
@@ -383,7 +386,7 @@
         </div>
         <fieldset class="kz-fieldset" id="export-channel-box">
           <legend>Bedrock HUD transport</legend>
-          <p class="kz-note" id="export-channel-note" style="margin-top:0">Uses hidden <b>Title</b> with automatic Multi-Bank overflow (up to 8 banks / ~2,000 bytes, no bossbar conflicts). Requires <code>KaizerMultiBar 2.2.0+</code> — <code>config.yml</code> in <code>output.zip</code> is configured automatically.</p>
+          <p class="kz-note" id="export-channel-note" style="margin-top:0">Uses hidden <b>Title</b> with automatic Multi-Bank overflow (up to 8 banks / ~2,000 bytes, no bossbar conflicts). Requires <code>KaizerCore</code> — <code>plugins/KaizerCore/hud/hud.yml</code> in <code>output.zip</code> is configured automatically (it never replaces the plugin's own <code>config.yml</code>).</p>
           <label class="kz-radio" id="export-ch-debug-row">
             <input type="checkbox" id="export-ch-debug" />
             <span><b>Debug text</b> <em>— testing only: yellow line at the top shows what the pack receives; the title is not hidden</em></span>

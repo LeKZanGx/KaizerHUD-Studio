@@ -875,6 +875,7 @@
                     }
                 }
                 if (e.type === 'roulette') this.renderRoulette(d, e);
+                if (e.type === 'map') this.renderMap(d, e);
                 if (e.type === 'scroll_area') {
                     d.style.background = e.bgColor || '#0e131f';
                     d.style.borderColor = e.borderColor || '#3a8ee6';
@@ -1457,6 +1458,44 @@
             }
         },
 
+        /** Map element on the canvas: a made-up map in the element's shape (the server draws the real one) */
+        renderMap(d, e) {
+            if (!GS._mapPreview) {
+                const n = 32, cv = document.createElement('canvas');
+                cv.width = n; cv.height = n;
+                const g = cv.getContext('2d');
+                for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+                    const lake = (x - 8) * (x - 8) + (y - 22) * (y - 22) < 30;
+                    const path = Math.abs(y - (x * 0.6 + 4)) < 1;
+                    const h = Math.abs((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1);
+                    const sh = ((x + y) & 1) ? 0 : 12;
+                    g.fillStyle = lake ? `rgb(${52 + sh},${52 + sh},230)` : path ? 'rgb(160,130,90)' : h < 0.12 ? 'rgb(0,100,0)' : `rgb(${100 + sh},${150 + sh},44)`;
+                    g.fillRect(x, y, 1, 1);
+                }
+                GS._mapPreview = cv.toDataURL();
+            }
+            const circle = e.mapShape === 'circle';
+            const hex = (h, a) => { const c = String(h || '#000000').replace('#', ''); const v = (i) => parseInt(c.substr(i, 2), 16) || 0; return `rgba(${v(0)},${v(2)},${v(4)},${a})`; };
+            const inner = document.createElement('div');
+            inner.style.cssText = `position:absolute;inset:0;overflow:hidden;border-radius:${circle ? '50%' : '0'};background:${hex(e.mapBgColor, e.mapBgAlpha == null ? 0.45 : e.mapBgAlpha)};`;
+            const img = document.createElement('img');
+            img.src = GS._mapPreview;
+            img.draggable = false;
+            img.style.cssText = 'width:100%;height:100%;image-rendering:pixelated;display:block;';
+            inner.appendChild(img);
+            if (e.mapCenter !== 'point') {
+                const dot = document.createElement('span');
+                dot.style.cssText = 'position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;background:#ff3030;';
+                inner.appendChild(dot);
+            }
+            if (circle) {
+                // as in game (gs_export bedrockMap): map inside 88.7% of the box, a ring covers 88.7%..103%
+                inner.style.inset = '5.65%';
+                inner.style.boxShadow = `0 0 0 ${(0.0722 * e.w).toFixed(2)}px ${e.mapBorder !== false ? (e.mapBorderColor || '#d9d9d9') : (e.mapBgColor || '#000000')}`;
+            } else if (e.mapBorder !== false) inner.style.boxShadow = `0 0 0 2px ${e.mapBorderColor || '#d9d9d9'}`;
+            d.appendChild(inner);
+        },
+
         renderProps() {
             const box = $('#gs-props');
             const e = this.element();
@@ -1468,7 +1507,7 @@
             if (this.isMulti()) { box.innerHTML = this.multiPropsHtml(); return; }
             const hasAct = e.type === 'button' || e.type === 'input';
             const tab = (!['general', 'actions', 'effects'].includes(this.propTab) || (this.propTab === 'actions' && !hasAct)) ? 'general' : this.propTab;
-            let h = `<div class="gs-prop-title"><svg><use href="${{ image: '#g-image', button: '#g-button', text: '#g-text', player_head: '#g-head', player_model: '#g-model', item: '#g-item', custom_model: '#g-cmodel', input: '#g-input', roulette: '#g-roulette', scroll_area: '#g-scroll' }[e.type]}"/></svg>${{ image: 'Image', button: 'Button', text: 'Text', player_head: 'Player Head', player_model: 'Player Model', item: 'Item', custom_model: '3D Model', input: 'Input Box', roulette: 'Crate Roulette', scroll_area: 'Scroll / Map Area' }[e.type]}</div>`;
+            let h = `<div class="gs-prop-title"><svg><use href="${{ image: '#g-image', button: '#g-button', text: '#g-text', player_head: '#g-head', player_model: '#g-model', item: '#g-item', custom_model: '#g-cmodel', input: '#g-input', roulette: '#g-roulette', scroll_area: '#g-scroll', map: '#g-map' }[e.type]}"/></svg>${{ image: 'Image', button: 'Button', text: 'Text', player_head: 'Player Head', player_model: 'Player Model', item: 'Item', custom_model: '3D Model', input: 'Input Box', roulette: 'Crate Roulette', scroll_area: 'Scroll / Map Area', map: 'Map' }[e.type]}</div>`;
             h += `<div class="gs-prop-tabs">
                 <button type="button" class="gs-prop-tab ${tab === 'general' ? 'active' : ''}" data-prop-tab="general">General</button>
                 ${hasAct ? `<button type="button" class="gs-prop-tab ${tab === 'actions' ? 'active' : ''}" data-prop-tab="actions">Actions</button>` : ''}
@@ -1545,6 +1584,14 @@
                           ${this.field('Animation name', 'animation', e.animation || 'idle', { wide: true, placeholder: 'idle' })}
                           <div class="gs-grid2">${this.field('Scale 3D', 'scale3d', e.scale3d || 1, { type: 'number', step: 0.1, min: 0.1, max: 10 })}${this.field('Angle (°)', 'angle', e.angle || 0, { type: 'number', step: 5 })}</div>
                           <div class="gs-grid2">${this.field('Spin (Java)', 'spin', !!e.spin, { type: 'checkbox' })}${e.spin ? this.field('Spin (° / s)', 'spinSpeed', e.spinSpeed || 45, { type: 'number', step: 5, min: 1 }) : '<div></div>'}</div></div>`;
+                }
+                if (e.type === 'map') {
+                    h += `<div class="gs-section"><div class="gs-sec-head">Map (KaizerCore)</div>
+                          <div class="gs-grid2">${this.field('Centre', 'mapCenter', e.mapCenter || 'player', { type: 'select', options: [['player', 'On the player'], ['point', 'A fixed point']] })}${this.field('Area', 'mapBlocksPerCell', e.mapBlocksPerCell || 2, { type: 'select', options: [[1, '32 blocks'], [2, '64 blocks'], [4, '128 blocks'], [8, '256 blocks']] })}</div>
+                          ${e.mapCenter === 'point' ? `${this.field('World (empty = the player\'s)', 'mapWorld', e.mapWorld || '', { wide: true, placeholder: 'world' })}<div class="gs-grid2">${this.field('X', 'mapX', e.mapX || 0, { type: 'number', step: 1 })}${this.field('Z', 'mapZ', e.mapZ || 0, { type: 'number', step: 1 })}</div>` : ''}
+                          <div class="gs-grid2">${this.field('Shape', 'mapShape', e.mapShape || 'square', { type: 'select', options: [['square', 'Square'], ['circle', 'Circle']] })}${this.field('Frame', 'mapBorder', e.mapBorder !== false, { type: 'checkbox' })}</div>
+                          <div class="gs-grid3">${this.field('Background', 'mapBgColor', e.mapBgColor || '#000000', { type: 'color' })}${this.field('Opacity', 'mapBgAlpha', e.mapBgAlpha == null ? 0.45 : e.mapBgAlpha, { type: 'number', step: 0.05, min: 0, max: 1 })}${this.field('Frame colour', 'mapBorderColor', e.mapBorderColor || '#d9d9d9', { type: 'color' })}</div>
+                          <div class="gs-muted small">32 x 32 cells, drawn by the server when the page opens (press a button that reopens the page to refresh). Bedrock players see it now; Java comes later. Needs KaizerCore on Paper.</div></div>`;
                 }
                 if (e.type === 'input') {
                     h += `<div class="gs-section"><div class="gs-sec-head">Interactive Input (Java + Bedrock)</div>
@@ -1728,7 +1775,7 @@
             const pageOpts = [['', '(None)']].concat(this.project.menus.filter(x => x !== m).map(x => [x.id, `${x.title || x.id} (${x.id})`]));
             return `<div class="gs-prop-title">Menu page</div>
                 <div class="gs-section">
-                  ${this.field('Id', 'menu.id', m.id, { wide: true, hint: 'a-z 0-9 _ · used by <code>/kui open ' + esc(m.id) + '</code> and <code>open:' + esc(m.id) + '</code>' })}
+                  ${this.field('Id', 'menu.id', m.id, { wide: true, hint: 'a-z 0-9 _ · used by <code>/kcore open ' + esc(m.id) + '</code> and <code>open:' + esc(m.id) + '</code>' })}
                   ${this.field('Title', 'menu.title', m.title, { wide: true })}
                   ${this.field('Command (optional)', 'menu.command', m.command, { wide: true, hint: 'e.g. <code>shop</code> → players type /shop' })}
                   <div class="gs-grid2">${this.field('Width', 'menu.width', m.width, { type: 'number', min: 16, max: M.MAX_SIDE })}${this.field('Height', 'menu.height', m.height, { type: 'number', min: 16, max: M.MAX_SIDE })}</div>

@@ -117,7 +117,7 @@ function getNameplateSettings() {
   return { position, mobileOffset: Number.isFinite(n) && n >= 0 ? n : DEFAULT_NAMEPLATE_MOBILE_OFFSET };
 }
 
-// How KaizerMultiBar sends the HUD data to Bedrock (codegen.rs HudChannel)
+// How KaizerCore sends the HUD data to Bedrock (codegen.rs HudChannel)
 // ('actionbar' removed 2026-11-24; 'bossbar' removed in v1.0.4 due to multi-plugin bossbar conflicts → all projects use hidden 'title')
 const HUD_CHANNELS = ['title'];
 function getHudChannel() {
@@ -811,6 +811,16 @@ const App = {
 
             defaultLayer = 105;
 
+        } else if (type === 'minimap') {
+
+            defaultName = 'Minimap';
+
+            defaultSize = [96, 96];
+
+            defaultLayer = 30;
+
+            defaultOffset = [-6, 30];
+
         } else if (type === 'nameplate') {
 
             const npCount = this.elements.filter(e => e.type === 'nameplate').length + 1;
@@ -837,9 +847,9 @@ const App = {
 
             name: data.name || defaultName,
 
-            anchor_from: data.anchor_from || 'top_left',
+            anchor_from: data.anchor_from || (type === 'minimap' ? 'top_right' : 'top_left'),
 
-            anchor_to: data.anchor_to || 'top_left',
+            anchor_to: data.anchor_to || (type === 'minimap' ? 'top_right' : 'top_left'),
 
             offset: data.offset || [...defaultOffset],
 
@@ -938,6 +948,17 @@ const App = {
                 xp_font_size: data.xp_font_size || 'normal',
             } : {}),
 
+            // Minimap specific (minimap.rs): shape, blocks per cell, background, frame
+            ...(type === 'minimap' ? {
+                mapShape: data.mapShape === 'circle' ? 'circle' : 'square',
+                mapBlocksPerCell: [1, 2, 4].includes(Number(data.mapBlocksPerCell)) ? Number(data.mapBlocksPerCell) : 2,
+                mapBgAlpha: data.mapBgAlpha !== undefined ? data.mapBgAlpha : 0.45,
+                mapBgColor: Array.isArray(data.mapBgColor) ? [...data.mapBgColor] : [0, 0, 0],
+                mapBorder: data.mapBorder !== false,
+                mapBorderColor: Array.isArray(data.mapBorderColor) ? [...data.mapBorderColor] : [0.85, 0.85, 0.85],
+                mapFrameImage: typeof data.mapFrameImage === 'string' ? data.mapFrameImage : null,
+                mapFramePad: data.mapFramePad !== undefined ? data.mapFramePad : 6,
+            } : {}),
             // nameplates are always locked: their place is the project's nameplate position
             lockPosition: type === 'nameplate' ? true : data.lockPosition === true,
 
@@ -1076,6 +1097,13 @@ const App = {
         if (Array.isArray(nextProps.size)) {
 
             nextProps.size = [Number(nextProps.size[0]) || 0, Number(nextProps.size[1]) || 0];
+
+            // Minimap: square, 32 cells of whole pixels (64 / 96 / 128 / 160) so no cell comes out uneven in game
+            if (el.type === 'minimap') {
+                const changed = nextProps.size[0] !== el.size[0] ? nextProps.size[0] : nextProps.size[1];
+                const s = 32 * Math.max(2, Math.min(5, Math.round((Number(changed) || 96) / 32)));
+                nextProps.size = [s, s];
+            }
 
         }
 
@@ -2085,6 +2113,34 @@ document.addEventListener('DOMContentLoaded', () => {
         btnHead.addEventListener('click', () => {
 
             App.addElement('player_head');
+
+        });
+
+    }
+
+
+
+    // Add Minimap button (one per HUD: it is 1024 pictures on Bedrock)
+
+    const btnMinimap = document.getElementById('btn-add-minimap');
+
+    if (btnMinimap) {
+
+        btnMinimap.addEventListener('click', () => {
+
+            const has = App.elements.find(e => e.type === 'minimap');
+
+            if (has) {
+
+                App.selectElement(has.id);
+
+                App.showToast('This HUD already has a Minimap (one per HUD)', 'info');
+
+                return;
+
+            }
+
+            App.addElement('minimap');
 
         });
 
