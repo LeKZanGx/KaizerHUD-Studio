@@ -167,21 +167,16 @@ function formatAssets(assets, releaseUrl, releaseBody) {
   }
 
   const body = String(releaseBody || '');
-  const mbUpdated = /KaizerMultiBar-[^`\]]+\.jar[^|\n]*Updated in/i.test(body);
-  const uiUpdated = /KaizerUI-[^`\]]+\.jar[^|\n]*Updated in/i.test(body);
-  const hasMarkers = mbUpdated || uiUpdated || /No changes since/i.test(body);
+  const coreUpdated = /KaizerCore-[^`\]]+\.jar[^|\n]*Updated in/i.test(body);
+  const hasMarkers = coreUpdated || /No changes since/i.test(body);
 
   const labelFor = (name) => {
     if (/-setup\.exe$/i.test(name)) return { rank: 1, label: 'Windows Installer (Recommended - In-App Auto-Updater)' };
     if (/\.AppImage$/i.test(name)) return { rank: 2, label: 'Linux AppImage (Recommended - In-App Auto-Updater)' };
     if (/\.deb$/i.test(name)) return { rank: 3, label: 'Linux Debian/Ubuntu Package' };
-    if (/^KaizerMultiBar-.*\.jar$/i.test(name)) {
-      const tag = hasMarkers ? (mbUpdated ? 'Updated!' : 'Unchanged') : 'Update Required';
-      return { rank: 4, label: `HUD Plugin (${tag})` };
-    }
-    if (/^KaizerUI-.*\.jar$/i.test(name)) {
-      const tag = hasMarkers ? (uiUpdated ? 'Updated!' : 'Unchanged') : 'Update Required';
-      return { rank: 5, label: `GUI Plugin (${tag})` };
+    if (/^KaizerCore-.*\.jar$/i.test(name)) {
+      const tag = hasMarkers ? (coreUpdated ? 'Updated!' : 'Unchanged') : 'Update Required';
+      return { rank: 4, label: `Server Plugin - HUD + GUI (${tag})` };
     }
     if (/portable.*\.exe$/i.test(name)) return { rank: 6, label: 'Windows Portable' };
     return { rank: 7, label: '' };

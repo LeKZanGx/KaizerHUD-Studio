@@ -251,8 +251,21 @@
     function toElements(page, menuId) {
         const M = GS.Model, p = GS.Editor.project;
         const img = (name, data, w, h, res) => M.addImage(p, { name: `${menuId}_${M.slug(name, 'img')}.png`, data, w: w * (res || 1), h: h * (res || 1), res: res || 1 });
-        return page.elements.map(e => {
+        // a template's show / hide conditions, and "__self__" in actions = this page
+        const finish = (src, el) => {
+            if (Array.isArray(src.visibility) && src.visibility.length) el.visibility = M.normVisibility(src.visibility);
+            if (Array.isArray(el.actions)) el.actions = el.actions.map(a => String(a).replace(/__self__/g, menuId));
+            return el;
+        };
+        return page.elements.map(e => finish(e, toElement(e)));
+        function toElement(e) {
             const base = { id: M.uid(e.type[0]), type: e.type, name: e.name, x: e.x, y: e.y, w: e.w, h: e.h, hidden: false };
+            if (e.type === 'map') {
+                const el = Object.assign(M.newElement('map'), base);
+                ['mapMode', 'mapViewCells', 'mapCenter', 'mapWorld', 'mapX', 'mapZ', 'mapBlocksPerCell', 'mapShape', 'mapBgColor', 'mapBgAlpha', 'mapBorder', 'mapBorderColor', 'mapJavaTiles', 'tooltip']
+                    .forEach(k => { if (e[k] !== undefined) el[k] = e[k]; });
+                return el;
+            }
             const d = e.detail || 1;
             if (e.type === 'image') return Object.assign(base, { detail: d, image: img(e.name, e.png, e.w, e.h, d) });
             if (e.type === 'button') {
@@ -272,7 +285,7 @@
             }
             if (e.type === 'item') return Object.assign(base, { item: e.item, glint: !!e.glint, look: e.look || 'flat', spin: !!e.spin, bedrockTexture: '', tooltip: e.tooltip || '' });
             return Object.assign(base, { text: e.text, color: e.color || '#ffffff', scale: e.scale || 1, shadow: e.shadow !== false, align: e.align || 'center' });
-        });
+        }
     }
 
     function freeId(base, taken, replaceAll) {
@@ -372,7 +385,7 @@
                 if (k === 'hub') m.command = p.menus.some(x => x.command === 'menu') ? '' : 'menu';
                 m.elements = toElements(pg, m.id);
                 center(m, pg);
-                m.fullscreen = !!state.fullscreen;
+                m.fullscreen = !!state.fullscreen || !!pg.fullscreen;
                 if (state.motion) m.motion = { open: 'pop', openMs: 0, cascade: 'rise', cascadeMs: 0, cascadeGap: 25 };
                 p.menus.push(m);
                 if (first < 0) first = p.menus.length - 1;
@@ -387,7 +400,7 @@
                 if (!m.title || m.title === 'Main Menu' || m.title === 'New Menu') m.title = state.title || L.title;
                 m.elements = toElements(pg, m.id);
                 center(m, pg);
-                m.fullscreen = !!state.fullscreen;
+                m.fullscreen = !!state.fullscreen || !!pg.fullscreen;
                 if (state.motion) m.motion = { open: 'pop', openMs: 0, cascade: 'rise', cascadeMs: 0, cascadeGap: 25 };
             } else {
                 const cur = E.menu();
@@ -395,9 +408,14 @@
                 place(m, pg, M.DEFAULT_W, M.DEFAULT_H);
                 m.elements = toElements(pg, m.id);
                 center(m, pg);
-                m.fullscreen = !!state.fullscreen;
+                m.fullscreen = !!state.fullscreen || !!pg.fullscreen;
                 if (state.motion) m.motion = { open: 'pop', openMs: 0, cascade: 'rise', cascadeMs: 0, cascadeGap: 25 };
                 if (p.menus.length === 1 && !cur.elements.length && cur.id === 'main') {
+                    // buttons that open this page itself (a template's __self__) follow the new id
+                    const oldId = m.id;
+                    m.elements.forEach(el => {
+                        if (Array.isArray(el.actions)) el.actions = el.actions.map(a => String(a).replace(new RegExp('^open:' + oldId + '(?=$|\\?)'), 'open:main'));
+                    });
                     m.id = 'main';
                     p.menus = [m];
                     E.menuIndex = 0;

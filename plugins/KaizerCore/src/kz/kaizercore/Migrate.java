@@ -47,7 +47,7 @@ final class Migrate {
 
     /** settings the minimap no longer has (KaizerUI's off-hand map and map test) */
     private static final List<String> OLD_MINIMAP_KEYS = List.of("java", "bedrock", "zoom", "image-interval-ticks",
-            "arrow-interval-ticks", "show-players", "map-id", "item-name", "bedrock-pack", "map-test");
+            "arrow-interval-ticks", "show-players", "map-id", "item-name", "bedrock-pack", "map-test", "skip-ceiling-worlds");
 
     /**
      * config.yml's minimap section: KaizerUI's (off-hand map, map test) and the first KaizerCore test build's "map:"
@@ -77,7 +77,8 @@ final class Migrate {
         if (mm != null) {
             if (mm.getBoolean("map-test", false)) mm.set("enabled", true);
             for (String k : OLD_MINIMAP_KEYS) {
-                if (mm.contains(k)) { mm.set(k, null); changed = true; }
+                // the old plain values only ("java" is a section of its own now)
+                if (mm.contains(k) && !mm.isConfigurationSection(k)) { mm.set(k, null); changed = true; }
             }
         }
         if (!changed) return;

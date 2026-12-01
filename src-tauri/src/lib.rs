@@ -200,6 +200,14 @@ async fn export_project(
     data: Value,
     java_files: Option<Vec<javaexport::OutFile>>,
 ) -> Result<Option<String>, String> {
+    let ns = data
+        .get("namespace")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("custom_hud")
+        .to_string();
+    let default_name = javaexport::safe_zip_name(&format!("KaizerHUD_{}", ns));
     let bytes = tauri::async_runtime::spawn_blocking(move || {
         let extra = match java_files {
             Some(files) if !files.is_empty() => javaexport::files_for_output_zip(&files)?,
@@ -213,8 +221,8 @@ async fn export_project(
     let picked = app
         .dialog()
         .file()
-        .set_title("Save export")
-        .set_file_name("output.zip")
+        .set_title("Save HUD export")
+        .set_file_name(default_name)
         .add_filter("ZIP archive", &["zip"])
         .blocking_save_file();
     let Some(path) = picked else { return Ok(None) };

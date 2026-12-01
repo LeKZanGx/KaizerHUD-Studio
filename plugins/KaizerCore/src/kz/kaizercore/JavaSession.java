@@ -112,6 +112,23 @@ final class JavaSession {
     private final Map<String, DisplayHandle> texts = new HashMap<>();
     /** Player Head / Model displays and the name whose skin each one shows */
     private final Map<String, Part> skinParts = new HashMap<>();
+    /** Map elements (32 x 32 picture as text, like the flat player heads) */
+    /** Map elements: their tile displays, the arrow, where the picture sits */
+    private static final class MapView {
+        final Part[] tiles;
+        final int[] keys;
+        Part arrow;
+        int arrowKey = Integer.MIN_VALUE;
+        final int tx, ty;
+        double bx, by, p, fx, fy;
+        boolean drawn, moved;
+        volatile boolean drawPending;
+        MapView(int tx, int ty) { this.tx = tx; this.ty = ty; tiles = new Part[tx * ty]; keys = new int[tx * ty]; }
+    }
+    private final Map<String, MapView> maps = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Big maps on Java: {pan x, pan z (cells), blocks per cell}; a click moves the view there, the wheel zooms */
+    private final Map<String, int[]> mapViews = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final int[] MAP_ZOOMS = {1, 2, 4, 8, 16};
     private final Map<String, String> skinNames = new HashMap<>();
     /** Player Model in 3D (Mannequin) and Item displays, with the task that turns them */
     private final Map<String, ModelPart> models = new HashMap<>();
@@ -441,6 +458,8 @@ final class JavaSession {
         labels.clear();
         texts.clear();
         skinParts.clear();
+        maps.clear();
+        mapViews.clear();
         skinNames.clear();
         hovered = null;
     }
@@ -524,6 +543,7 @@ final class JavaSession {
                     case CUSTOM_MODEL -> customModelPart(e, depth, !deferVisuals);
                     case INPUT -> inputPart(a, e, depth);
                     case ROULETTE -> roulettes.put(e.id, new RoulettePart(this, e, depth));
+                    case MAP -> mapPart(a, e, depth);
                     case SCROLL_AREA -> {
                         scrollOffsets.putIfAbsent(e.id, new double[]{0, 0});
                         scrollAreaPart(e, depth);
@@ -590,6 +610,7 @@ final class JavaSession {
             if (e.type == MenuDef.Type.ITEM && Items.dynamic(e.item)) return true;
             if (!e.visibility.isEmpty() || !e.togglePapi.isEmpty()) return true;
             if (e.type == MenuDef.Type.PLAYER_MODEL && e.outfit) return true;
+            if (e.type == MenuDef.Type.MAP) return true;   // the map follows the player
         }
         return false;
     }
@@ -639,6 +660,8 @@ final class JavaSession {
                         DisplayHandle d = items.get(e.id);
                         if (d.isValid()) d.setItemStack(dyn != null ? dyn : Items.resolve(plugin, player, e.item, e.glint));
                     }
+                } else if (e.type == MenuDef.Type.MAP && maps.containsKey(e.id)) {
+                    drawMap(e);
                 } else if (e.isPlayer() && skinParts.containsKey(e.id)) {
                     // e.g. a leaderboard: the name behind the placeholder changed → show the new skin
                     String name = skinName(e);
@@ -712,6 +735,180 @@ final class JavaSession {
         skinParts.put(e.id, part);
         skinNames.put(e.id, name);
         if (known == null || !Skins.fresh(name)) showSkin(e, name);
+    }
+
+    /** tiles across the short side of a Java menu map (each 64 x 64 with the map font); an older export: one 32 x 32 picture */
+    private int mapTiles(MenuDef.Element e) { return studio.mapFont.isEmpty() ? 1 : Math.max(1, Math.min(4, e.mapJavaTiles)); }
+
+    private int tileCells() { return studio.mapFont.isEmpty() ? HudMap.CELLS : MapText.ROWS; }
+
+    /** blocks per cell on Java: half the element's with the map font, so 64 cells cover Bedrock's area */
+    private int javaStep(MenuDef.Element e) { return studio.mapFont.isEmpty() ? e.mapBlocksPerCell : Math.max(1, e.mapBlocksPerCell / 2); }
+
+    /**
+     * Map element: text displays of 64 x 64 coloured pixels (MapText) side by side: mapJavaTiles of them along the
+     * box's short side, as many along the long side as fill it (a wide box gets a wide map), and the player arrow
+     * as its own display a little in front, moved by its transformation (it glides).
+     */
+    private void mapPart(Anim a, MenuDef.Element e, double depth) {
+        int t = mapTiles(e), tc = tileCells();
+        int ntx = t, nty = t;
+        if (!studio.mapFont.isEmpty() && !"circle".equalsIgnoreCase(e.mapShape)) {
+            if (e.w >= e.h) ntx = Math.max(t, Math.min(8, (int) Math.round(e.w / (double) e.h * t)));
+            else nty = Math.max(t, Math.min(8, (int) Math.round(e.h / (double) e.w * t)));
+        }
+        int gw = ntx * tc, gh = nty * tc;
+        double p = Math.min(e.w / (double) gw, e.h / (double) gh);
+        double bx = e.x + (e.w - gw * p) / 2, by = e.y + (e.h - gh * p) / 2;
+        MapView mv = new MapView(ntx, nty);
+        mv.bx = bx; mv.by = by; mv.p = p;
+        float k = (float) (s * p / TEXT_PX);
+        for (int ty = 0; ty < nty; ty++) {
+            for (int tx = 0; tx < ntx; tx++) {
+                double tbx = bx + tx * tc * p, tby = by + ty * tc * p;
+                mv.tiles[ty * ntx + tx] = spawnPart(a, tbx - (1 - tc / 2.0) * p, tby + (4 - plugin.offsetY()) * p, depth, Component.empty(), k, false);
+            }
+        }
+        if (!studio.mapFont.isEmpty()) {
+            mv.arrow = spawnPart(null, bx - (1 - MapText.ARROW_H / 2.0) * p, by + (4 - plugin.offsetY()) * p, depth + LAYER / 2, Component.empty(), k, false);
+        }
+        maps.put(e.id, mv);
+        drawMap(e);
+    }
+
+    private static boolean isBigMap(MenuDef.Element e) { return e.type == MenuDef.Type.MAP && "world".equalsIgnoreCase(e.mapMode); }
+
+    private int[] mapView(MenuDef.Element e) { return mapViews.computeIfAbsent(e.id, k -> new int[]{0, 0, javaStep(e)}); }
+
+    /** draws the map again: only the tiles whose pixels changed are sent, the arrow glides to the player */
+    private void drawMap(MenuDef.Element e) {
+        MapView mv = maps.get(e.id);
+        if (mv == null) return;
+        int[] v = isBigMap(e) ? mapView(e) : new int[]{0, 0, javaStep(e)};
+        if (studio.mapFont.isEmpty()) {
+            Part part = mv.tiles[0];
+            if (part.d.isValid()) part.d.setText(Skins.text(plugin.hudMap().javaPicture(player, e, v[0], v[1], v[2]), Key.key(studio.skinFont)));
+            return;
+        }
+        Key font = Key.key(studio.mapFont);
+        int tc = tileCells(), gw = mv.tx * tc, gh = mv.ty * tc;
+        HudMap.JavaPic pic = plugin.hudMap().javaMap(player, e, gw, gh, v[0], v[1], v[2]);
+        PacketDisplays.beginBatch(player);
+        try {
+            for (int ty = 0; ty < mv.ty; ty++) {
+                for (int tx = 0; tx < mv.tx; tx++) {
+                    int[][] sub = new int[tc][tc];
+                    for (int r = 0; r < tc; r++) System.arraycopy(pic.g()[ty * tc + r], tx * tc, sub[r], 0, tc);
+                    int i = ty * mv.tx + tx, key = java.util.Arrays.deepHashCode(sub);
+                    Part part = mv.tiles[i];
+                    if ((mv.drawn && key == mv.keys[i]) || !part.d.isValid()) continue;
+                    mv.keys[i] = key;
+                    part.d.setText(MapText.text(new HudMap.JavaPic(sub, -1, 0, 0), font));
+                }
+            }
+            mv.drawn = true;
+            Part ar = mv.arrow;
+            if (ar != null && ar.d.isValid()) {
+                int top = pic.pr() - MapText.ARROW_H / 2, left = pic.pc() - MapText.ARROW_H / 2;
+                boolean show = pic.dir() >= 0 && top >= 0 && left >= 0 && top + MapText.ARROW_H <= gh && left + MapText.ARROW_H <= gw;
+                int key = show ? (pic.dir() << 20) ^ (top << 10) ^ left : -1;
+                if (key != mv.arrowKey) {
+                    int oldDir = mv.arrowKey < 0 ? -1 : mv.arrowKey >>> 20;
+                    if (!show) ar.d.setText(Component.empty());
+                    else {
+                        if (oldDir != pic.dir()) ar.d.setText(MapText.arrow(pic.dir(), font));
+                        Transformation tf = new Transformation(new Vector3f((float) (left * mv.p * ar.sd), (float) (-top * mv.p * ar.sd), 0f),
+                                new AxisAngle4f(), new Vector3f(ar.k, ar.k, ar.k), new AxisAngle4f());
+                        ar.d.setTransformationAnimated(tf, 0, mv.arrowKey < 0 ? 0 : 3);
+                    }
+                    mv.arrowKey = key;
+                }
+            }
+        } finally {
+            PacketDisplays.endBatch(player);
+        }
+    }
+
+    private void redrawMap(MenuDef.Element e) { drawMap(e); }
+
+    /** at most one map draw every 2 ticks while it is dragged */
+    private void scheduleMapDraw(MenuDef.Element e) {
+        MapView mv = maps.get(e.id);
+        if (mv == null || mv.drawPending) return;
+        mv.drawPending = true;
+        Sched.entityLater(plugin, player, 2, () -> {
+            mv.drawPending = false;
+            if (!closed) drawMap(e);
+        });
+    }
+
+    /** dragging the grabbed map: the land follows the mouse (dx, dy in GUI px) */
+    private void mapPanBy(MenuDef.Element e, double dx, double dy) {
+        MapView mv = maps.get(e.id);
+        if (mv == null || mv.p <= 0) return;
+        mv.fx += dx / mv.p;
+        mv.fy += dy / mv.p;
+        int ix = (int) mv.fx, iy = (int) mv.fy;
+        if (ix == 0 && iy == 0) return;
+        mv.fx -= ix;
+        mv.fy -= iy;
+        int[] v = mapView(e);
+        v[0] = (int) clamp(v[0] + ix, -1_000_000, 1_000_000);
+        v[1] = (int) clamp(v[1] + iy, -1_000_000, 1_000_000);
+        mv.moved = true;
+        scheduleMapDraw(e);
+    }
+
+    private MenuDef.Element mapById(String id) {
+        if (id == null || !maps.containsKey(id)) return null;
+        for (MenuDef.Element e : menu.elements) if (e.id.equals(id)) return e;
+        return null;
+    }
+
+    /** The big map under the cursor (Java), or null */
+    private MenuDef.Element bigMapAt(double px, double py) {
+        for (int i = menu.elements.size() - 1; i >= 0; i--) {
+            MenuDef.Element e = menu.elements.get(i);
+            if (hiddenElems.contains(e.id)) continue;
+            if (isBigMap(e) && maps.containsKey(e.id) && containsEffective(e, px, py)) return e;
+        }
+        return null;
+    }
+
+    /** An older export (no map font): a click on the big map makes the clicked cell the middle of the view */
+    private void panMapTo(MenuDef.Element e, double px, double py) {
+        int g = tileCells();
+        double k = Math.min(e.w / (double) g, e.h / (double) g);
+        double bx = e.x + (e.w - g * k) / 2, by = e.y + (e.h - g * k) / 2;
+        int col = (int) Math.floor((px - bx) / k), row = (int) Math.floor((py - by) / k);
+        if (col < 0 || row < 0 || col >= g || row >= g) return;
+        int[] v = mapView(e);
+        v[0] = (int) clamp(v[0] + col - g / 2, -100000, 100000);
+        v[1] = (int) clamp(v[1] + row - g / 2, -100000, 100000);
+        redrawMap(e);
+    }
+
+    /** a map:<what> button on Java: every big map of the page moves (a quarter of its width per press) */
+    void mapAction(String what) {
+        for (MenuDef.Element e : menu.elements) {
+            if (!isBigMap(e) || !maps.containsKey(e.id)) continue;
+            MapView mv = maps.get(e.id);
+            HudMap.mapAction(mapView(e), what, Math.max(1, mv.tx * tileCells() / 4));
+            drawMap(e);
+        }
+    }
+
+    /** The wheel on the big map: more or fewer blocks per cell, the same place stays in the middle */
+    private void zoomMap(MenuDef.Element e, int dir) {
+        int[] v = mapView(e);
+        int at = 0;
+        for (int i = 0; i < MAP_ZOOMS.length; i++) if (MAP_ZOOMS[i] <= v[2]) at = i;
+        int next = MAP_ZOOMS[(int) clamp(at + (dir > 0 ? 1 : -1), 0, MAP_ZOOMS.length - 1)];
+        if (next == v[2]) return;
+        v[0] = (int) Math.round(v[0] * (double) v[2] / next);
+        v[1] = (int) Math.round(v[1] * (double) v[2] / next);
+        v[2] = next;
+        redrawMap(e);
     }
 
     private static MenuDef.Element elementById(MenuDef m, String id) {
@@ -1025,6 +1222,10 @@ final class JavaSession {
             if (delta == null) continue;
             MenuDef.Element area = findScrollArea(en.getKey());
             if (area != null) panAreaBy(area, delta[0], delta[1]);
+            else {
+                MenuDef.Element map = mapById(en.getKey());
+                if (map != null) mapPanBy(map, delta[0], delta[1]);
+            }
         }
         updateHover();
     }
@@ -1497,6 +1698,10 @@ final class JavaSession {
                 if (dy != 0 || dp != 0) {
                     MenuDef.Element area = findScrollArea(pg);
                     if (area != null) panAreaBy(area, -dy * pxPerDeg, -dp * pxPerDeg);
+                    else {
+                        MenuDef.Element map = mapById(pg);
+                        if (map != null) mapPanBy(map, -dy * pxPerDeg, -dp * pxPerDeg);
+                    }
                 }
                 return;
             }
@@ -1544,6 +1749,14 @@ final class JavaSession {
     void onScroll(int dir) {
         if (closed || dir == 0) return;
         long now = System.currentTimeMillis();
+        // the big map under the cursor zooms
+        MenuDef.Element bigMap = bigMapAt(cx, cy);
+        if (bigMap != null) {
+            if (now - lastScrollMs < 120) return;
+            lastScrollMs = now;
+            zoomMap(bigMap, dir);
+            return;
+        }
         // Scroll area under cursor captures mouse wheel before page-turning
         for (int i = menu.elements.size() - 1; i >= 0; i--) {
             MenuDef.Element el = menu.elements.get(i);
@@ -1664,6 +1877,13 @@ final class JavaSession {
         if (now - lastClick < plugin.clickCooldownMs()) return;
         lastClick = now;
         if (panGrabbed != null) {
+            // letting go of a map that did not move: back to the player
+            MenuDef.Element map = mapById(panGrabbed);
+            if (map != null && !maps.get(map.id).moved) {
+                int[] v = mapView(map);
+                v[0] = 0; v[1] = 0;
+                drawMap(map);
+            }
             panGrabbed = null;
             setCursorGrabbing(false);
             Actions.playSound(player, studio.clickSound);
@@ -1677,6 +1897,21 @@ final class JavaSession {
         }
         MenuDef.Element b = hovered;
         if (b == null) {
+            MenuDef.Element bigMap = bigMapAt(cx, cy);
+            if (bigMap != null) {
+                Actions.playSound(player, studio.clickSound);
+                if (studio.mapFont.isEmpty()) {
+                    panMapTo(bigMap, cx, cy);
+                } else {
+                    // grab: moving the mouse drags the land, the next click lets go
+                    MapView mv = maps.get(bigMap.id);
+                    mv.moved = false; mv.fx = 0; mv.fy = 0;
+                    panKnown = false;
+                    panGrabbed = bigMap.id;
+                    setCursorGrabbing(true);
+                }
+                return;
+            }
             // a click on any 3D Player Model grabs it so moving the mouse turns it
             for (int i = menu.elements.size() - 1; i >= 0; i--) {
                 MenuDef.Element e = menu.elements.get(i);

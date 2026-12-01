@@ -1,4 +1,7 @@
-# GUI Studio & KaizerUI Plugin
+# GUI Studio & KaizerUI Plugin (now KaizerCore)
+
+> **Note (Studio 1.1.0):** the menus plugin is now **KaizerCore** (KaizerUI + KaizerMultiBar in one). Read `plugins/KaizerUI/` as `plugins/KaizerCore/gui/` and `/kui` as `/kcore` (`/kui` still works); the menu format below is unchanged. Setup: [plugins/README.md](../plugins/README.md).
+> **หมายเหตุ (Studio 1.1.0):** ปลั๊กอินเมนูตอนนี้คือ **KaizerCore** (รวม KaizerUI + KaizerMultiBar) อ่าน `plugins/KaizerUI/` เป็น `plugins/KaizerCore/gui/` และ `/kui` เป็น `/kcore` (`/kui` ยังใช้ได้) รูปแบบเมนูด้านล่างเหมือนเดิม
 
 [English](#english) · [ภาษาไทย](#ภาษาไทย)
 
@@ -11,7 +14,7 @@ Design mouse-driven menus once in **GUI Studio** (`ui/gui.html`) and export for 
 - **Bedrock (`ui/server_form.json`):** Sends a Geyser/Floodgate `SimpleForm` whose custom pack redraws the form with full mouse & touch layout, flip-book animations, and `paper_doll_renderer` / `gesture_x` turning.
 
 - **Key Files:** `ui/gui.html`, `ui/css/guistudio.css`, `ui/js/guistudio/gs_*.js` (`model`, `editor`, `export`, `motion`, `assets`, `iconsets`, `templates`, `template_dialog`, `items`, `mcrender`, `shell`), `ui/js/workspace_switch.js`, and `src-tauri/src/guistudio.rs` (projects stored separately in `gui_projects/`).
-- **Export Bundle:** Outputs `plugins/KaizerUI/menus/<id>.yml`, `plugins/KaizerUI/studio.yml`, `plugins/Geyser-Spigot/packs/KaizerUI_<ns>.mcpack`, Java resource pack (ItemsAdder / Nexo / Oraxen / standalone zip), and `README_KaizerUI.txt`.
+- **Export Bundle:** Outputs `plugins/KaizerUI/menus/<id>.yml`, `plugins/KaizerUI/studio.yml`, `plugins/Geyser-Spigot/packs/KaizerUI_<ns>.mcpack`, Java resource pack (ItemsAdder / Nexo / Oraxen / standalone zip), and `README_KaizerCore.txt`.
 
 ---
 
@@ -121,7 +124,7 @@ plugins/KaizerUI/menus/<id>.yml
 plugins/KaizerUI/studio.yml
 plugins/Geyser-Spigot/packs/KaizerUI_<ns>.mcpack     ← Bedrock pack (zip ซ้อน)
 plugins/ItemsAdder/contents/<ns>_gui/resourcepack/   ← Java pack (ค่าเริ่มต้น ItemsAdder)
-README_KaizerUI.txt
+README_KaizerCore.txt
 ```
 - **ปลายทางของ Java pack** เลือกในหน้าต่าง Export และเก็บไว้ใน `settings.packHost` ใช้โฟลเดอร์เดียวกับ Java HUD export (`JAVA_HUD_EXPORT.md`)
 
@@ -260,7 +263,7 @@ README_KaizerUI.txt
 - **Icons:** ชุดออฟไลน์อยู่ใน `gs_iconsets.js` (Iconify JSON ที่ตัดแล้ว) · ออนไลน์ใช้ `api.iconify.design` (`/search`, `/<prefix>.json?icons=`, รูปตัวอย่าง `/<prefix>/<name>.svg`) — `csp: null` ใน tauri.conf จึงเรียกได้
   - license ที่ไม่ต้องให้เครดิต: MIT, Apache-2.0, ISC, CC0, OFL, BSD, Unlicense, MPL · เลือก "credit ok" เพิ่ม CC BY · ไม่แสดง GPL / SA / NC
   - Pixel: ชุด pixel วาดบน grid ของตัวเองแล้วขยายแบบ nearest, ชุดอื่นตัด alpha ที่ 110 ให้ขอบคม
-- icon ที่ต้องให้เครดิต → `README_KaizerUI.txt` หัวข้อ Icon credits (`GS.Assets.credits`)
+- icon ที่ต้องให้เครดิต → `README_KaizerCore.txt` หัวข้อ Icon credits (`GS.Assets.credits`)
 - **Bedrock backdrop:** `menu.bedrockBackdrop` (ค่าเริ่มต้น false) · ถ้าเปิด ใช้ขนาด 400% anchor center เพราะพื้นที่ content ของ server form แคบกว่าจอ
 
 ## 9. Detail (รูปละเอียดกว่า GUI px)

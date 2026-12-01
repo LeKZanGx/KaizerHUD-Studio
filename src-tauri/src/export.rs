@@ -244,9 +244,57 @@ impl<'a> ProjectView<'a> {
     }
 }
 
-/// Where the HUD file goes in output.zip: KaizerCore keeps it in its own folder, so it never meets the
+/// Where the HUD file goes in the export zip: KaizerCore keeps it in its own folder, so it never meets the
 /// plugin's config.yml. (Inside Studio it is still called "config.yml": code-view overrides keep that key.)
 pub const HUD_YML_PATH: &str = "plugins/KaizerCore/hud/hud.yml";
+
+/// Bedrock pack folder for the user's chosen Geyser server platform (shared with GUI Studio:
+/// ui/js/geyser_platforms.js). Defaults to Spigot/Paper/Purpur/Folia (`plugins/Geyser-Spigot/packs`).
+pub fn geyser_packs_dir(platform: Option<&str>) -> &'static str {
+    match platform.unwrap_or("spigot").trim().to_ascii_lowercase().as_str() {
+        "velocity" => "plugins/geyser-velocity/packs",
+        "bungeecord" => "plugins/Geyser-BungeeCord/packs",
+        "standalone" => "packs",
+        "fabric" => "config/Geyser-Fabric/packs",
+        "neoforge" => "config/Geyser-NeoForge/packs",
+        "viaproxy" => "plugins/Geyser-ViaProxy/packs",
+        _ => "plugins/Geyser-Spigot/packs",
+    }
+}
+
+fn hud_readme(ns: &str, platform: Option<&str>, bedrock_path: &str, has_java: bool) -> String {
+    let plat = platform.unwrap_or("spigot").trim().to_ascii_lowercase();
+    let drop_line = match plat.as_str() {
+        "velocity" => "2. Copy plugins/geyser-velocity/ onto your Velocity proxy, and plugins/KaizerCore/ onto the backend server.",
+        "bungeecord" => "2. Copy plugins/Geyser-BungeeCord/ onto your BungeeCord/Waterfall proxy, and plugins/KaizerCore/ onto the backend server.",
+        "standalone" => "2. Copy packs/ into your Geyser Standalone folder, and plugins/KaizerCore/ onto the backend server.",
+        "fabric" => "2. Copy config/Geyser-Fabric/ onto your Fabric server, and plugins/KaizerCore/ onto the backend server.",
+        "neoforge" => "2. Copy config/Geyser-NeoForge/ onto your NeoForge server, and plugins/KaizerCore/ onto the backend server.",
+        "viaproxy" => "2. Copy plugins/Geyser-ViaProxy/ onto your ViaProxy folder, and plugins/KaizerCore/ onto the backend server.",
+        _ => "2. Drag the plugins/ folder of this zip onto the server's plugins/ folder.",
+    };
+    let java_note = if has_java {
+        "\r\nJava HUD config is also included under plugins/ — see README_KaizerHUD_Java.txt for pack plugin steps.\r\n"
+    } else {
+        ""
+    };
+    format!(
+        "KaizerCore — HUD export ({ns})\r\n\
+         ==============================================\r\n\r\n\
+         What is in this zip\r\n\
+         -------------------\r\n\
+         {HUD_YML_PATH}   HUD config for KaizerCore (never replaces config.yml)\r\n\
+         {bedrock_path}\r\n\
+                                            Bedrock resource pack (Geyser sends it to Bedrock players)\r\n\r\n\
+         Install\r\n\
+         -------\r\n\
+         1. Put KaizerCore-1.0.1.jar in plugins/ (replaces KaizerUI and KaizerMultiBar).\r\n\
+         {drop_line}\r\n\
+         3. Restart the server, or run /kcore hud reload after updating hud.yml.\r\n\
+            (Bedrock players re-download the pack automatically whenever the pack version changes.)\r\n\
+         {java_note}"
+    )
+}
 
 /// Every file of the resource pack (path → bytes), in JSZip order.
 pub fn build_pack_files(view: &ProjectView) -> Vec<(String, Vec<u8>)> {
@@ -397,12 +445,16 @@ pub fn build_export_zip_with(input: ExportInput, extra: Vec<(String, Vec<u8>)>) 
     let mcpack_bytes = mcpack.finish()?;
 
     let mut output = ZipBuilder::new();
-    output.file(&format!("GeyserMC/packs/{}.mcpack", view.namespace), &mcpack_bytes)?;
+    let platform = get(input.data, "geyserPlatform").and_then(|v| v.as_str());
+    let bedrock_path = format!("{}/{}.mcpack", geyser_packs_dir(platform), view.namespace);
+    output.file(&bedrock_path, &mcpack_bytes)?;
     let (_, yml) = view.config_yml();
     output.file(HUD_YML_PATH, yml.as_bytes())?;
+    let readme = hud_readme(&view.namespace, platform, &bedrock_path, !extra.is_empty());
+    output.file("README_KaizerCore.txt", readme.as_bytes())?;
     for (path, bytes) in extra {
         if output.entries.keys().any(|k| k.eq_ignore_ascii_case(&path)) {
-            return Err(format!("The Java export would replace {} in output.zip", path));
+            return Err(format!("The Java export would replace {} in the export zip", path));
         }
         output.file(&path, &bytes)?;
     }
@@ -581,11 +633,41 @@ mod tests {
         let bytes = build_export_zip_with(ExportInput { data: &data }, extra).unwrap();
         let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
         let names: Vec<String> = (0..z.len()).map(|i| z.by_index(i).unwrap().name().to_string()).collect();
-        for n in ["GeyserMC/packs/jz_test.mcpack", HUD_YML_PATH, "plugins/BetterHud/config.yml", "README_KaizerHUD_Java.txt"] {
+        for n in ["plugins/Geyser-Spigot/packs/jz_test.mcpack", HUD_YML_PATH, "README_KaizerCore.txt", "plugins/BetterHud/config.yml", "README_KaizerHUD_Java.txt"] {
             assert!(names.iter().any(|x| x == n), "missing {} in {:?}", n, names);
         }
         let clash = vec![(HUD_YML_PATH.to_string(), b"x".to_vec())];
         assert!(build_export_zip_with(ExportInput { data: &data }, clash).is_err());
+    }
+
+    /// Every supported Geyser server platform writes the .mcpack into that server's packs folder.
+    #[test]
+    fn geyser_platform_paths() {
+        let cases = [
+            ("spigot", "plugins/Geyser-Spigot/packs/gp_test.mcpack"),
+            ("velocity", "plugins/geyser-velocity/packs/gp_test.mcpack"),
+            ("bungeecord", "plugins/Geyser-BungeeCord/packs/gp_test.mcpack"),
+            ("standalone", "packs/gp_test.mcpack"),
+            ("fabric", "config/Geyser-Fabric/packs/gp_test.mcpack"),
+            ("neoforge", "config/Geyser-NeoForge/packs/gp_test.mcpack"),
+            ("viaproxy", "plugins/Geyser-ViaProxy/packs/gp_test.mcpack"),
+        ];
+        for (plat, expected) in cases {
+            let data = serde_json::json!({
+                "namespace": "gp_test",
+                "geyserPlatform": plat,
+                "elements": [
+                    { "id": 1, "type": "player_head", "name": "Head", "anchor_from": "top_left", "anchor_to": "top_left",
+                      "offset": [1, 18], "size": [35, 31], "layer": 101, "alpha": 1 }
+                ]
+            });
+            let bytes = build_export_zip(ExportInput { data: &data }).unwrap();
+            let z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+            let names: Vec<&str> = z.file_names().collect();
+            assert!(names.contains(&expected), "platform {} missing {} in {:?}", plat, expected, names);
+            assert!(names.contains(&HUD_YML_PATH));
+            assert!(names.contains(&"README_KaizerCore.txt"));
+        }
     }
 
     /// Live Sync (HUD): the same .mcpack and config.yml output.zip carries
@@ -632,7 +714,7 @@ mod tests {
         assert!(hud_yml.contains("minimap:
   enabled: true
   blocks-per-cell: 2"));
-        let mcpack = read(&mut z, "GeyserMC/packs/mm_zip.mcpack");
+        let mcpack = read(&mut z, "plugins/Geyser-Spigot/packs/mm_zip.mcpack");
         let mut pack = zip::ZipArchive::new(std::io::Cursor::new(mcpack.clone())).unwrap();
         let defs = String::from_utf8(read(&mut pack, "ui/_ui_defs.json")).unwrap();
         assert!(defs.contains("ui/kz_minimap.json"));

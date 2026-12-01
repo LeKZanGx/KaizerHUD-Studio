@@ -56,6 +56,7 @@ final class BedrockMenus {
     void open(Player p, MenuDef menu) {
         if (!plugin.fireOpenEvent(p, menu, true)) return;
         plugin.setBedrockMenu(p.getUniqueId(), menu.id);
+        plugin.hudMap().openedMenu(p);
         SimpleForm.Builder b = SimpleForm.builder()
                 .title(menu.bedrockTitle)
                 .content("");
@@ -89,7 +90,8 @@ final class BedrockMenus {
             }
             if (e.type == MenuDef.Type.MAP) {
                 // the map's letters (KaizerCore HudMap): the pack draws the picture from them
-                slots[e.bedrockSlot] = String.format("kzs%02d|", e.bedrockSlot) + plugin.hudMap().snapshot(p, e);
+                slots[e.bedrockSlot] = String.format("kzs%02d|", e.bedrockSlot)
+                        + ("world".equalsIgnoreCase(e.mapMode) ? plugin.hudMap().worldSnapshot(p, e) : plugin.hudMap().snapshot(p, e));
                 continue;
             }
             if (e.type == MenuDef.Type.ITEM) {

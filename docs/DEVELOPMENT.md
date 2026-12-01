@@ -25,8 +25,8 @@ This guide is for **developers and contributors** who want to fork/clone the rep
 |---|---|
 | `src-tauri/` | Rust / Tauri desktop backend (JSON UI codegen, `.mcpack` export, GUI Studio, Java HUD import/export, local storage) |
 | `ui/` | Desktop editor frontend (vanilla HTML, CSS, JavaScript) |
-| `plugins/KaizerMultiBar/` | Paper/Purpur/Folia 1.21.x–26.x plugin that streams HUD stats & PAPI data to Bedrock players |
-| `plugins/KaizerUI/` | Companion plugin for GUI Studio cursor menus (Java holograms + Bedrock forms) |
+| `plugins/KaizerCore/` | The server plugin (Paper/Purpur/Folia 1.21.x–26.x): GUI Studio menus (Java holograms + Bedrock forms), Bedrock HUD data and minimap |
+| `plugins/KaizerUI/`, `plugins/KaizerMultiBar/` | The two older plugins KaizerCore replaces (kept, no longer built by CI or released) |
 | `docs/` | Technical specs and contributor notes ([docs/README.md](README.md)) |
 
 ### 3. Desktop App (Rust / Tauri)
@@ -57,15 +57,11 @@ cargo tauri build       # builds both standalone .exe and NSIS installer (requir
 
 ### 4. Server Plugins (Java 21 + Maven)
 
-**Prerequisites:** JDK 21+ and Maven 3.9+ (Windows helpers `build_kaizermultibar.bat` and `build_kaizerui.bat` locate JDK 21+ and download portable Maven automatically if needed).
+**Prerequisites:** JDK 21+ and Maven 3.9+ (the Windows helper `build_kaizercore.bat` locates JDK 21+ and downloads portable Maven automatically if needed).
 
 ```powershell
-# KaizerMultiBar -> plugins/KaizerMultiBar/target/KaizerMultiBar-2.1.0.jar
-cd plugins/KaizerMultiBar
-mvn -B clean package
-
-# KaizerUI -> plugins/KaizerUI/target/KaizerUI-1.0.0.jar
-cd ../KaizerUI
+# KaizerCore -> plugins/KaizerCore/target/KaizerCore-<version>.jar
+cd plugins/KaizerCore
 mvn -B clean package
 ```
 
@@ -98,8 +94,8 @@ mvn -B clean package
 |---|---|
 | `src-tauri/` | หลังบ้านฝั่ง Desktop (Rust / Tauri — Gen JSON UI, Export `.mcpack`, GUI Studio, Java HUD Import/Export) |
 | `ui/` | หน้าจอ Editor ทั้งหมด (HTML / CSS / Vanilla JS) |
-| `plugins/KaizerMultiBar/` | ปลั๊กอินส่งข้อมูล HUD (Paper / Purpur / Folia 1.21.x–26.x) |
-| `plugins/KaizerUI/` | ปลั๊กอินเมนูเคอร์เซอร์สำหรับ GUI Studio |
+| `plugins/KaizerCore/` | ปลั๊กอินเซิร์ฟเวอร์ (Paper / Purpur / Folia 1.21.x–26.x): เมนู GUI Studio, ข้อมูล HUD และมินิแมพของ Bedrock |
+| `plugins/KaizerUI/`, `plugins/KaizerMultiBar/` | ปลั๊กอินรุ่นเก่าสองตัวที่ KaizerCore ใช้แทน (เก็บไว้ ไม่ build และไม่ปล่อยแล้ว) |
 | `docs/` | เอกสารสเปกเทคนิคทั้งหมด ([docs/README.md](README.md)) |
 
 ### 3. ฝั่ง Desktop App (Rust / Tauri)
@@ -130,13 +126,10 @@ cargo tauri build       # สร้างทั้ง .exe และตัวต
 
 ### 4. ฝั่ง Server Plugins (Java 21 + Maven)
 
-**เครื่องมือที่ต้องมี:** JDK 21+ และ Maven 3.9+ (หรือดับเบิลคลิก `build_kaizermultibar.bat` / `build_kaizerui.bat` บน Windows ซึ่งจะหา JDK และโหลด Maven พกพาให้เอง)
+**เครื่องมือที่ต้องมี:** JDK 21+ และ Maven 3.9+ (หรือดับเบิลคลิก `build_kaizercore.bat` บน Windows ซึ่งจะหา JDK และโหลด Maven พกพาให้เอง)
 
 ```powershell
-cd plugins/KaizerMultiBar
-mvn -B clean package
-
-cd ../KaizerUI
+cd plugins/KaizerCore
 mvn -B clean package
 ```
 

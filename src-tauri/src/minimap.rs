@@ -1,15 +1,20 @@
 //! Minimap element (HUD Studio): the map KaizerCore sends as the SUBTITLE, drawn by the HUD pack.
 //!
-//! Data (KaizerCore `HudMap.data`): `KZMg` + X + Y + 2 letters per cell, 33 x 33 cells, row by row.
+//! Data (KaizerCore `HudMap.data`): `KZMg` + X + Y + D + 2 letters per cell, (n + 1) x (n + 1) cells, row by
+//! row (n = 32, 40 or 48: the element's Detail). D (`a`..`p`) = which way the player faces, 16 steps clockwise
+//! from north; the player arrow picks `textures/kaizercore_map/arrow_<D>`.
 //! * Cells sit on fixed world squares (blocks-per-cell wide), so walking does not change what a cell shows.
 //! * X / Y (`a`..`h`) = how far the player is inside the middle cell, in eighths of a cell; the pack slides the
 //!   grid by that much (hidden spacer panels in stack panels), so the map glides instead of jumping a cell.
 //! * Cell letters: `aa` = nothing, else the Minecraft map palette index `base * 4 + shade` as two letters.
+//! * After the cells: PINS home pins, 4 letters each (column hi, column lo, row hi, row lo: base 7, `a`..`g`,
+//!   in cells of the (n + 1) grid), `zzzz` = no pin. KaizerCore sends only homes inside the map's frame.
 //! * `KZMgOFF` hides the map.
 //! The pack:
 //! * `kz_map_store` keeps the last map after Bedrock clears the subtitle (same trick as `kz_hud_store`);
-//! * the element's box (32 cells of `k` px, k = 2..5) clips a 33 x 33 grid of pictures
-//!   (`textures/kaizercore_map/c<2 letters>`); the player is a red dot fixed in the middle;
+//! * the element's box (n cells of `k` px, k = size / n, at least 1) clips an (n + 1) x (n + 1) grid of pictures
+//!   (`textures/kaizercore_map/c<2 letters>`); the player arrow is fixed in the middle;
+//! * nothing of it (background, ring, arrow) shows until a map arrives, or after `KZMgOFF`;
 //! * the vanilla title panel stays hidden while the subtitle is map data (it would show the raw letters).
 //! KaizerCore reads `minimap:` in hud.yml (written here) to know the HUD draws the map.
 //! Same format as KaizerCore's own fallback pack (HudMap.java): keep both in step.
@@ -19,15 +24,17 @@ use crate::js::*;
 use serde_json::{json, Value};
 use std::io::Cursor;
 
-/// Cells across the element's box
+/// Cells across the element's box when it has no Detail setting
 pub const CELLS: usize = 32;
-/// Cells in the data (one more, so the sliding grid never shows a gap)
-pub const DATA_CELLS: usize = 33;
-/// "KZMg" + X + Y
-pub const HEAD_LEN: usize = 6;
+/// "KZMg" + X + Y + D
+pub const HEAD_LEN: usize = 7;
+/// directions of the player arrow (letters a..p)
+const DIRS: usize = 16;
 const MARK: &str = "KZMg";
 /// slide steps per cell (letters a..h)
 const SLIDE_STEPS: usize = 8;
+/// home pins sent after the cells
+pub const PINS: usize = 5;
 const UI_FILE: &str = "ui/kz_minimap.json";
 const NS: &str = "kaizercore_minimap";
 const TEX: &str = "textures/kaizercore_map";
@@ -55,15 +62,35 @@ pub fn blocks_per_cell(el: &Value) -> i64 {
     if n >= 4 { 4 } else if n >= 2 { 2 } else { 1 }
 }
 
-/// Pixels per cell: the element's size snapped to 32 x 2..5 (64, 96, 128, 160 px), so every cell is whole pixels
-pub fn cell_px(el: &Value) -> usize {
+/// Cells across the box (Detail): 32, 40 or 48 — more = sharper, but more pictures and a longer subtitle
+pub fn cells(el: &Value) -> usize {
+    match get(el, "mapCells").and_then(|v| v.as_f64()).unwrap_or(32.0) as usize {
+        n if n >= 48 => 48,
+        n if n >= 40 => 40,
+        _ => 32,
+    }
+}
+
+/// Pixels per cell: the element's size (any size the user sets) / cells, at least 1 px
+pub fn cell_px(el: &Value) -> f64 {
     let size = match get(el, "size") {
         Some(Value::Array(a)) if !a.is_empty() => a.iter().filter_map(|v| v.as_f64()).fold(f64::MAX, f64::min),
         _ => 96.0,
     };
     let s = if size == f64::MAX { 96.0 } else { size };
-    ((s / CELLS as f64).round() as usize).clamp(2, 5)
+    r3((s / cells(el) as f64).max(1.0))
 }
+
+fn r3(x: f64) -> f64 { (x * 1000.0).round() / 1000.0 }
+
+/// a size / offset in px: whole numbers stay whole
+fn pxv(x: f64) -> Value {
+    let r = r3(x);
+    if r.fract() == 0.0 { json!(r as i64) } else { json!(r) }
+}
+
+/// how far a cell picture reaches over the next one: 1 px, at most half a cell (MAX_OVERLAP)
+fn overlap(k: f64) -> f64 { 1.0f64.min(k / 2.0) }
 
 /// "square" or "circle"
 pub fn is_circle(el: &Value) -> bool {
@@ -71,33 +98,43 @@ pub fn is_circle(el: &Value) -> bool {
 }
 
 /* Circle: Bedrock can only clip to rectangles, so the round edge is made by leaving cells out and covering what
-   is left with a ring. A cell is drawn only when all its corners stay inside CIRCLE_REACH wherever the grid
-   slides (0..7/8 of a cell each way, +1 px overlap of up to half a cell); then the filled area never stops
-   before 0.808 x RING_OUTER (worked out over every slide). The ring (outer edge RING_OUTER cells, one cell
-   outside the box) covers from RING_INNER x RING_OUTER outwards: no cell sticks out, no gap shows inside.
-   The test circle_edge_is_covered_by_the_ring checks both. */
-/// furthest a drawn cell may reach from the centre, in cells
-const CIRCLE_REACH: f64 = 16.9;
-/// outer edge of the ring, in cells from the centre (the frame is one cell bigger than the box all round)
-const RING_OUTER: f64 = 17.0;
-/// inner edge of the ring as a share of its outer edge (below the 0.808 worked out above)
-const RING_INNER: f64 = 0.8;
-/// worst +1 px overlap, in cells (2 px cells)
+   is left with a ring. A cell is drawn only when all its corners stay inside h + 0.9 cells (h = n / 2) wherever the
+   grid slides (0..7/8 of a cell each way, +1 px overlap of up to half a cell); the ring's outer edge is h + 1
+   cells (one cell outside the box) and its inner edge (h - 2.4) / (h + 1) of that, which the filled area always
+   reaches. The test circle_edge_is_covered_by_the_ring checks every slide for every n. */
+/// worst overlap, in cells (see overlap())
 const MAX_OVERLAP: f64 = 0.5;
 
+/// The ring of a round map, in cells from the centre: (outer edge, inner edge). The element sets it in px:
+/// `mapRingWidth` (thickness) and `mapRingOut` (how far its outer edge is outside the map's box); the default is
+/// 2.7 cells thick, 0.7 cell outside. A thinner ring may let a little of the background show at its inner edge
+/// while the map slides; no cell ever shows outside it.
+pub fn ring(el: &Value) -> (f64, f64) {
+    let n = cells(el);
+    let k = cell_px(el);
+    let h = n as f64 / 2.0;
+    let out = get(el, "mapRingOut").and_then(|v| v.as_f64()).map(|px| px / k).unwrap_or(0.7).clamp(0.0, 3.0);
+    let width = get(el, "mapRingWidth").and_then(|v| v.as_f64()).map(|px| px / k).unwrap_or(2.7).clamp(0.3, h);
+    let outer = h + out;
+    (outer, (outer - width).max(1.0))
+}
+
+/// furthest a drawn cell may reach: just inside the ring's outer edge
+fn circle_reach(outer: f64) -> f64 { outer - 0.1 }
+
 /// A grid cell is drawn when it stays under the ring wherever the grid slides
-fn cell_in_shape(circle: bool, r: usize, c: usize) -> bool {
+fn cell_in_shape(n: usize, circle: bool, reach: f64, r: usize, c: usize) -> bool {
     if !circle {
         return true;
     }
-    let h = CELLS as f64 / 2.0;
+    let h = n as f64 / 2.0;
     let last = (SLIDE_STEPS - 1) as f64 / SLIDE_STEPS as f64;
     for fx in [0.0, last] {
         for fy in [0.0, last] {
             let (x0, y0) = (c as f64 - fx, r as f64 - fy);
             let (x1, y1) = (x0 + 1.0 + MAX_OVERLAP, y0 + 1.0 + MAX_OVERLAP);
             for (x, y) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
-                if (x - h).powi(2) + (y - h).powi(2) > CIRCLE_REACH * CIRCLE_REACH {
+                if (x - h).powi(2) + (y - h).powi(2) > reach * reach {
                     return false;
                 }
             }
@@ -108,6 +145,10 @@ fn cell_in_shape(circle: bool, r: usize, c: usize) -> bool {
 
 /// 128 x 128 white shape (antialiased): filled circle, ring, or square outline; tinted with `color` in the UI
 fn shape_png(kind: &str) -> Vec<u8> {
+    shape_png_ring(kind, 0.8)
+}
+
+fn shape_png_ring(kind: &str, inner: f64) -> Vec<u8> {
     let n = 128u32;
     let c = n as f64 / 2.0;
     let border = 5.0;
@@ -118,7 +159,7 @@ fn shape_png(kind: &str) -> Vec<u8> {
         let a = match kind {
             "round_bg" => cover(c - d),
             "ring" => cover(c - d).min(cover(d - (c - border))),
-            "ring_hud" => cover(c - d).min(cover(d - c * RING_INNER)),
+            "ring_hud" => cover(c - d).min(cover(d - c * inner)),
             _ => {
                 let inner = px.min(py).min(n as f64 - px).min(n as f64 - py);
                 if inner <= border { 1.0 } else { 0.0 }
@@ -128,6 +169,75 @@ fn shape_png(kind: &str) -> Vec<u8> {
     });
     encode(img)
 }
+
+/// 32 x 32 player arrow (white, dark edge) turned `d` sixteenths clockwise from pointing up (north)
+fn arrow_png(d: usize) -> Vec<u8> {
+    let a = d as f64 * std::f64::consts::PI * 2.0 / DIRS as f64;
+    let (sin, cos) = a.sin_cos();
+    // arrow in a 32 x 32 box, pointing up: tip, right wing, notch, left wing
+    let pts = [(0.0, -13.0), (10.0, 12.0), (0.0, 6.0), (-10.0, 12.0)];
+    let rot: Vec<(f64, f64)> = pts.iter().map(|&(x, y)| (16.0 + x * cos - y * sin, 16.0 + x * sin + y * cos)).collect();
+    let inside = |px: f64, py: f64| -> f64 {
+        // signed distance-ish: inside the concave arrow = inside one of its two triangles
+        let tri = |a: (f64, f64), b: (f64, f64), c: (f64, f64)| -> f64 {
+            let e = |p: (f64, f64), q: (f64, f64)| ((q.0 - p.0) * (py - p.1) - (q.1 - p.1) * (px - p.0)) / ((q.0 - p.0).hypot(q.1 - p.1));
+            e(a, b).min(e(b, c)).min(e(c, a))
+        };
+        tri(rot[0], rot[1], rot[2]).max(tri(rot[0], rot[2], rot[3]))
+    };
+    let img = image::RgbaImage::from_fn(32, 32, |x, y| {
+        let mut fill = 0.0f64;
+        let mut edge = 0.0f64;
+        for sy in 0..4 {
+            for sx in 0..4 {
+                let (px, py) = (x as f64 + (sx as f64 + 0.5) / 4.0, y as f64 + (sy as f64 + 0.5) / 4.0);
+                let v = inside(px, py);
+                if v >= 1.6 { fill += 1.0 / 16.0; } else if v >= -0.6 { edge += 1.0 / 16.0; }
+            }
+        }
+        let a = (fill + edge).min(1.0);
+        if a <= 0.0 { return image::Rgba([0, 0, 0, 0]); }
+        let w = if a > 0.0 { fill / a } else { 0.0 };
+        let v = (30.0 + 225.0 * w) as u8;
+        image::Rgba([v, v, v, (a * 255.0).round() as u8])
+    });
+    encode(img)
+}
+
+/// A map pin (32 x 32): an orange drop with a white dot, dark outline, its tip at the bottom middle
+fn pin_png() -> Vec<u8> {
+    // signed distance (>0 inside): a circle (centre 16,12, r 9.5) joined to a triangle down to the tip (16,30)
+    let sd = |px: f64, py: f64| -> f64 {
+        let circle = 9.5 - ((px - 16.0).powi(2) + (py - 12.0).powi(2)).sqrt();
+        let (a, b, c) = ((7.2, 15.5), (24.8, 15.5), (16.0, 30.0));
+        let e = |p: (f64, f64), q: (f64, f64)| ((q.0 - p.0) * (py - p.1) - (q.1 - p.1) * (px - p.0)) / ((q.0 - p.0).hypot(q.1 - p.1));
+        // inside the triangle whichever way its corners turn
+        let tri = e(a, b).min(e(b, c)).min(e(c, a)).max(e(b, a).min(e(c, b)).min(e(a, c)));
+        circle.max(tri)
+    };
+    let img = image::RgbaImage::from_fn(32, 32, |x, y| {
+        let (mut fill, mut edge, mut dot) = (0.0f64, 0.0f64, 0.0f64);
+        for sy in 0..4 {
+            for sx in 0..4 {
+                let (px, py) = (x as f64 + (sx as f64 + 0.5) / 4.0, y as f64 + (sy as f64 + 0.5) / 4.0);
+                let v = sd(px, py);
+                let in_dot = ((px - 16.0).powi(2) + (py - 12.0).powi(2)).sqrt() <= 3.6;
+                if v >= 2.0 { if in_dot { dot += 1.0 / 16.0 } else { fill += 1.0 / 16.0 } } else if v >= -0.3 { edge += 1.0 / 16.0; }
+            }
+        }
+        let a = (fill + edge + dot).min(1.0);
+        if a <= 0.0 { return image::Rgba([0, 0, 0, 0]); }
+        let orange = [255.0, 150.0, 30.0];
+        let dark = [40.0, 24.0, 10.0];
+        let white = [255.0, 255.0, 255.0];
+        let ch = |i: usize| ((orange[i] * fill + dark[i] * edge + white[i] * dot) / a).round().clamp(0.0, 255.0) as u8;
+        image::Rgba([ch(0), ch(1), ch(2), (a * 255.0).round() as u8])
+    });
+    encode(img)
+}
+
+/// pin picture size on the map: about 2.8 cells, at least 9 px
+pub fn pin_px(k: f64) -> f64 { (2.8 * k).max(9.0).round() }
 
 fn encode(img: image::RgbaImage) -> Vec<u8> {
     let mut buf = Vec::new();
@@ -179,11 +289,15 @@ pub fn textures(elements: &[Value]) -> Vec<(String, Vec<u8>)> {
         (format!("{}/czz.png", TEX), png([255, 48, 48, 255])),
         (format!("{}/round_bg.png", TEX), shape_png("round_bg")),
         (format!("{}/ring.png", TEX), shape_png("ring")),
-        (format!("{}/ring_hud.png", TEX), shape_png("ring_hud")),
+        (format!("{}/ring_hud.png", TEX), { let (o, i) = ring(el); shape_png_ring("ring_hud", i / o) }),
         (format!("{}/square_frame.png", TEX), shape_png("square_frame")),
+        (format!("{}/pin.png", TEX), pin_png()),
     ];
     if let Some(bytes) = user_frame(el) {
         out.push((format!("{}/user_frame.png", TEX), bytes));
+    }
+    for d in 0..DIRS {
+        out.push((format!("{}/arrow_{}.png", TEX, (b'a' + d as u8) as char), arrow_png(d)));
     }
     for i in 4..(BASE.len() * 4) {
         if let Some([r, g, b]) = rgb(i) {
@@ -200,8 +314,11 @@ pub fn config_yml_section(elements: &[Value]) -> String {
         Some(el) => format!(
             "\n# Minimap element: KaizerCore sends the map as the subtitle and this HUD's pack draws it\n\
              # (server settings: minimap: in plugins/KaizerCore/config.yml)\n\
-             minimap:\n  enabled: true\n  blocks-per-cell: {}\n",
-            blocks_per_cell(el)
+             minimap:\n  enabled: true\n  blocks-per-cell: {}\n  cells: {}\n  shape: {}\n  pins: {}\n",
+            blocks_per_cell(el),
+            cells(el),
+            if is_circle(el) { "circle" } else { "square" },
+            PINS
         ),
     }
 }
@@ -249,18 +366,19 @@ fn char_expr(at: usize) -> String {
 }
 
 /// Spacers that slide the grid: spacer j (1..8) is shown while the slide letter is at most 8 - j, and is
-/// round(j k / 8) - round((j - 1) k / 8) px long, so the shown ones add up to (8 - slide) / 8 of a cell.
-/// Invisible controls take no room in a stack panel.
-fn slide_spacers(k: usize, at: usize, horizontal: bool) -> Vec<Value> {
+/// px(j) - px(j - 1) long (px(j) = j k / 8, whole px when k is), so the shown ones add up to (8 - slide) / 8
+/// of a cell. Invisible controls take no room in a stack panel.
+fn slide_spacers(k: f64, at: usize, horizontal: bool) -> Vec<Value> {
     let mut out = vec![];
-    let px = |j: usize| ((j * k) as f64 / SLIDE_STEPS as f64).round() as usize;
+    let whole = k.fract() == 0.0;
+    let px = |j: usize| { let v = j as f64 * k / SLIDE_STEPS as f64; if whole { v.round() } else { r3(v) } };
     for j in 1..=SLIDE_STEPS {
-        let d = px(j) - px(j - 1);
-        if d == 0 {
+        let d = r3(px(j) - px(j - 1));
+        if d <= 0.0 {
             continue;
         }
         let letters: Vec<String> = (0..=(SLIDE_STEPS - j)).map(|x| format!("({} = '{}')", char_expr(at), (b'a' + x as u8) as char)).collect();
-        let size = if horizontal { json!([d, 1]) } else { json!([1, d]) };
+        let size = if horizontal { json!([pxv(d), 1]) } else { json!([1, pxv(d)]) };
         let mut o = Obj::new();
         o.insert(
             format!("{}{}", if horizontal { "sx" } else { "sy" }, j),
@@ -281,20 +399,30 @@ fn slide_spacers(k: usize, at: usize, horizontal: bool) -> Vec<Value> {
     out
 }
 
-/// The element's panel: background, clipped sliding grid, player dot, frame
+/// The element's panel (`kzm`, shown only while a map is there): background, clipped sliding grid, player arrow,
+/// frame
 fn map_panel(el: &Value) -> Value {
+    let n = cells(el);
+    let data = n + 1;
     let k = cell_px(el);
-    let box_px = k * CELLS;
-    let grid_px = k * DATA_CELLS;
+    let box_px = k * n as f64;
+    let grid_px = k * data as f64;
+    let ov = overlap(k);
     let circle = is_circle(el);
+    let (outer, _) = ring(el);
+    let reach = circle_reach(outer);
+    let view = |expr: String, target: &str| json!({
+        "binding_type": "view", "source_control_name": "kzm", "resolve_ancestor_scope": true,
+        "source_property_name": expr, "target_property_name": target
+    });
 
-    let mut cells = Vec::with_capacity(DATA_CELLS * DATA_CELLS);
-    for r in 0..DATA_CELLS {
-        for c in 0..DATA_CELLS {
-            if !cell_in_shape(circle, r, c) {
+    let mut cells_v = Vec::with_capacity(data * data);
+    for r in 0..data {
+        for c in 0..data {
+            if !cell_in_shape(n, circle, reach, r, c) {
                 continue;   // never drawn (the server still sends its letters: one format for every shape)
             }
-            let i = r * DATA_CELLS + c;
+            let i = r * data + c;
             let s = HEAD_LEN + 2 * i;
             let e = s + 2;
             let mut o = Obj::new();
@@ -304,75 +432,95 @@ fn map_panel(el: &Value) -> Value {
                     "type": "image",
                     "texture": format!("{}/caa", TEX),
                     "keep_ratio": false,
-                    // +1 px over the next cell: no seams when the GUI scale is not a whole number
-                    "size": [k + 1, k + 1],
-                    "offset": [c * k, r * k],
+                    // a little over the next cell: no seams when the GUI scale is not a whole number
+                    "size": [pxv(k + ov), pxv(k + ov)],
+                    "offset": [pxv(c as f64 * k), pxv(r as f64 * k)],
                     "anchor_from": "top_left",
                     "anchor_to": "top_left",
-                    "bindings": [{
-                        "binding_type": "view",
-                        "source_control_name": "kzm",
-                        "resolve_ancestor_scope": true,
-                        "source_property_name": format!("('{}/c' + (('%.{}s' * #s) - ('%.{}s' * #s)))", TEX, e, s),
-                        "target_property_name": "#texture"
-                    }]
+                    "bindings": [view(format!("('{}/c' + (('%.{}s' * #s) - ('%.{}s' * #s)))", TEX, e, s), "#texture")]
                 }),
             );
-            cells.push(Value::Object(o));
+            cells_v.push(Value::Object(o));
         }
     }
 
     // grid inside two stack panels: the spacers before it slide it right / down by (8 - slide) / 8 of a cell,
     // and the stack starts one cell up-left, so the grid's left edge is at -(slide / 8) cell
-    let mut ycontrols = slide_spacers(k, HEAD_LEN - 1, false);
-    ycontrols.push(json!({ "grid": { "type": "panel", "size": [grid_px, grid_px], "controls": cells } }));
-    let mut xcontrols = slide_spacers(k, HEAD_LEN - 2, true);
-    xcontrols.push(json!({ "sy": {
-        "type": "stack_panel", "orientation": "vertical", "size": [grid_px, grid_px + k], "controls": ycontrols
-    }}));
-    let dot = k.max(2);
-    let kzm = json!({ "kzm": {
-        "type": "panel",
-        "size": [box_px, box_px],
-        "clips_children": true,
-        "layer": 1,
-        "bindings": [
-            {
-                "binding_type": "view",
-                "source_control_name": "kz_map_store",
-                "source_property_name": "(#kzm_saved - '§r')",
-                "target_property_name": "#s"
-            },
-            {
-                "binding_type": "view",
-                "source_property_name": format!("((('%.4s' * #s) = '{}') and (not (#s = '{}OFF')))", MARK, MARK),
-                "target_property_name": "#visible"
+    let mut ycontrols = slide_spacers(k, 5, false);
+    // home pins: each a picture moved to its cell by spacers (whole 7-cell steps, then single cells), its tip on
+    // the cell's middle; pin0/px/py stay active so Bedrock always re-measures the stack_panel spacers when #s
+    // changes, and only the pin image itself toggles #visible when the first coordinate letter is in a..g.
+    let ps = pin_px(k);
+    let pins_at = HEAD_LEN + 2 * data * data;
+    for i in 0..PINS {
+        let at = pins_at + 4 * i;
+        let digit = |pos: usize, j: usize| -> String {
+            let letters: Vec<String> = (j..7).map(|x| format!("({} = '{}')", char_expr(pos), (b'a' + x as u8) as char)).collect();
+            format!("({})", letters.join(" or "))
+        };
+        let has_pin = digit(at, 0);
+        let spacers = |pos_hi: usize, pos_lo: usize, horizontal: bool| -> Vec<Value> {
+            let mut v = vec![];
+            for (pos, step, tag) in [(pos_hi, 7.0, "h"), (pos_lo, 1.0, "l")] {
+                for j in 1..7 {
+                    let size = if horizontal { json!([pxv(step * k), 1]) } else { json!([1, pxv(step * k)]) };
+                    let mut o = Obj::new();
+                    o.insert(format!("{}{}{}", if horizontal { "x" } else { "y" }, tag, j), json!({
+                        "type": "panel", "size": size, "bindings": [view(digit(pos, j), "#visible")]
+                    }));
+                    v.push(Value::Object(o));
+                }
             }
-        ],
-        "controls": [
-            { "sx": {
-                "type": "stack_panel", "orientation": "horizontal",
-                "anchor_from": "top_left", "anchor_to": "top_left",
-                "offset": [-(k as i64), -(k as i64)],
-                "size": [grid_px + k, grid_px + k],
-                "controls": xcontrols
-            }},
-            { "player": {
-                "type": "image", "texture": format!("{}/czz", TEX), "size": [dot, dot], "layer": 5
-            }}
-        ]
-    }});
+            v
+        };
+        let mut col = spacers(at + 2, at + 3, false);
+        col.push(json!({ "pin": {
+            "type": "image", "texture": format!("{}/pin", TEX), "keep_ratio": false, "size": [pxv(ps), pxv(ps)],
+            "bindings": [view(has_pin, "#visible")]
+        }}));
+        let mut row = spacers(at, at + 1, true);
+        row.push(json!({ "py": { "type": "stack_panel", "orientation": "vertical", "size": [pxv(ps), pxv(grid_px + ps)], "controls": col } }));
+        let mut o = Obj::new();
+        o.insert(format!("pin{}", i), json!({
+            "type": "panel", "size": [pxv(grid_px + ps), pxv(grid_px + ps)], "layer": 2,
+            "anchor_from": "top_left", "anchor_to": "top_left",
+            "offset": [pxv(k / 2.0 - ps / 2.0), pxv(k / 2.0 - ps)],
+            "controls": [{ "px": { "type": "stack_panel", "orientation": "horizontal", "anchor_from": "top_left", "anchor_to": "top_left",
+                "size": [pxv(grid_px + ps), pxv(grid_px + ps)], "controls": row } }]
+        }));
+        cells_v.push(Value::Object(o));
+    }
+    ycontrols.push(json!({ "grid": { "type": "panel", "size": [pxv(grid_px), pxv(grid_px)], "controls": cells_v } }));
+    let mut xcontrols = slide_spacers(k, 4, true);
+    xcontrols.push(json!({ "sy": {
+        "type": "stack_panel", "orientation": "vertical", "size": [pxv(grid_px), pxv(grid_px + k)], "controls": ycontrols
+    }}));
 
-    let bg_alpha = num(el, "mapBgAlpha", 0.45).clamp(0.0, 1.0);
     let mut controls = vec![];
+    let bg_alpha = num(el, "mapBgAlpha", 0.45).clamp(0.0, 1.0);
     if bg_alpha > 0.0 {
         let tex = if circle { format!("{}/round_bg", TEX) } else { "textures/ui/white_background".to_string() };
         controls.push(json!({ "bg": {
             "type": "image", "texture": tex, "keep_ratio": false, "color": rgb01(el, "mapBgColor", [0.0, 0.0, 0.0]),
-            "alpha": bg_alpha, "size": [box_px + 4, box_px + 4], "layer": 0
+            "alpha": bg_alpha, "size": [pxv(box_px + 4.0), pxv(box_px + 4.0)], "layer": 0
         }}));
     }
-    controls.push(kzm);
+    controls.push(json!({ "clip": {
+        "type": "panel", "size": [pxv(box_px), pxv(box_px)], "clips_children": true, "layer": 1,
+        "controls": [{ "sx": {
+            "type": "stack_panel", "orientation": "horizontal",
+            "anchor_from": "top_left", "anchor_to": "top_left",
+            "offset": [pxv(-k), pxv(-k)],
+            "size": [pxv(grid_px + k), pxv(grid_px + k)],
+            "controls": xcontrols
+        }}]
+    }}));
+    // the player: an arrow turned the way they face (letter 7 of the data)
+    let arrow = pxv((3.0 * k).max(9.0));
+    controls.push(json!({ "player": {
+        "type": "image", "texture": format!("{}/arrow_a", TEX), "size": [arrow, arrow], "layer": 6,
+        "bindings": [view(format!("('{}/arrow_' + {})", TEX, char_expr(6)), "#texture")]
+    }}));
     // the frame: the user's picture, else a ring for a circle (it also hides the stepped edge) or an outline
     let own_frame = user_frame(el).is_some();
     let border = get(el, "mapBorder").map(|v| truthy(Some(v))).unwrap_or(true);
@@ -385,17 +533,17 @@ fn map_panel(el: &Value) -> Value {
         } else {
             (format!("{}/square_frame", TEX), rgb01(el, "mapBorderColor", [0.85, 0.85, 0.85]))
         };
-        // the ring is one cell outside the box all round (RING_OUTER); the outline / own picture a few px
+        // the ring is one cell outside the box all round; the outline / own picture a few px
         let pad = if own_frame {
-            num(el, "mapFramePad", 6.0).max(0.0) as usize
+            num(el, "mapFramePad", 6.0).max(0.0)
         } else if circle {
-            ((RING_OUTER - CELLS as f64 / 2.0) * 2.0 * k as f64).round() as usize
+            ((outer - n as f64 / 2.0) * 2.0 * k).round()
         } else {
-            6
+            6.0
         };
         controls.push(json!({ "frame": {
             "type": "image", "texture": tex, "keep_ratio": false, "color": color,
-            "size": [box_px + pad, box_px + pad], "layer": 3
+            "size": [pxv(box_px + pad), pxv(box_px + pad)], "layer": 4
         }}));
     }
 
@@ -403,19 +551,34 @@ fn map_panel(el: &Value) -> Value {
     panel.insert("type".into(), json!("panel"));
     panel.insert("anchor_from".into(), get(el, "anchor_from").cloned().unwrap_or(json!("top_right")));
     panel.insert("anchor_to".into(), get(el, "anchor_to").cloned().unwrap_or(json!("top_right")));
-    panel.insert("size".into(), json!([box_px, box_px]));
+    panel.insert("size".into(), json!([pxv(box_px), pxv(box_px)]));
     panel.insert("offset".into(), spread(get(el, "offset")));
     let alpha = num(el, "alpha", 1.0);
     if alpha < 1.0 {
         panel.insert("alpha".into(), json!(alpha));
+        panel.insert("propagate_alpha".into(), json!(true));
     }
+    // background, ring and arrow too only while there is a map (not before the first one, not after KZMgOFF)
+    panel.insert("bindings".into(), json!([
+        {
+            "binding_type": "view",
+            "source_control_name": "kz_map_store",
+            "source_property_name": "(#kzm_saved - '§r')",
+            "target_property_name": "#s"
+        },
+        {
+            "binding_type": "view",
+            "source_property_name": format!("((('%.4s' * #s) = '{}') and (not (#s = '{}OFF')))", MARK, MARK),
+            "target_property_name": "#visible"
+        }
+    ]));
     panel.insert("controls".into(), json!(controls));
     let layer = get(el, "layer").cloned().unwrap_or(json!(30));
     json!({
         "type": "panel",
         "size": ["100%", "100%"],
         "layer": layer,
-        "controls": [{ "grid_map": Value::Object(panel) }]
+        "controls": [{ "kzm": Value::Object(panel) }]
     })
 }
 
@@ -454,6 +617,12 @@ pub fn apply(files: &mut Files, elements: &[Value], channel: HudChannel) {
             b.push(json!({ "binding_name": "#hud_subtitle_text_string", "binding_type": "global" }));
         }
     }
+    // the game's "Position: x, y, z" (top left) would sit over or near the map: hidden (element option)
+    if get(el, "mapHideCoords").map(|v| truthy(Some(v))).unwrap_or(true) {
+        screen.insert("player_position".into(), json!({
+            "bindings": [{ "binding_type": "view", "source_property_name": "(false)", "target_property_name": "#visible" }]
+        }));
+    }
     let root = screen.entry("root_panel".to_string()).or_insert_with(|| json!({ "modifications": [] }));
     if let Value::Object(r) = root {
         let mods = r.entry("modifications".to_string()).or_insert_with(|| json!([]));
@@ -477,14 +646,19 @@ mod tests {
         crate::codegen::generate_split_files_patched_with("mm_test", e, None, &crate::codegen::HudOptions::default())
     }
 
-    fn kzm(f: &Files) -> &Value {
-        f[UI_FILE]["root"]["controls"][0]["grid_map"]["controls"].as_array().unwrap().iter()
-            .find_map(|c| c.get("kzm")).unwrap()
+    fn panel(f: &Files) -> &Value {
+        &f[UI_FILE]["root"]["controls"][0]["kzm"]
+    }
+
+    fn part<'a>(f: &'a Files, name: &str) -> &'a Value {
+        panel(f)["controls"].as_array().unwrap().iter().find_map(|c| c.get(name)).unwrap()
     }
 
     fn cell_count(f: &Files) -> usize {
-        let sy = &kzm(f)["controls"][0]["sx"]["controls"].as_array().unwrap().last().unwrap()["sy"];
-        sy["controls"].as_array().unwrap().last().unwrap()["grid"]["controls"].as_array().unwrap().len()
+        let sx = &part(f, "clip")["controls"][0]["sx"];
+        let sy = &sx["controls"].as_array().unwrap().last().unwrap()["sy"];
+        sy["controls"].as_array().unwrap().last().unwrap()["grid"]["controls"].as_array().unwrap().iter()
+            .filter(|c| !c.as_object().unwrap().keys().next().unwrap().starts_with("pin")).count()
     }
 
     #[test]
@@ -499,52 +673,43 @@ mod tests {
     }
 
     #[test]
-    fn size_snaps_to_whole_pixel_cells() {
+    fn cell_size_follows_the_box() {
         let mut e = els()[0].clone();
-        for (size, k) in [(96, 3), (100, 3), (60, 2), (130, 4), (300, 5), (20, 2)] {
+        for (size, k) in [(96, 3.0), (80, 2.5), (64, 2.0), (160, 5.0), (300, 9.375), (20, 1.0)] {
             e["size"] = json!([size, size]);
             assert_eq!(cell_px(&e), k, "size {}", size);
         }
+        e["mapCells"] = json!(48);
+        e["size"] = json!([96, 96]);
+        assert_eq!((cells(&e), cell_px(&e)), (48, 2.0));
+        e["mapCells"] = json!(41);
+        assert_eq!(cells(&e), 40);
     }
 
-    /// Wherever the grid slides, every drawn cell stays inside the ring's outer edge and the area up to the ring's
-    /// inner edge is filled (checked on a fine grid of points, slides 0..7 / 8 both ways)
+    /// For every Detail, ring setting and slide, no drawn cell reaches outside the ring's outer edge
     #[test]
-    fn circle_edge_is_covered_by_the_ring() {
-        let h = CELLS as f64 / 2.0;
-        let overlap = MAX_OVERLAP;
-        for sx in 0..SLIDE_STEPS {
-            for sy in 0..SLIDE_STEPS {
-                let (fx, fy) = (sx as f64 / SLIDE_STEPS as f64, sy as f64 / SLIDE_STEPS as f64);
-                let mut covered = vec![false; 200 * 200];
-                for r in 0..DATA_CELLS {
-                    for c in 0..DATA_CELLS {
-                        if !cell_in_shape(true, r, c) {
-                            continue;
-                        }
-                        // the cell's box on screen, in cells from the box's top left
-                        let (x0, y0) = (c as f64 - fx, r as f64 - fy);
-                        let (x1, y1) = (x0 + 1.0 + overlap, y0 + 1.0 + overlap);
-                        for (x, y) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
-                            let d = ((x - h).powi(2) + (y - h).powi(2)).sqrt();
-                            assert!(d <= RING_OUTER, "cell {},{} slide {},{} reaches {:.2}", c, r, sx, sy, d);
-                        }
-                        for py in 0..200 {
-                            for px in 0..200 {
-                                let (x, y) = (px as f64 / 200.0 * 34.0 - 1.0, py as f64 / 200.0 * 34.0 - 1.0);
-                                if x >= x0 && x < x0 + 1.0 && y >= y0 && y < y0 + 1.0 {
-                                    covered[py * 200 + px] = true;
+    fn circle_cells_stay_inside_the_ring() {
+        for n in [32usize, 40, 48] {
+            for (size, width, out) in [(96, None, None), (96, Some(4.0), Some(1.0)), (96, Some(12.0), Some(4.0)), (40, None, None), (75, Some(2.0), Some(0.5))] {
+                let mut el = json!({ "type": "minimap", "size": [size, size], "mapCells": n, "mapShape": "circle" });
+                if let Some(w) = width { el["mapRingWidth"] = json!(w); }
+                if let Some(o) = out { el["mapRingOut"] = json!(o); }
+                let (outer, inner) = ring(&el);
+                assert!(inner < outer);
+                let h = n as f64 / 2.0;
+                for sx in 0..SLIDE_STEPS {
+                    for sy in 0..SLIDE_STEPS {
+                        let (fx, fy) = (sx as f64 / SLIDE_STEPS as f64, sy as f64 / SLIDE_STEPS as f64);
+                        for r in 0..=n {
+                            for c in 0..=n {
+                                if !cell_in_shape(n, true, circle_reach(outer), r, c) { continue; }
+                                let (x0, y0) = (c as f64 - fx, r as f64 - fy);
+                                let (x1, y1) = (x0 + 1.0 + MAX_OVERLAP, y0 + 1.0 + MAX_OVERLAP);
+                                for (x, y) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
+                                    let d = ((x - h).powi(2) + (y - h).powi(2)).sqrt();
+                                    assert!(d <= outer, "n {} cell {},{} reaches {:.2} > {:.2}", n, c, r, d, outer);
                                 }
                             }
-                        }
-                    }
-                }
-                for py in 0..200 {
-                    for px in 0..200 {
-                        let (x, y) = (px as f64 / 200.0 * 34.0 - 1.0, py as f64 / 200.0 * 34.0 - 1.0);
-                        let d = ((x - h).powi(2) + (y - h).powi(2)).sqrt();
-                        if d < RING_OUTER * RING_INNER {
-                            assert!(covered[py * 200 + px], "gap at {:.2},{:.2} (r {:.2}) slide {},{}", x, y, d, sx, sy);
                         }
                     }
                 }
@@ -554,10 +719,10 @@ mod tests {
 
     #[test]
     fn spacers_add_up_to_the_slide() {
-        for k in 2..=5 {
+        for k in [1.0, 1.5, 2.0, 2.5, 3.0, 5.0, 2.344] {
             let sp = slide_spacers(k, 4, true);
-            let total: u64 = sp.iter().map(|o| o.as_object().unwrap().values().next().unwrap()["size"][0].as_u64().unwrap()).sum();
-            assert_eq!(total as usize, k, "k {}", k);   // slide 'a' (0): all shown = one whole cell
+            let total: f64 = sp.iter().map(|o| o.as_object().unwrap().values().next().unwrap()["size"][0].as_f64().unwrap()).sum();
+            assert!((total - k).abs() < 0.01, "k {} total {}", k, total);   // slide 'a' (0): all shown = one whole cell
         }
     }
 
@@ -567,7 +732,8 @@ mod tests {
         let files = files_for(&e);
         assert_eq!(files["ui/_ui_defs.json"]["ui_defs"], json!([UI_FILE]));
         let ui = serde_json::to_string(&files[UI_FILE]).unwrap();
-        assert!(ui.contains("textures/kaizercore_map/c' + (('%.8s' * #s) - ('%.6s' * #s))"));
+        // first cell: letters 8..9 of the data (KZMg + X + Y + D = 7)
+        assert!(ui.contains("textures/kaizercore_map/c' + (('%.9s' * #s) - ('%.7s' * #s))"));
         assert!(ui.contains("binding_name_override\":\"#kzm_saved"));
         let mods = serde_json::to_string(&files["ui/hud_screen.json"]["root_panel"]["modifications"]).unwrap();
         assert!(mods.contains("kz_map_store@kaizercore_minimap.store"));
@@ -575,18 +741,39 @@ mod tests {
         let tt = serde_json::to_string(&files["ui/hud_screen.json"]["hud_title_text"]).unwrap();
         assert!(tt.contains("#hud_subtitle_text_string - 'KZMg'"));
         assert_eq!(tt.matches("hud_title_text_string - '@zelisce").count(), 1);
-        assert_eq!(files[UI_FILE]["root"]["controls"][0]["grid_map"]["size"], json!([96, 96]));
-        assert_eq!(kzm(&files)["clips_children"], json!(true));
-        assert_eq!(cell_count(&files), DATA_CELLS * DATA_CELLS);
-        assert!(textures(&e).len() > 200);
-        assert!(config_yml_section(&e).contains("blocks-per-cell: 4"));
-        // circle: corners left out, ring frame
+        // game coordinates hidden by default
+        assert!(serde_json::to_string(&files["ui/hud_screen.json"]["player_position"]).unwrap().contains("(false)"));
+        // the whole panel (background, ring, arrow) hides without a map
+        assert_eq!(panel(&files)["size"], json!([96, 96]));
+        assert!(serde_json::to_string(&panel(&files)["bindings"]).unwrap().contains("KZMgOFF"));
+        assert_eq!(part(&files, "clip")["clips_children"], json!(true));
+        assert!(serde_json::to_string(part(&files, "player")).unwrap().contains("arrow_' + (('%.7s' * #s) - ('%.6s' * #s))"));
+        assert_eq!(cell_count(&files), 33 * 33);
+        // home pins: PINS pictures after the cells, each read from its 4 letters
+        assert!(ui.contains("\"pin4\""));
+        assert!(ui.contains("textures/kaizercore_map/pin"));
+        let first_pin = HEAD_LEN + 2 * 33 * 33;
+        assert!(ui.contains(&char_expr(first_pin)));
+        assert!(config_yml_section(&e).contains("shape: square
+  pins: 5"));
+        let tex = textures(&e);
+        assert!(tex.len() > 200);
+        assert!(tex.iter().any(|(p, _)| p.ends_with("/arrow_p.png")));
+        assert!(config_yml_section(&e).contains("blocks-per-cell: 4\n  cells: 32"));
+        // circle: corners left out, ring frame for its Detail
         let mut round = els();
         round[0]["mapShape"] = json!("circle");
         let f2 = files_for(&round);
         let n = cell_count(&f2);
-        assert!(n > 700 && n < 800, "{}", n);
+        assert!(n > 700 && n < 900, "{}", n);
         assert!(serde_json::to_string(&f2[UI_FILE]).unwrap().contains("kaizercore_map/ring_hud"));
+        // Detail 48: 49 x 49 grid, coordinates option off
+        let mut sharp = els();
+        sharp[0]["mapCells"] = json!(48);
+        sharp[0]["mapHideCoords"] = json!(false);
+        let f3 = files_for(&sharp);
+        assert_eq!(cell_count(&f3), 49 * 49);
+        assert!(f3["ui/hud_screen.json"].get("player_position").is_none());
         // no element: nothing added
         let none = files_for(&[]);
         assert!(none.get(UI_FILE).is_none());

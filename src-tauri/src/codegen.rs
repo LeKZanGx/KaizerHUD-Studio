@@ -1156,6 +1156,8 @@ pub struct HudOptions {
     pub channel: HudChannel,
     /// Debug overlay for the action bar / title channel (project field `hudChannelDebug`).
     pub channel_debug: bool,
+    /// Phones: the "..." inventory slot moves out of the hotbar (project field `mobileInventoryButton`, default on)
+    pub mobile_inventory_button: bool,
 }
 
 pub const DEFAULT_NAMEPLATE_MOBILE_OFFSET: f64 = 26.0;
@@ -1167,6 +1169,7 @@ impl Default for HudOptions {
             nameplate_mobile_offset: DEFAULT_NAMEPLATE_MOBILE_OFFSET,
             channel: HudChannel::Title,
             channel_debug: false,
+            mobile_inventory_button: true,
         }
     }
 }
@@ -1177,6 +1180,7 @@ impl HudOptions {
         let mut o = Self::default();
         o.channel = HudChannel::from_data(data);
         o.channel_debug = get(data, "hudChannelDebug").and_then(|v| v.as_bool()).unwrap_or(false);
+        o.mobile_inventory_button = get(data, "mobileInventoryButton").and_then(|v| v.as_bool()).unwrap_or(true);
         if let Some(p) = get(data, "nameplatePosition").and_then(|v| v.as_str()) {
             if matches!(p, "top_left" | "top_right" | "top_middle") {
                 o.nameplate_position = p.to_string();
@@ -1220,6 +1224,61 @@ fn nameplate_stack_panel(opts: &HudOptions, controls: Vec<Value>) -> Value {
     }
     p.insert("controls".into(), Value::Array(controls));
     Value::Object(p)
+}
+
+/// Phones and tablets show a 10th hotbar slot (the "..." button that opens the inventory), so a custom hotbar
+/// made for 9 slots is one slot off there. The "..." slot is taken out of the hotbar (the hotbar is then the same
+/// as on PC) and a "..." button of its own sits right of the hotbar, on touch screens only, and still opens the
+/// inventory. From the old web exporter (server_codegen.js generateInventoryButtonFixed).
+fn add_mobile_inventory_button(hud: &mut Obj) {
+    hud.insert(
+        "kz_inventory_button".into(),
+        json!({
+            "type": "panel",
+            "anchor_from": "bottom_middle",
+            "anchor_to": "bottom_middle",
+            "offset": [107, -2],
+            "size": [20, 22],
+            "layer": 5,
+            "bindings": [
+                { "binding_name": "#is_pocket_screen", "binding_name_override": "#visible", "binding_type": "global" }
+            ],
+            "controls": [{
+                "button@common.button": {
+                    "size": ["100%", "100%"],
+                    "prevent_touch_input": true,
+                    "draggable": "both",
+                    "button_mappings": [{
+                        "from_button_id": "button.menu_select",
+                        "to_button_id": "button.hotbar_inventory_button",
+                        "mapping_type": "pressed",
+                        "button_up_right_of_first_refusal": true
+                    }],
+                    "controls": [{ "kz_inventory_icon@hud.kz_inventory_icon": { "size": [16, 16] } }]
+                }
+            }]
+        }),
+    );
+    hud.insert("kz_inventory_icon".into(), json!({ "type": "image", "size": [16, 16], "texture": "textures/ui/elipses1" }));
+    // the game's own "..." slot: never shown (it takes no room in the hotbar then)
+    hud.insert(
+        "hotbar_elipses_panel_right_content".into(),
+        json!({
+            "type": "panel",
+            "controls": [{ "transparent_overlay": { "type": "image", "size": ["100%", "100%"], "texture": "textures/ui/elipses", "alpha": 0 } }],
+            "bindings": [
+                { "binding_name": "#hotbar_elipses_left_visible", "binding_name_override": "#visible", "binding_type": "global" },
+                { "binding_type": "view", "source_property_name": "(false)", "target_property_name": "#visible" }
+            ]
+        }),
+    );
+    let root = hud.entry("root_panel".to_string()).or_insert_with(|| json!({ "modifications": [] }));
+    if let Value::Object(r) = root {
+        let mods = r.entry("modifications".to_string()).or_insert_with(|| json!([]));
+        if let Value::Array(m) = mods {
+            m.push(json!({ "array_name": "controls", "operation": "insert_front", "value": { "kz_inventory_button@hud.kz_inventory_button": {} } }));
+        }
+    }
 }
 
 pub fn generate_hud_screen_json(namespace: &str, elements: &[Value]) -> Obj {
@@ -1911,6 +1970,10 @@ pub fn generate_hud_screen_json_with(namespace: &str, elements: &[Value], opts: 
             ]
         }),
     );
+
+    if opts.mobile_inventory_button {
+        add_mobile_inventory_button(&mut hud);
+    }
 
     // The editor names the side anchors middle_left / middle_right; Bedrock only knows
     // left_middle / right_middle and falls back to center for anything else

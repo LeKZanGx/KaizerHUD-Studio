@@ -731,7 +731,7 @@
                     <div class="lang-en">
                         <p><strong>KaizerMC HUD Converter</strong> is a visual drag-and-drop editor that generates
                             Minecraft Bedrock JSON UI code for custom HUD overlays. It outputs a ready-to-use
-                            <code>.mcpack</code> resource pack + plugin config file inside an <code>output.zip</code>.
+                            <code>.mcpack</code> resource pack + plugin config file inside <code>KaizerHUD_{namespace}.zip</code> (matched to your chosen Geyser server folder).
                         </p>
                         <p style="margin-top:8px"><strong>What you can do:</strong></p>
                         <ul>
@@ -747,7 +747,7 @@
                     <div class="lang-th">
                         <p><strong>KaizerMC HUD Converter</strong> คือตัวแก้ไข HUD แบบลากวาง (Drag &amp; Drop)
                             ที่สร้างโค้ด JSON UI ของ Minecraft Bedrock สำหรับ HUD ที่กำหนดเอง ระบบจะสร้าง Resource Pack
-                            <code>.mcpack</code> + ไฟล์ Config ของปลั๊กอินพร้อมใช้งานใน <code>output.zip</code>
+                            <code>.mcpack</code> + ไฟล์ Config ของปลั๊กอินพร้อมใช้งานใน <code>KaizerHUD_{namespace}.zip</code> (โฟลเดอร์ตรงกับเซิร์ฟ Geyser ที่เลือก)
                         </p>
                         <p style="margin-top:8px"><strong>สิ่งที่คุณทำได้:</strong></p>
                         <ul>
@@ -1864,7 +1864,7 @@
                 <div class="card">
                     <div class="lang-en">
                         <p>Click <strong>"Export .mcpack"</strong>. The system validates → confirms → generates
-                            <code>output.zip</code> containing:
+                            <code>KaizerHUD_{namespace}.zip</code> containing:
                         </p>
                         <p style="margin-top:8px;font-size:0.9rem;color:var(--text2)">
                             <strong>What does this do?</strong> This is the final step! It takes your visual layout from
@@ -1873,14 +1873,14 @@
                             into a single ready-to-use ZIP file that you can plug directly into your server.
                         </p>
                         <ul>
-                            <li><code>GeyserMC/packs/{namespace}.mcpack</code> — Bedrock resource pack</li>
+                            <li><code>plugins/Geyser-Spigot/packs/{namespace}.mcpack</code> — Bedrock resource pack (or your selected Geyser server folder: Velocity, BungeeCord, Standalone, Fabric, NeoForge, ViaProxy)</li>
                             <li><code>plugins/KaizerCore/hud/hud.yml</code> — the HUD for KaizerCore (its own folder: the plugin's <code>config.yml</code> is never replaced)</li>
                         </ul>
                         <div class="warn">⚠️ All Text elements must have PAPI placeholder set, and bar types must not be
                             duplicated.</div>
                     </div>
                     <div class="lang-th">
-                        <p>คลิก <strong>"Export .mcpack"</strong> ระบบจะตรวจสอบ → ยืนยัน → สร้าง <code>output.zip</code>
+                        <p>คลิก <strong>"Export .mcpack"</strong> เลือกเซิร์ฟ <strong>Geyser</strong> ที่ใช้ ระบบจะตรวจสอบ → ยืนยัน → สร้าง <code>KaizerHUD_{namespace}.zip</code>
                             ประกอบด้วย:</p>
                         <p style="margin-top:8px;font-size:0.9rem;color:var(--text2)">
                             <strong>ฟีเจอร์นี้คืออะไร?</strong> นี่คือขั้นตอนสุดท้าย!
@@ -1889,7 +1889,7 @@
                             ZIP ไฟล์เดียวที่คุณสามารถนำไปลงในเซิร์ฟเวอร์และใช้งานได้ทันที
                         </p>
                         <ul>
-                            <li><code>GeyserMC/packs/{namespace}.mcpack</code> — Resource Pack</li>
+                            <li><code>plugins/Geyser-Spigot/packs/{namespace}.mcpack</code> — Resource Pack (หรือโฟลเดอร์ตาม Geyser ที่เลือก: Velocity, BungeeCord, Standalone, Fabric, NeoForge, ViaProxy)</li>
                             <li><code>plugins/KaizerCore/hud/hud.yml</code> — ไฟล์ HUD ของ KaizerCore (อยู่โฟลเดอร์แยก ไม่ทับ <code>config.yml</code> ของปลั๊กอิน)</li>
                         </ul>
                         <div class="warn">⚠️ Text ทุกอันต้องกรอก PAPI และ Bar Type ต้องไม่ซ้ำกัน</div>
@@ -2193,11 +2193,11 @@
                 <!-- FAQ 1 — Why use our plugin? -->
                 <div class="card" id="faq-why-plugin">
                     <div class="faq-q"><span class="q-icon">Q1.</span>
-                        <span class="lang-en">Why do I need to use KaizerMultiBar plugin?</span>
-                        <span class="lang-th">ทำไมต้องใช้ปลั๊กอิน KaizerMultiBar?</span>
+                        <span class="lang-en">Why do I need the KaizerCore plugin?</span>
+                        <span class="lang-th">ทำไมต้องใช้ปลั๊กอิน KaizerCore?</span>
                     </div>
                     <div class="lang-en">
-                        <p>KaizerMultiBar is the <strong>bridge between the HUD you design in the web editor and the
+                        <p>KaizerCore is the <strong>bridge between the HUD you design in the web editor and the
                                 Bedrock client</strong>. Here's why it's essential:</p>
                         <ul>
                             <li><strong>Renders your HUD in-game</strong> — The web editor creates the resource pack
@@ -2210,14 +2210,14 @@
                             <li><strong>Bedrock-only targeting</strong> — The plugin automatically detects Bedrock
                                 players via Floodgate and only sends HUD data to them, leaving Java players completely
                                 unaffected.</li>
-                            <li><strong>Zero-config after export</strong> — The <code>output.zip</code> contains both
+                            <li><strong>Zero-config after export</strong> — The exported zip contains both
                                 the resource pack and the plugin config. Just extract and go.</li>
                         </ul>
                         <div class="tip"><span class="ico">💡</span> Without the plugin, the resource pack is just
                             static images with no dynamic data. The plugin is what makes the HUD "alive".</div>
                     </div>
                     <div class="lang-th">
-                        <p>KaizerMultiBar คือ <strong>ตัวเชื่อมระหว่าง HUD ที่คุณออกแบบในเว็บกับหน้าจอ Bedrock
+                        <p>KaizerCore คือ <strong>ตัวเชื่อมระหว่าง HUD ที่คุณออกแบบในเว็บกับหน้าจอ Bedrock
                                 จริง</strong> เหตุผลที่ต้องใช้:</p>
                         <ul>
                             <li><strong>แสดง HUD ในเกม</strong> — เว็บ Editor สร้าง Resource Pack (<code>.mcpack</code>)
@@ -2229,7 +2229,7 @@
                             </li>
                             <li><strong>ทำงานกับ Bedrock เท่านั้น</strong> — ปลั๊กอินตรวจจับผู้เล่น Bedrock ผ่าน
                                 Floodgate อัตโนมัติ ไม่กระทบผู้เล่น Java เลย</li>
-                            <li><strong>ไม่ต้องตั้งค่าเพิ่ม</strong> — <code>output.zip</code> มีทั้ง Resource Pack และ
+                            <li><strong>ไม่ต้องตั้งค่าเพิ่ม</strong> — ไฟล์ zip ที่ export มีทั้ง Resource Pack และ
                                 Config ปลั๊กอิน แค่แตกไฟล์แล้วใช้ได้เลย</li>
                         </ul>
                         <div class="tip"><span class="ico">💡</span> ถ้าไม่มีปลั๊กอิน Resource Pack จะเป็นแค่รูปภาพนิ่ง
@@ -2247,7 +2247,7 @@
                     </div>
                     <div class="lang-en">
                         <p>These plugins also use BossBar packets to display HUD elements. If they send BossBar data to
-                            Bedrock players, it will <strong>conflict with KaizerMultiBar</strong> and cause display
+                            Bedrock players, it will <strong>conflict with KaizerCore</strong> and cause display
                             issues. You must <strong>disable their Bedrock/Geyser output</strong>.</p>
 
                         <div class="warn-red">
@@ -2268,7 +2268,7 @@
                         <p style="margin-top:16px"><strong>HappyHUD</strong></p>
                         <p>HappyHUD does not have a built-in toggle for Bedrock players. You may need to use
                             permission-based conditions to prevent it from showing to Bedrock players, or remove the
-                            plugin if you are using KaizerMultiBar for Bedrock HUD.</p>
+                            plugin if you are using KaizerCore for Bedrock HUD.</p>
 
                         <p style="margin-top:16px"><strong>CustomNameplates</strong></p>
                         <p>Open <code>CustomNameplates/configs/bossbar.yml</code> and add <code>floodgate: false</code>
@@ -2294,7 +2294,7 @@
                     </div>
                     <div class="lang-th">
                         <p>ปลั๊กอินเหล่านี้ใช้ BossBar Packet ในการแสดง HUD เช่นกัน ถ้าปลั๊กอินเหล่านี้ส่งข้อมูล BossBar
-                            ไปยังผู้เล่น Bedrock จะ <strong>ขัดแย้งกับ KaizerMultiBar</strong> และทำให้แสดงผลผิดพลาด
+                            ไปยังผู้เล่น Bedrock จะ <strong>ขัดแย้งกับ KaizerCore</strong> และทำให้แสดงผลผิดพลาด
                             คุณต้อง <strong>ปิดการแสดงผลฝั่ง Bedrock/Geyser</strong> ของปลั๊กอินเหล่านี้</p>
 
                         <div class="warn-red">
@@ -2314,7 +2314,7 @@
 
                         <p style="margin-top:16px"><strong>HappyHUD</strong></p>
                         <p>HappyHUD ไม่มีตัวเลือกปิดสำหรับ Bedrock โดยเฉพาะ อาจต้องใช้เงื่อนไข Permission
-                            เพื่อป้องกันไม่ให้แสดงกับผู้เล่น Bedrock หรือถอดปลั๊กอินออกหากใช้ KaizerMultiBar สำหรับ
+                            เพื่อป้องกันไม่ให้แสดงกับผู้เล่น Bedrock หรือถอดปลั๊กอินออกหากใช้ KaizerCore สำหรับ
                             Bedrock HUD</p>
 
                         <p style="margin-top:16px"><strong>CustomNameplates</strong></p>
@@ -2350,7 +2350,7 @@
                     </div>
                     <div class="lang-en">
                         <p>The most common cause is that <strong>Floodgate is not installed or configured
-                                correctly</strong>. KaizerMultiBar uses Floodgate to detect Bedrock players. Without it,
+                                correctly</strong>. KaizerCore uses Floodgate to detect Bedrock players. Without it,
                             the plugin cannot identify who should see the HUD.</p>
 
                         <div class="warn-red">
@@ -2392,11 +2392,11 @@
                             prefix (default: <code>.</code>). If the HUD appears, you're all set!</p>
 
                         <div class="tip"><span class="ico">💡</span> If the HUD still doesn't appear, check the server
-                            console for errors related to KaizerMultiBar or Floodgate.</div>
+                            console for errors related to KaizerCore or Floodgate.</div>
                     </div>
                     <div class="lang-th">
                         <p>สาเหตุที่พบบ่อยที่สุดคือ <strong>Floodgate ไม่ได้ติดตั้งหรือตั้งค่าไม่ถูกต้อง</strong>
-                            KaizerMultiBar ใช้ Floodgate ในการตรวจจับผู้เล่น Bedrock ถ้าไม่มี
+                            KaizerCore ใช้ Floodgate ในการตรวจจับผู้เล่น Bedrock ถ้าไม่มี
                             ปลั๊กอินจะไม่สามารถระบุได้ว่าใครควรเห็น HUD</p>
 
                         <div class="warn-red">
@@ -2436,7 +2436,7 @@
                             (ค่าเริ่มต้น: <code>.</code>) ถ้า HUD ขึ้นแล้วก็เรียบร้อย!</p>
 
                         <div class="tip"><span class="ico">💡</span> ถ้า HUD ยังไม่ขึ้น ให้ตรวจสอบ Console
-                            ของเซิร์ฟเวอร์ว่ามี Error จาก KaizerMultiBar หรือ Floodgate หรือไม่</div>
+                            ของเซิร์ฟเวอร์ว่ามี Error จาก KaizerCore หรือ Floodgate หรือไม่</div>
                     </div>
                 </div>
 
@@ -2501,7 +2501,7 @@
                         <p>If the resource pack doesn't apply to Bedrock players, check the following:</p>
                         <ul>
                             <li><strong>Pack location</strong> — The <code>.mcpack</code> file must be placed inside
-                                <code>GeyserMC/packs/</code> on the server where GeyserMC is installed (proxy or
+                                Geyser's <code>packs/</code> folder (e.g. <code>plugins/Geyser-Spigot/packs/</code>, <code>plugins/geyser-velocity/packs/</code>, <code>plugins/Geyser-BungeeCord/packs/</code>, or Standalone <code>packs/</code>) on the server where GeyserMC is installed (proxy or
                                 backend, depending on your setup).
                             </li>
                             <li><strong>File name</strong> — Make sure the file ends with <code>.mcpack</code> (not
@@ -2514,17 +2514,16 @@
                                 may need to go to Settings → Storage → Cached Data and clear it, or rejoin the server.
                             </li>
                         </ul>
-                        <div class="tip"><span class="ico">💡</span> After exporting, the <code>output.zip</code>
-                            already contains the correct folder structure:
-                            <code>GeyserMC/packs/your_namespace.mcpack</code>. Simply extract the ZIP into your server
-                            root.
+                        <div class="tip"><span class="ico">💡</span> Pick your <strong>Geyser server</strong> in the Export dialog and the zip
+                            already contains the exact folder structure (default:
+                            <code>plugins/Geyser-Spigot/packs/your_namespace.mcpack</code>). Just drop <code>plugins/</code> into your server!
                         </div>
                     </div>
                     <div class="lang-th">
                         <p>ถ้า Resource Pack ไม่ถูกใช้งานบนผู้เล่น Bedrock ให้ตรวจสอบ:</p>
                         <ul>
                             <li><strong>ตำแหน่งไฟล์</strong> — ไฟล์ <code>.mcpack</code> ต้องอยู่ในโฟลเดอร์
-                                <code>GeyserMC/packs/</code> บนเซิร์ฟเวอร์ที่ติดตั้ง GeyserMC (Proxy หรือ Backend
+                                โฟลเดอร์ <code>packs/</code> ของ Geyser (เช่น <code>plugins/Geyser-Spigot/packs/</code>, <code>plugins/geyser-velocity/packs/</code>, <code>plugins/Geyser-BungeeCord/packs/</code>, หรือ <code>packs/</code> สำหรับ Standalone) บนเซิร์ฟเวอร์ที่ติดตั้ง GeyserMC (Proxy หรือ Backend
                                 ขึ้นอยู่กับระบบของคุณ)
                             </li>
                             <li><strong>ชื่อไฟล์</strong> — ต้องลงท้ายด้วย <code>.mcpack</code> (ไม่ใช่
@@ -2536,9 +2535,8 @@
                             <li><strong>Cache ของ Client</strong> — บางครั้ง Bedrock Client เก็บ Pack เก่าไว้
                                 ผู้เล่นอาจต้องไปที่ Settings → Storage → Cached Data แล้วล้าง หรือเข้าเซิร์ฟใหม่</li>
                         </ul>
-                        <div class="tip"><span class="ico">💡</span> หลัง Export แล้ว <code>output.zip</code>
-                            มีโครงสร้างโฟลเดอร์ที่ถูกต้องอยู่แล้ว: <code>GeyserMC/packs/your_namespace.mcpack</code>
-                            แค่แตกไฟล์ ZIP ลงใน Root ของเซิร์ฟเวอร์</div>
+                        <div class="tip"><span class="ico">💡</span> เลือกประเภท <strong>Geyser server</strong> ในหน้า Export แล้วไฟล์ ZIP
+                            จะมีโครงสร้างโฟลเดอร์ตรงกับเซิร์ฟจริงทันที (ค่าเริ่มต้น: <code>plugins/Geyser-Spigot/packs/your_namespace.mcpack</code>) แค่ลากโฟลเดอร์ <code>plugins/</code> ลงเซิร์ฟได้เลย</div>
                     </div>
                 </div>
 
@@ -2549,7 +2547,7 @@
                         <span class="lang-th">ปลั๊กอินนี้กระทบผู้เล่น Java Edition ไหม?</span>
                     </div>
                     <div class="lang-en">
-                        <p><strong>No.</strong> KaizerMultiBar is designed exclusively for Bedrock players. It
+                        <p><strong>No.</strong> KaizerCore is designed exclusively for Bedrock players. It
                             automatically detects Bedrock players via the Floodgate API and only sends HUD data to them.
                         </p>
                         <ul>
@@ -2560,11 +2558,11 @@
                             <li>No resource packs are sent to Java clients</li>
                         </ul>
                         <div class="tip"><span class="ico">💡</span> If you want a HUD for Java players as well, you can
-                            use a separate plugin like BetterHUD or MythicHUD alongside KaizerMultiBar — just make sure
+                            use a separate plugin like BetterHUD or MythicHUD alongside KaizerCore — just make sure
                             to disable their Bedrock output as described in FAQ Q2.</div>
                     </div>
                     <div class="lang-th">
-                        <p><strong>ไม่กระทบ</strong> KaizerMultiBar ออกแบบมาสำหรับผู้เล่น Bedrock โดยเฉพาะ
+                        <p><strong>ไม่กระทบ</strong> KaizerCore ออกแบบมาสำหรับผู้เล่น Bedrock โดยเฉพาะ
                             ตรวจจับผู้เล่น Bedrock ผ่าน Floodgate API อัตโนมัติ และส่งข้อมูล HUD ให้เฉพาะผู้เล่น Bedrock
                         </p>
                         <ul>
@@ -2575,7 +2573,7 @@
                             <li>ไม่มี Resource Pack ถูกส่งไปยัง Java Client</li>
                         </ul>
                         <div class="tip"><span class="ico">💡</span> ถ้าคุณต้องการ HUD สำหรับผู้เล่น Java ด้วย
-                            สามารถใช้ปลั๊กอินอื่นเช่น BetterHUD หรือ MythicHUD ควบคู่กับ KaizerMultiBar ได้
+                            สามารถใช้ปลั๊กอินอื่นเช่น BetterHUD หรือ MythicHUD ควบคู่กับ KaizerCore ได้
                             แค่ปิดการแสดงผลฝั่ง Bedrock ตาม FAQ Q2</div>
                     </div>
                 </div>
@@ -2590,12 +2588,12 @@
                         <p>After editing your HUD in the web editor, follow these steps to apply changes on your server:
                         </p>
                         <ul class="step-list">
-                            <li data-step="1.">Click <strong>Export</strong> in the web editor to download the new
-                                <code>output.zip</code></li>
+                            <li data-step="1.">Click <strong>Export</strong> in Studio to save the new
+                                <code>KaizerHUD_{namespace}.zip</code></li>
                             <li data-step="2.">Extract the ZIP — it contains the updated <code>.mcpack</code> and plugin
                                 config files</li>
-                            <li data-step="3.">Replace the old <code>.mcpack</code> file in <code>GeyserMC/packs/</code>
-                                with the new one</li>
+                            <li data-step="3.">Replace the old <code>.mcpack</code> file in your Geyser <code>packs/</code> folder
+                                with the new one (make sure no duplicate older pack remains)</li>
                             <li data-step="4.">Replace <code>plugins/KaizerCore/hud/hud.yml</code> with the new one, then <code>/kcore hud reload</code>
                             </li>
                             <li data-step="5."><strong>Restart the server</strong> (not just reload) — GeyserMC only
@@ -2615,12 +2613,12 @@
                     <div class="lang-th">
                         <p>หลังจากแก้ไข HUD ในเว็บ Editor แล้ว ทำตามขั้นตอนนี้เพื่ออัพเดทบนเซิร์ฟเวอร์:</p>
                         <ul class="step-list">
-                            <li data-step="1.">กด <strong>Export</strong> ในเว็บ Editor เพื่อดาวน์โหลด
-                                <code>output.zip</code> ใหม่</li>
+                            <li data-step="1.">กด <strong>Export</strong> ใน Studio เพื่อบันทึก
+                                <code>KaizerHUD_{namespace}.zip</code> ใหม่</li>
                             <li data-step="2.">แตกไฟล์ ZIP — จะมี <code>.mcpack</code> และไฟล์ Config
                                 ปลั๊กอินที่อัพเดทแล้ว</li>
                             <li data-step="3.">เอาไฟล์ <code>.mcpack</code> ใหม่ไปแทนที่ไฟล์เก่าในโฟลเดอร์
-                                <code>GeyserMC/packs/</code></li>
+                                <code>packs/</code> ของ Geyser (อย่าให้มีไฟล์แพ็คเก่าชื่อซ้ำค้างอยู่)</li>
                             <li data-step="4.">เอาไฟล์ <code>hud.yml</code> ไปแทนที่ใน
                                 <code>plugins/KaizerCore/hud/</code> แล้วพิมพ์ <code>/kcore hud reload</code></li>
                             <li data-step="5."><strong>รีสตาร์ทเซิร์ฟเวอร์</strong> (ไม่ใช่แค่ reload) — GeyserMC โหลด
@@ -2646,7 +2644,7 @@
                         <span class="lang-th">แนะนำ PlaceholderAPI Expansion ตัวไหนบ้าง?</span>
                     </div>
                     <div class="lang-en">
-                        <p>KaizerMultiBar works with <strong>any PlaceholderAPI placeholder</strong>. Here are the most
+                        <p>KaizerCore works with <strong>any PlaceholderAPI placeholder</strong>. Here are the most
                             commonly used expansions for HUD elements:</p>
                         <table class="prop-table">
                             <tr>
@@ -2701,7 +2699,7 @@
                                 target="_blank">PlaceholderAPI Wiki — Placeholder List</a></div>
                     </div>
                     <div class="lang-th">
-                        <p>KaizerMultiBar ใช้งานร่วมกับ <strong>PlaceholderAPI placeholder ได้ทุกตัว</strong> นี่คือ
+                        <p>KaizerCore ใช้งานร่วมกับ <strong>PlaceholderAPI placeholder ได้ทุกตัว</strong> นี่คือ
                             Expansion ที่นิยมใช้สำหรับ HUD:</p>
                         <table class="prop-table">
                             <tr>
@@ -2912,7 +2910,7 @@
                     <div class="lang-en">
                         <p><strong>Yes — 100% free and open source under the GNU General Public License v3.0 (GPL-3.0).</strong></p>
                         <p style="margin-top:12px">Every feature in KaizerHUD Studio and its companion server plugins
-                            (<code>KaizerMultiBar</code> and <code>KaizerUI</code>) is
+                            (<code>KaizerCore</code>, which replaced <code>KaizerMultiBar</code> and <code>KaizerUI</code>) is
                             unlocked for everyone — including Live Code View &amp; Editing, clean Readable <code>.mcpack</code>
                             Export, Live Folder Sync, GUI Studio, and Java HUD Import/Export. No license keys, accounts, or
                             subscriptions are required.</p>
@@ -2921,7 +2919,7 @@
                     <div class="lang-th">
                         <p><strong>ใช่ — ใช้งานฟรี 100% และเปิดเป็น Open Source ภายใต้สัญญาอนุญาต GNU General Public License v3.0 (GPL-3.0)</strong></p>
                         <p style="margin-top:12px">ทุกฟีเจอร์ใน KaizerHUD Studio รวมถึงปลั๊กอินฝั่งเซิร์ฟเวอร์
-                            (<code>KaizerMultiBar</code> และ <code>KaizerUI</code>)
+                            (<code>KaizerCore</code> ซึ่งใช้แทน <code>KaizerMultiBar</code> และ <code>KaizerUI</code>)
                             เปิดให้ใช้งานได้ครบทั้งหมด ไม่ว่าจะเป็น Live Code View &amp; Editing, การ Export ไฟล์
                             <code>.mcpack</code> แบบ Readable, Live Folder Sync, GUI Studio และ Java HUD Import/Export
                             โดยไม่ต้องใช้ License Key บัญชี หรือแพลนรายเดือนใดๆ</p>

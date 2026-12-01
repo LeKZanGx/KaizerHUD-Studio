@@ -22,20 +22,22 @@ This document maps out how **KaizerHUD Studio** and its companion plugins fit to
 |  Desktop Backend (src-tauri/src/) — Rust                          |
 |  - lib.rs        : Tauri commands & AppState (projects storage)   |
 |  - storage.rs    : Local JSON project CRUD (%APPDATA%/.../projects)|
-|  - codegen.rs    : Bedrock JSON UI + KaizerMultiBar config.yml    |
+|  - codegen.rs    : Bedrock JSON UI + KaizerCore hud/hud.yml       |
 |  - overrides.rs  : Non-destructive user JSON patch application    |
-|  - export.rs     : Builds output.zip (.mcpack + config.yml) & sync|
+|  - minimap.rs    : Live Bedrock HUD minimap UI & textures         |
+|  - export.rs     : Builds HUD zip (.mcpack + hud.yml) & sync      |
 |  - javahud.rs    : BetterHud / MythicHUD pack importer            |
 |  - javaexport.rs : BetterHud / MythicHUD config generator         |
 |  - guistudio.rs  : GUI Studio project storage & export            |
 +-------------------------------+-----------------------------------+
-                                | Exports output.zip
+                                | Exports KaizerHUD_<ns>.zip / KaizerUI_<ns>.zip
                                 v
 +-------------------------------------------------------------------+
 |  Minecraft Server (plugins/) — Java 21 / Paper / Geyser           |
-|  - KaizerMultiBar      : Encodes HP/food/armor/air/EXP/PAPI/flags |
-|                          into bossbar or hidden title channel     |
-|  - KaizerUI            : Renders GUI Studio menus (hologram/form) |
+|  - KaizerCore          : GUI Studio menus (hologram / form), the  |
+|                          Bedrock HUD data (hidden title) and the  |
+|                          minimap (subtitle). Replaces KaizerUI +  |
+|                          KaizerMultiBar (kept, no longer released)|
 +-------------------------------------------------------------------+
 ```
 
@@ -71,12 +73,12 @@ Detailed specs and notes live in `docs/` ([docs/README.md](docs/README.md)):
   - `lib.rs`: จุดรวม Tauri commands และจัดการโปรเจกต์
   - `storage.rs`: บันทึก/โหลดโปรเจกต์เป็นไฟล์ JSON ในเครื่องผู้ใช้
   - `codegen.rs` & `overrides.rs`: สร้าง Bedrock JSON UI + `config.yml` พร้อมระบบ patch ทับโค้ดโดยไม่ทับค่าที่สร้างใหม่
-  - `export.rs`: แพ็คไฟล์เป็น `output.zip` (`.mcpack` + `config.yml`) และซิงก์ลงโฟลเดอร์ทดสอบแบบเรียลไทม์
+  - `minimap.rs`: สร้าง UI และเทกซ์เจอร์สำหรับมินิแมพฝั่ง Bedrock (รวมลูกศร 16 ทิศและหมุดบ้าน)
+  - `export.rs`: แพ็คไฟล์เป็น `KaizerHUD_<namespace>.zip` (`.mcpack` ตามโฟลเดอร์ Geyser ที่เลือก + `hud.yml` ของ KaizerCore) และซิงก์ลงโฟลเดอร์ทดสอบแบบเรียลไทม์
   - `javahud.rs` & `javaexport.rs`: นำเข้า/ส่งออกคอนฟิก BetterHud และ MythicHUD
   - `guistudio.rs`: ระบบจัดการโปรเจกต์และ export ของ GUI Studio
 - **Server Plugins (`plugins/`):** เขียนด้วย Java 21 (Paper / Purpur / Folia / Geyser)
-  - `KaizerMultiBar`: ส่งค่าพลัง อาหาร เกราะ EXP และ PAPI ให้ผู้เล่น Bedrock ผ่าน bossbar หรือ hidden title
-  - `KaizerUI`: แสดงเมนูจาก GUI Studio (Java เป็น hologram + เคอร์เซอร์, Bedrock เป็น server form)
+  - `KaizerCore`: แสดงเมนูจาก GUI Studio (Java เป็น hologram + เคอร์เซอร์, Bedrock เป็น server form), ส่งข้อมูล HUD ให้ผู้เล่น Bedrock ผ่าน hidden title และส่งมินิแมพผ่าน subtitle ใช้แทน `KaizerUI` + `KaizerMultiBar` (โค้ดเก่าเก็บไว้ แต่ไม่ปล่อยแล้ว)
 
 ### แนวทางงานที่เปิดรับอาสาสมัคร (Good First Issues)
 

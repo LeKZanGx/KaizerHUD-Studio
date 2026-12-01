@@ -189,7 +189,7 @@ jobs:
       - name: Notify Discord
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          DISCORD_MENTION: ${{ vars.DISCORD_MENTION || '<@&1298176398069858314>' }}
+          DISCORD_MENTION: '<@&1576957333198610533>'
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: node .github/scripts/notify-discord.mjs

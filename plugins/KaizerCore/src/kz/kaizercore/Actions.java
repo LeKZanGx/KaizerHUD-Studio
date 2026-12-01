@@ -158,7 +158,7 @@ public final class Actions {
                     if (eq > 0) {
                         String k = arg.substring(0, eq).trim();
                         String v = plugin.resolveText(p, arg.substring(eq + 1).trim());
-                        plugin.setSessionVar(p.getUniqueId(), k, v);
+                        plugin.setSessionVar(p.getUniqueId(), k, clampToInput(menu, k, v));
                     }
                 }
                 case "toggle" -> {
@@ -173,8 +173,8 @@ public final class Actions {
                         }
                     }
                 }
-                case "add" -> mutateNumericVar(plugin, p, arg, true);
-                case "mul" -> mutateNumericVar(plugin, p, arg, false);
+                case "add" -> mutateNumericVar(plugin, p, menu, arg, true);
+                case "mul" -> mutateNumericVar(plugin, p, menu, arg, false);
                 case "pay" -> {
                     if (!execPay(plugin, p, arg)) return After.STAY;
                 }
@@ -207,6 +207,18 @@ public final class Actions {
                     } else {
                         JavaSession s = plugin.java() != null ? plugin.java().session(p) : null;
                         if (s != null) s.spinRoulette(arg);
+                    }
+                }
+                case "map" -> {
+                    // map:up / down / left / right / in / out / home — the page's big maps
+                    if (bedrock) {
+                        plugin.hudMap().bedrockMapAction(p, menu, arg);
+                        plugin.hudMap().keepViews(p);
+                        after = After.OPENED_OTHER;
+                        Sched.entityLater(plugin, p, 1, () -> plugin.open(p, menu, false));
+                    } else {
+                        JavaSession s = plugin.java() != null ? plugin.java().session(p) : null;
+                        if (s != null) s.mapAction(arg);
                     }
                 }
                 case "scroll" -> {
@@ -308,7 +320,22 @@ public final class Actions {
         }
     }
 
-    private static void mutateNumericVar(KaizerCorePlugin plugin, Player p, String arg, boolean addMode) {
+    /**
+     * A number for a variable that belongs to an Input box of the page stays inside that box's Min / Max
+     * (a -1 button on a quantity of 1 kept going to 0, -1 ... and buy / sell got a quantity under 1).
+     */
+    private static String clampToInput(MenuDef menu, String var, String value) {
+        MenuDef.Element in = findInputElement(menu, var);
+        if (in == null || "text".equals(in.inputType)) return value;
+        try {
+            double v = Double.parseDouble(value.trim().replace(",", ""));
+            return KaizerCorePlugin.formatNumber(Math.max(in.inputMin, Math.min(in.inputMax, v)));
+        } catch (NumberFormatException e) {
+            return value;
+        }
+    }
+
+    private static void mutateNumericVar(KaizerCorePlugin plugin, Player p, MenuDef menu, String arg, boolean addMode) {
         int eq = arg.indexOf('=');
         if (eq <= 0) return;
         String k = arg.substring(0, eq).trim();
@@ -318,7 +345,7 @@ public final class Actions {
             double cur = Double.parseDouble(curS.replace(",", ""));
             double val = Double.parseDouble(rhs.replace(",", ""));
             double next = addMode ? (cur + val) : (cur * val);
-            plugin.setSessionVar(p.getUniqueId(), k, KaizerCorePlugin.formatNumber(next));
+            plugin.setSessionVar(p.getUniqueId(), k, clampToInput(menu, k, KaizerCorePlugin.formatNumber(next)));
         } catch (NumberFormatException ignored) {}
     }
 
@@ -393,8 +420,11 @@ public final class Actions {
         if (!VaultHook.available()) return econFail(p, "&cVault + an economy plugin is required.");
         String[] parts = splitItemQtyPrice(plugin, p, arg);
         if (parts == null) return econFail(p, "&cInvalid buy syntax (expected buy:<item>:<qty>:<price>).");
-        int qty = Math.max(1, (int) Math.round(parseAmt(parts[1], 1)));
-        double price = Math.max(0, parseAmt(parts[2], 0));
+        // never round a bad amount into a free item / free money: -1 used to become 1 item for $0
+        int qty = (int) Math.round(parseAmt(parts[1], 1));
+        double price = parseAmt(parts[2], 0);
+        if (qty < 1) return econFail(p, "&cChoose an amount of at least 1.");
+        if (price < 0) return econFail(p, "&cInvalid price.");
         org.bukkit.inventory.ItemStack stack = Items.resolve(plugin, p, parts[0], false);
         if (stack == null) return econFail(p, "&cUnknown item: &f" + parts[0]);
         if (price > 0) {
@@ -411,8 +441,11 @@ public final class Actions {
         if (!VaultHook.available()) return econFail(p, "&cVault + an economy plugin is required.");
         String[] parts = splitItemQtyPrice(plugin, p, arg);
         if (parts == null) return econFail(p, "&cInvalid sell syntax (expected sell:<item>:<qty>:<price>).");
-        int qty = Math.max(1, (int) Math.round(parseAmt(parts[1], 1)));
-        double price = Math.max(0, parseAmt(parts[2], 0));
+        // never round a bad amount into a free item / free money: -1 used to become 1 item for $0
+        int qty = (int) Math.round(parseAmt(parts[1], 1));
+        double price = parseAmt(parts[2], 0);
+        if (qty < 1) return econFail(p, "&cChoose an amount of at least 1.");
+        if (price < 0) return econFail(p, "&cInvalid price.");
         org.bukkit.inventory.ItemStack stack = Items.resolve(plugin, p, parts[0], false);
         if (stack == null) return econFail(p, "&cUnknown item: &f" + parts[0]);
         int have = Items.count(p, stack);

@@ -10,7 +10,7 @@ description: Everything KaizerHUD Studio makes — cursor GUI menus (holograms f
 #  packetevents     locks the camera so the mouse moves a cursor; pauses the Bedrock HUD while other plugins' titles show
 #  PlaceholderAPI   %placeholders% in menus and the HUD; adds %kaizerbar_...%
 #  floodgate/Geyser Bedrock players get menus as forms, the HUD and the map
-softdepend: [Vault, PlaceholderAPI, packetevents, floodgate, Geyser-Spigot, ItemsAdder, Nexo, Oraxen, CraftEngine, ModelEngine, BetterModel]
+softdepend: [Vault, PlaceholderAPI, packetevents, floodgate, Geyser-Spigot, ItemsAdder, Nexo, Oraxen, CraftEngine, ModelEngine, BetterModel, Essentials, CMI, HuskHomes]
 
 commands:
   kcore:

@@ -151,6 +151,10 @@
         const errors = problems.filter(x => x.level === 'error');
         const warns = problems.filter(x => x.level !== 'error');
         const elCount = p.menus.reduce((n, m) => n + m.elements.length, 0);
+        const gp = window.GeyserPlatforms;
+        let geyserPlatform = gp ? gp.read() : (p.settings.geyserPlatform || 'spigot');
+        const bedrockDestOf = (plat) => gp ? gp.packPath(plat, `KaizerUI_${p.namespace}.mcpack`) : `plugins/Geyser-Spigot/packs/KaizerUI_${p.namespace}.mcpack`;
+        const geyserHintOf = (plat) => gp ? gp.get(plat).hint : "Drag this zip's plugins/ folder onto the server's plugins/ folder.";
         const body = `
             <div class="gs-summary">
               <div><span>Menus</span><b>${p.menus.length}</b></div>
@@ -158,12 +162,19 @@
               <div><span>Namespace</span><b>${esc(p.namespace)}</b></div>
               <div><span>Next pack version</span><b>${(M.int(p.packVersion, 0) || 0) + 1}</b></div>
             </div>
-            <p class="gs-muted">One zip with everything — drag its <b>plugins</b> folder onto the server's plugins folder.</p>
+            <p class="gs-muted" id="gs-geyser-hint">${esc(geyserHintOf(geyserPlatform))}</p>
             <ul class="gs-export-list">
               <li><b>plugins/KaizerCore/gui/</b> menus/*.yml + studio.yml</li>
-              <li><b>plugins/Geyser-Spigot/packs/KaizerUI_${esc(p.namespace)}.mcpack</b> Bedrock players (server form)</li>
+              <li><b id="gs-bedrock-dest">${esc(bedrockDestOf(geyserPlatform))}</b> Bedrock players (server form)</li>
               <li><b id="gs-java-dest"></b> Java players (menu pictures)</li>
             </ul>
+            <fieldset class="gs-fieldset" style="min-width:0">
+              <legend>Geyser server (shared with HUD Studio)</legend>
+              <div style="display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;align-items:center">
+                <label class="gs-muted" for="gs-geyser-platform" style="white-space:nowrap">Geyser on</label>
+                <select id="gs-geyser-platform" style="width:100%;min-width:0;max-width:100%;box-sizing:border-box">${gp ? gp.optionsHtml(geyserPlatform) : '<option value="spigot">Spigot / Paper / Purpur / Folia — plugins/Geyser-Spigot/packs/</option>'}</select>
+              </div>
+            </fieldset>
             <fieldset class="gs-fieldset">
               <legend>Java resource pack goes into</legend>
               ${Object.entries(GS.Export.PACK_HOSTS).map(([k, h]) => `<label class="gs-check"><input type="radio" name="gs-pack-host" value="${k}" ${(p.settings.packHost || 'itemsadder') === k ? 'checked' : ''}> <span><b>${esc(h.label)}</b> <em>— ${esc(h.apply)}</em></span></label>`).join('')}
@@ -183,15 +194,22 @@
                     host = x.value;
                     root.querySelector('#gs-java-dest').textContent = destOf(host);
                 }));
+                const gSel = root.querySelector('#gs-geyser-platform');
+                if (gSel) gSel.addEventListener('change', () => {
+                    geyserPlatform = gSel.value;
+                    root.querySelector('#gs-bedrock-dest').textContent = bedrockDestOf(geyserPlatform);
+                    root.querySelector('#gs-geyser-hint').textContent = geyserHintOf(geyserPlatform);
+                });
             }
         });
         if (!r || r.button !== 'export') return;
+        if (gp) geyserPlatform = gp.write(geyserPlatform);
         if (p.settings.packHost !== host) { p.settings.packHost = host; Doc.markDirty(); }
         let out;
         const before = { packUuids: p.packUuids, packVersion: p.packVersion };
         try {
             GS.toast('Building export…');
-            out = await GS.Export.build(p);
+            out = await GS.Export.build(p, { geyserPlatform });
         } catch (err) {
             Object.assign(p, before);
             GS.toast(err.message, 'error');
@@ -231,7 +249,7 @@
             <h4>What it makes</h4>
             <p>Mouse-driven menus for your server — no chest GUIs. One design works for both editions:</p>
             <ul>
-              <li><b>Java</b> — the KaizerUI plugin shows the menu as holograms (TextDisplay) in front of the player. With PacketEvents the camera locks and the mouse moves a cursor; left click presses, sneak leaves.</li>
+              <li><b>Java</b> — the KaizerCore plugin shows the menu as holograms (TextDisplay) in front of the player. With PacketEvents the camera locks and the mouse moves a cursor; left click presses, sneak leaves.</li>
               <li><b>Bedrock</b> — the menu opens as a server form (Geyser / Floodgate). The pack redraws the form with your layout, so the real mouse and touch work.</li>
             </ul>
             <h4>Build a menu</h4>

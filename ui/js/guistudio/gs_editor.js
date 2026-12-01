@@ -1227,6 +1227,67 @@
 
         /* ───────────── properties panel ───────────── */
 
+        /**
+         * Map element settings in plain words: what kind of map, how far it shows, where it is centred, how it
+         * looks, how sharp it is on each edition, and a short "how players use it". Every choice says what it does
+         * on Java and on Bedrock right under it.
+         */
+        mapPanel(e) {
+            const big = e.mapMode === 'world';
+            const bpc = M.int(e.mapBlocksPerCell, 2);
+            const view = big ? 24 : 32;   // Bedrock squares across (the most it draws without freezing)
+            const tiles = M.clamp(M.int(e.mapJavaTiles, 1), 1, 4);
+            const point = e.mapCenter === 'point';
+            const world = String(e.mapWorld || '');
+            const worldMode = world === '' ? 'own' : world === '{world}' ? 'link' : 'named';
+            const javaStep = Math.max(1, Math.floor(bpc / 2));
+            const javaDots = tiles * 64;
+            const near = [[1, 'Very close'], [2, 'Close'], [4, 'Medium'], [8, 'Far'], [16, 'Very far']].filter(o => big || o[0] <= 8);
+            const sub = (t) => `<div class="gs-map-sub">${t}</div>`;
+            const say = (t) => `<div class="gs-hint">${t}</div>`;
+            let h = `<div class="gs-section"><div class="gs-sec-head">Map (KaizerCore)</div>`;
+            // 1. kind
+            h += sub('1. Kind of map');
+            h += `<div class="gs-map-kinds">
+                    <button type="button" class="gs-map-kind ${big ? '' : 'on'}" data-map-kind="area"><b>Small map</b><span>the area around the player</span></button>
+                    <button type="button" class="gs-map-kind ${big ? 'on' : ''}" data-map-kind="world"><b>World map</b><span>players move it · homes · worlds</span></button>
+                  </div>`;
+            // 2. how far
+            h += sub('2. How far it shows');
+            h += this.field('Distance', 'mapBlocksPerCell', bpc, { type: 'select', wide: true, options: near.map(([n, t]) => {
+                const js = Math.max(1, Math.floor(n / 2));
+                return [n, `${t} — Bedrock ${view * n} blocks · Java ${js === 1 ? 'every block' : js + ' blocks per dot'}`];
+            }) });
+            h += say(`Bedrock: ${view * bpc} × ${view * bpc} blocks · Java: ${javaStep === 1 ? 'every block' : javaStep + ' blocks per dot'}, about ${javaDots * javaStep} blocks across${big ? ' (players can zoom)' : ''}`);
+            // 3. where
+            h += sub('3. Where');
+            h += this.field('Centre on', 'mapCenter', point ? 'point' : 'player', { type: 'select', wide: true, options: [['player', 'The player (follows them)'], ['point', 'A fixed spot (X / Z)']] });
+            if (point) h += `<div class="gs-grid2">${this.field('X', 'mapX', e.mapX || 0, { type: 'number', step: 1 })}${this.field('Z', 'mapZ', e.mapZ || 0, { type: 'number', step: 1 })}</div>`;
+            if (big || point) {
+                h += this.field('World', 'mapWorldMode', worldMode, { type: 'select', wide: true, options: [['own', 'The player\'s world'], ['link', 'Chosen by the button that opens this page'], ['named', 'One world by name…']] });
+                if (worldMode === 'named') h += this.field('World name', 'mapWorld', world, { wide: true, placeholder: 'world_nether' });
+                if (worldMode === 'link') h += say('A button opens this page with <code>open:' + esc(this.menu().id) + '?world=world_nether</code> — the World Map template has them ready.');
+            }
+            // 4. look
+            h += sub('4. Look');
+            h += `<div class="gs-grid2">${this.field('Shape', 'mapShape', e.mapShape === 'circle' ? 'circle' : 'square', { type: 'select', options: [['square', 'Square'], ['circle', 'Round']] })}${this.field('Frame colour', 'mapBorderColor', e.mapBorderColor || '#d9d9d9', { type: 'color' })}</div>`;
+            h += `<div class="gs-grid2">${this.field('Unexplored colour', 'mapBgColor', e.mapBgColor || '#000000', { type: 'color' })}${this.field('Unexplored opacity', 'mapBgAlpha', e.mapBgAlpha == null ? 0.45 : e.mapBgAlpha, { type: 'number', step: 0.05, min: 0, max: 1 })}</div>`;
+            h += this.field('Frame', 'mapBorder', e.mapBorder !== false, { type: 'checkbox' });
+            // 5. sharpness
+            h += sub('5. Sharpness');
+            h += this.field('Java', 'mapJavaTiles', tiles, { type: 'select', wide: true, options: [[1, 'Normal — 64 dots'], [2, 'Sharp — 128 dots'], [3, 'Very sharp — 192 dots'], [4, 'Full-screen — 256 dots (fills wide boxes)']] });
+            h += say(`Bedrock: ${view} × ${view} squares — the most it can draw without the form freezing. To see further on Bedrock, pick a longer Distance (or add zoom buttons: map:out).`);
+            // how players use it
+            h += sub('How players use it');
+            h += `<div class="gs-map-use">${big
+                ? `<div><b>Java</b> click the map to grab it → move the mouse to drag → click to let go (a click without moving = back to you) · scroll = zoom</div>
+                   <div><b>Bedrock</b> the bars under and right of the map move the view</div>
+                   <div><b>Homes</b> show as orange pins · list them with <code>{home_1}</code> … and <code>player:home {home_1}</code></div>`
+                : `<div><b>Java &amp; Bedrock</b> shows the land around the player when the page opens (a button that reopens the page refreshes it)</div>`}
+                   <div class="gs-hint">Only places someone has walked past show. Needs KaizerCore on Paper.</div></div>`;
+            return h + '</div>';
+        },
+
         field(label, key, value, opts) {
             opts = opts || {};
             const type = opts.type || 'text';
@@ -1484,15 +1545,31 @@
             img.style.cssText = 'width:100%;height:100%;image-rendering:pixelated;display:block;';
             inner.appendChild(img);
             if (e.mapCenter !== 'point') {
-                const dot = document.createElement('span');
-                dot.style.cssText = 'position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;background:#ff3030;';
-                inner.appendChild(dot);
+                // the player arrow (in game it turns the way the player faces)
+                const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                arrow.setAttribute('viewBox', '0 0 32 32');
+                arrow.style.cssText = 'position:absolute;left:45.3%;top:45.3%;width:9.4%;height:9.4%;pointer-events:none;';
+                arrow.innerHTML = '<path d="M16 3 L26 28 L16 22 L6 28 Z" fill="#fff" stroke="#1e1e1e" stroke-width="2" stroke-linejoin="round"/>';
+                inner.appendChild(arrow);
             }
             if (circle) {
                 // as in game (gs_export bedrockMap): map inside 88.7% of the box, a ring covers 88.7%..103%
                 inner.style.inset = '5.65%';
                 inner.style.boxShadow = `0 0 0 ${(0.0722 * e.w).toFixed(2)}px ${e.mapBorder !== false ? (e.mapBorderColor || '#d9d9d9') : (e.mapBgColor || '#000000')}`;
             } else if (e.mapBorder !== false) inner.style.boxShadow = `0 0 0 2px ${e.mapBorderColor || '#d9d9d9'}`;
+            if (e.mapMode === 'world') {
+                // as exported: map box, then a 2 px gap and the 7 px position bars (5 each) under and right of it
+                inner.style.inset = '0 9px 9px 0';
+                inner.style.borderRadius = '0';
+                const bars = document.createElement('div');
+                bars.style.cssText = 'position:absolute;inset:0;pointer-events:none;';
+                for (let j = 0; j < 5; j++) {
+                    const on = j === 2 ? (e.mapBorderColor || '#d9d9d9') : 'rgba(38,46,61,0.9)';
+                    bars.insertAdjacentHTML('beforeend', `<span style="position:absolute;bottom:0;height:7px;left:calc((100% - 9px) * ${j / 5} + 1px);width:calc((100% - 9px) / 5 - 2px);background:${on}"></span>`
+                        + `<span style="position:absolute;right:0;width:7px;top:calc((100% - 9px) * ${j / 5} + 1px);height:calc((100% - 9px) / 5 - 2px);background:${on}"></span>`);
+                }
+                d.appendChild(bars);
+            }
             d.appendChild(inner);
         },
 
@@ -1585,14 +1662,7 @@
                           <div class="gs-grid2">${this.field('Scale 3D', 'scale3d', e.scale3d || 1, { type: 'number', step: 0.1, min: 0.1, max: 10 })}${this.field('Angle (°)', 'angle', e.angle || 0, { type: 'number', step: 5 })}</div>
                           <div class="gs-grid2">${this.field('Spin (Java)', 'spin', !!e.spin, { type: 'checkbox' })}${e.spin ? this.field('Spin (° / s)', 'spinSpeed', e.spinSpeed || 45, { type: 'number', step: 5, min: 1 }) : '<div></div>'}</div></div>`;
                 }
-                if (e.type === 'map') {
-                    h += `<div class="gs-section"><div class="gs-sec-head">Map (KaizerCore)</div>
-                          <div class="gs-grid2">${this.field('Centre', 'mapCenter', e.mapCenter || 'player', { type: 'select', options: [['player', 'On the player'], ['point', 'A fixed point']] })}${this.field('Area', 'mapBlocksPerCell', e.mapBlocksPerCell || 2, { type: 'select', options: [[1, '32 blocks'], [2, '64 blocks'], [4, '128 blocks'], [8, '256 blocks']] })}</div>
-                          ${e.mapCenter === 'point' ? `${this.field('World (empty = the player\'s)', 'mapWorld', e.mapWorld || '', { wide: true, placeholder: 'world' })}<div class="gs-grid2">${this.field('X', 'mapX', e.mapX || 0, { type: 'number', step: 1 })}${this.field('Z', 'mapZ', e.mapZ || 0, { type: 'number', step: 1 })}</div>` : ''}
-                          <div class="gs-grid2">${this.field('Shape', 'mapShape', e.mapShape || 'square', { type: 'select', options: [['square', 'Square'], ['circle', 'Circle']] })}${this.field('Frame', 'mapBorder', e.mapBorder !== false, { type: 'checkbox' })}</div>
-                          <div class="gs-grid3">${this.field('Background', 'mapBgColor', e.mapBgColor || '#000000', { type: 'color' })}${this.field('Opacity', 'mapBgAlpha', e.mapBgAlpha == null ? 0.45 : e.mapBgAlpha, { type: 'number', step: 0.05, min: 0, max: 1 })}${this.field('Frame colour', 'mapBorderColor', e.mapBorderColor || '#d9d9d9', { type: 'color' })}</div>
-                          <div class="gs-muted small">32 x 32 cells, drawn by the server when the page opens (press a button that reopens the page to refresh). Bedrock players see it now; Java comes later. Needs KaizerCore on Paper.</div></div>`;
-                }
+                if (e.type === 'map') h += this.mapPanel(e);
                 if (e.type === 'input') {
                     h += `<div class="gs-section"><div class="gs-sec-head">Interactive Input (Java + Bedrock)</div>
                           <div class="gs-grid2">${this.field('Variable name', 'varName', e.varName || 'qty', { placeholder: 'qty' })}${this.field('Input type', 'inputType', e.inputType || 'number', { type: 'select', options: [['number', 'Number'], ['slider', 'Slider'], ['text', 'Text']] })}</div>
@@ -2029,6 +2099,21 @@
             if (key === 'hitboxH') { e.hitboxH = M.clamp(M.num(val, 2), 0.2, 8); return this.changed(); }
             if (key === 'min' || key === 'max') { e[key] = M.num(val, e[key]); return this.changed(); }
             if (key === 'step') { e.step = Math.max(0.01, M.num(val, 1)); return this.changed(); }
+            if (e.type === 'map') {
+                if (key === 'mapWorldMode') {
+                    e.mapWorld = val === 'link' ? '{world}' : val === 'named' ? (e.mapWorld && e.mapWorld !== '{world}' ? e.mapWorld : 'world') : '';
+                    return this.changed();
+                }
+                if (['mapBlocksPerCell', 'mapViewCells', 'mapJavaTiles', 'mapX', 'mapZ'].includes(key)) { e[key] = M.int(val, e[key]); return this.changed(); }
+                if (key === 'mapBgAlpha') { e.mapBgAlpha = M.clamp(M.num(val, 0.45), 0, 1); return this.changed(); }
+                if (key === 'mapMode') {
+                    e.mapMode = val === 'world' ? 'world' : 'area';
+                    if (e.mapMode === 'area' && M.int(e.mapBlocksPerCell, 2) > 8) e.mapBlocksPerCell = 8;
+                    // a world map opened from a world button shows that world
+                    if (e.mapMode === 'world' && !e.mapWorld) e.mapWorld = '{world}';
+                    return this.changed();
+                }
+            }
             if (key === 'varName') { e.varName = String(val || 'qty').trim(); return this.changed(); }
             if (key === 'spinStyle') {
                 e.spinStyle = val;
@@ -3005,6 +3090,8 @@
                     }
                     return;
                 }
+                const kind = ev.target.closest('[data-map-kind]');
+                if (kind) return this.applyField('mapMode', kind.dataset.mapKind, false);
                 const pick = ev.target.closest('[data-pick]');
                 if (pick) return this.setImage(pick.dataset.pick);
                 const gpick = ev.target.closest('[data-gen-pick]');

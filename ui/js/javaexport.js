@@ -291,7 +291,51 @@
             } else if (el.type === 'nameplate') {
                 notes.push(`"${base.name}": nameplates are Bedrock-only — skipped`);
             } else if (el.type === 'minimap') {
-                notes.push(`"${base.name}": the minimap is Bedrock-only (KaizerCore) — skipped`);
+                if (items.some((i) => i.kind === 'minimap')) { notes.push(`"${base.name}": only the first Minimap is drawn — skipped`); continue; }
+                // BetterHud bitmap <image:...> and <space:...> stay exact 1:1 pixels only at scale: 1.
+                // Pick integer cell size k (1..8) and even grid count n (16..64) so s = n * k matches Size (px) closely.
+                const wantN = [32, 40, 48].includes(+el.mapCells) ? +el.mapCells : 32;
+                const [w, h] = (pos.size || el.size || [96, 96]).map((v) => +v || 96);
+                const rawSize = Math.min(w, h);
+                const s0 = Math.max(16, Math.min(240, Math.round(rawSize)));
+                let best = null;
+                for (let kTry = 1; kTry <= 8; kTry++) {
+                    const nTry = Math.max(16, Math.min(64, 2 * Math.round(s0 / (2 * kTry))));
+                    const sTry = nTry * kTry;
+                    if (sTry > 240) continue;
+                    const err = Math.abs(sTry - s0);
+                    const nDiff = Math.abs(nTry - wantN);
+                    const score = err * 100 + nDiff;
+                    if (!best || score < best.score) best = { k: kTry, n: nTry, s: sTry, score };
+                }
+                const { k, n, s } = best || { k: 2, n: wantN, s: wantN * 2 };
+                const b = screenBox(pos, w, h);
+                b.x += (w - s) / 2; b.y += (h - s) / 2; b.w = s; b.h = s;
+                if (rawSize > 240) notes.push(`"${base.name}": Java BetterHud minimap capped at 240 px (256 px atlas limit)`);
+                items.push({
+                    ...base, kind: 'minimap', box: b, n, k, s,
+                    circle: el.mapShape === 'circle',
+                    step: [1, 2, 4].includes(+el.mapBlocksPerCell) ? +el.mapBlocksPerCell : 2,
+                    bg: Array.isArray(el.mapBgColor) ? el.mapBgColor : [0, 0, 0],
+                    bgAlpha: el.mapBgAlpha === undefined ? 0.45 : Math.max(0, Math.min(1, +el.mapBgAlpha)),
+                    border: el.mapBorder !== false,
+                    borderColor: Array.isArray(el.mapBorderColor) ? el.mapBorderColor : [0.85, 0.85, 0.85],
+                    ringWidth: el.mapRingWidth, ringOut: el.mapRingOut,
+                    frameImage: typeof el.mapFrameImage === 'string' && el.mapFrameImage ? el.mapFrameImage : null,
+                    framePad: el.mapFramePad === undefined ? 6 : Math.max(0, +el.mapFramePad || 0),
+                });
+            }
+        }
+        // a box measured from the far side of the screen moves on screens wider / taller than 480 x 270 (GUI scale
+        // 1-3 on a big monitor): say which anchor keeps it in place
+        const third = (v, size) => Math.max(0, Math.min(2, Math.floor(v / (size / 3))));
+        const names = [['top_left', 'top_middle', 'top_right'], ['middle_left', 'center', 'middle_right'], ['bottom_left', 'bottom_middle', 'bottom_right']];
+        for (const it of items) {
+            if (!it.box) continue;
+            // left / right only: the height of the screen changes much less
+            const col = third(it.box.x + it.box.w / 2, W), row = Math.round(it.box.fy * 2);
+            if (col !== Math.round(it.box.fx * 2)) {
+                notes.push(`"${it.name}": anchored ${it.box.anchor} but it sits on the ${['left', 'middle', 'right'][col]} — on a wider screen (GUI scale 1-2) it moves away; set its anchor to ${names[row][col]} (it keeps its place)`);
             }
         }
         return { items, notes };
@@ -470,6 +514,119 @@
         return isNumber(v) ? Number(v) : v;
     }
 
+    /* ───────────── Minimap (drawn by KaizerCore through BetterHud) ─────────────
+       KaizerCore's %kaizercore_minimap_<n>_<s|c>_<blocks>_<px>_<row>% gives each row of the map as MiniMessage:
+       runs of one colour as the text pictures kzm1..kzm<n> (that many cells wide) + <space:-1>, empty places as
+       <space:..>. One BetterHud text per row (row r at y + r·px), the arrow (%kaizercore_minimap_arrow% → kza_a..p)
+       in the middle, the background under and the ring / frame over them, all shown while
+       %kaizercore_minimap_on% is true. A text picture sits with its bottom on the 16 px text line: y − (16 − h). */
+    const MAP_FONT_LINE = 16;
+    const rgbCss = (c, a) => `rgba(${c.slice(0, 3).map((v) => Math.round(Math.max(0, Math.min(1, +v || 0)) * 255)).join(',')},${a === undefined ? 1 : a})`;
+
+    async function minimapParts(it, ns, helper) {
+        const dir = `${ns}/kzmap`;
+        const files = [];
+        const textImages = {};
+        const images = {};
+        const add = (name, base64) => files.push({ path: `BetterHud/assets/${dir}/${name}.png`, base64 });
+        const { n, k, s } = it;
+        for (let len = 1; len <= n; len++) {
+            add(`kzm_${len}`, await helper.draw(len * k, k, (ctx) => { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, len * k, k); }));
+            textImages[`kzm${len}`] = { name: `${dir}/kzm_${len}.png` };
+        }
+        // the player: an arrow turned 16 ways (a = north, clockwise)
+        const a = Math.max(9, 3 * k);
+        for (let d = 0; d < 16; d++) {
+            const letter = String.fromCharCode(97 + d);
+            add(`kza_${letter}`, await helper.draw(a, a, (ctx) => {
+                ctx.imageSmoothingEnabled = true;
+                ctx.translate(a / 2, a / 2);
+                ctx.rotate(d * Math.PI / 8);
+                const u = a / 32;
+                ctx.beginPath();
+                ctx.moveTo(0, -13 * u); ctx.lineTo(10 * u, 12 * u); ctx.lineTo(0, 6 * u); ctx.lineTo(-10 * u, 12 * u); ctx.closePath();
+                ctx.fillStyle = '#fff'; ctx.fill();
+                ctx.lineWidth = Math.max(1, 2 * u); ctx.strokeStyle = '#1e1e1e'; ctx.lineJoin = 'round'; ctx.stroke();
+            }));
+            textImages[`kza_${letter}`] = { name: `${dir}/kza_${letter}.png` };
+        }
+        // home pins: one picture, defined once per row of the map (kzpin_<row>, moved down to that row) so one line
+        // of text can put them anywhere — KaizerCore's %kaizercore_minimap_pins% (JavaHudMap: same pin size)
+        const ps = Math.max(9, Math.round(2.8 * k));
+        add('pin', await helper.draw(ps, ps, (ctx) => {
+            ctx.imageSmoothingEnabled = true;
+            const u = ps / 32;
+            ctx.scale(u, u);
+            ctx.beginPath();
+            ctx.arc(16, 12, 9.5, Math.PI * 0.82, Math.PI * 0.18);
+            ctx.lineTo(16, 30);
+            ctx.closePath();
+            ctx.fillStyle = '#ff961e'; ctx.fill();
+            ctx.lineWidth = 2.4; ctx.strokeStyle = '#28180a'; ctx.lineJoin = 'round'; ctx.stroke();
+            ctx.beginPath(); ctx.arc(16, 12, 3.6, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill();
+        }));
+        for (let r = 0; r < n; r++) textImages[`kzpin_${r}`] = { name: `${dir}/pin.png`, y: Math.round(r * k + k / 2 - ps) };
+        const half = s / 2;
+        const inCircle = (x, y, r) => (x + 0.5 - half) ** 2 + (y + 0.5 - half) ** 2 <= r * r;
+        // background (the colour of places not seen yet)
+        let bg = null;
+        if (it.bgAlpha > 0) {
+            add('bg', await helper.draw(s, s, (ctx) => {
+                ctx.fillStyle = rgbCss(it.bg, it.bgAlpha);
+                for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) if (!it.circle || inCircle(x, y, half)) ctx.fillRect(x, y, 1, 1);
+            }));
+            images[`${ns}_kzmap_bg`] = { type: 'single', file: `${dir}/bg.png` };
+            bg = { id: `${ns}_kzmap_bg`, dx: 0, dy: 0 };
+        }
+        // frame: the user's picture, else a ring for a circle, else an outline
+        let frame = null;
+        if (it.frameImage) {
+            const fs = Math.round(s + it.framePad);
+            const b64 = await helper.prepare(it.frameImage, fs, fs, null);
+            const bb = helper.bbox ? await helper.bbox('data:image/png;base64,' + b64, 0, 0, fs, fs) : null;
+            const off = -Math.round(it.framePad / 2);
+            if (bb) {
+                add('frame', await helper.crop('data:image/png;base64,' + b64, bb.x, bb.y, bb.w, bb.h));
+                frame = { dx: off + bb.x, dy: off + bb.y };
+            } else {
+                add('frame', b64);
+                frame = { dx: off, dy: off };
+            }
+        } else if (it.circle) {
+            // as HUD Studio's ring: Ring Width / Ring Size in px (default 2.7 / 0.7 cells)
+            const out = it.ringOut !== undefined ? Math.max(0, +it.ringOut) : 0.7 * k;
+            const width = it.ringWidth !== undefined ? Math.max(0.5, +it.ringWidth) : 2.7 * k;
+            const D = Math.round(s + 2 * out), R = D / 2, Ri = Math.max(1, R - width);
+            const col = rgbCss(it.border ? it.borderColor : it.bg, 1);
+            add('frame', await helper.draw(D, D, (ctx) => {
+                ctx.fillStyle = col;
+                for (let y = 0; y < D; y++) for (let x = 0; x < D; x++) {
+                    const d = Math.hypot(x + 0.5 - R, y + 0.5 - R);
+                    if (d <= R && d >= Ri) ctx.fillRect(x, y, 1, 1);
+                }
+            }));
+            frame = { dx: -Math.round(out), dy: -Math.round(out) };
+        } else if (it.border) {
+            add('frame', await helper.draw(s + 4, s + 4, (ctx) => {
+                ctx.fillStyle = rgbCss(it.borderColor, 1);
+                ctx.fillRect(0, 0, s + 4, 2); ctx.fillRect(0, s + 2, s + 4, 2); ctx.fillRect(0, 0, 2, s + 4); ctx.fillRect(s + 2, 0, 2, s + 4);
+            }));
+            frame = { dx: -2, dy: -2 };
+        }
+        if (frame) {
+            images[`${ns}_kzmap_frame`] = { type: 'single', file: `${dir}/frame.png` };
+            frame.id = `${ns}_kzmap_frame`;
+        }
+        return { files, textImages, images, bg, frame, arrow: a, pin: ps };
+    }
+
+    /** the Minimap's entries: shown while KaizerCore says the map is on (and the element's own conditions) */
+    function mapConditions(vis) {
+        const out = { 1: { first: 'papi:kaizercore_minimap_on', second: "'true'", operation: '==' } };
+        if (vis) Object.values(betterCondition(vis)).forEach((c, i) => { out[i + 2] = c; });
+        return out;
+    }
+
     async function buildBetterHud(project, opts, helper) {
         const ns = opts.ns;
         const { items, notes } = collect(project, opts);
@@ -482,6 +639,8 @@
         const huds = {};
         const heads = {};
         const font = `${ns}_font`;
+        const mapFont = `${ns}_map`;
+        let mapTextImages = null;
         const hudIds = [];
         const groupIds = new Set();
         const layoutNames = new Set();
@@ -493,14 +652,15 @@
             const byAnchor = new Map();
             for (const it of items.filter((i) => i.group === group)) {
                 const a = it.box ? it.box.anchor : it.anchor;
-                if (!byAnchor.has(a)) byAnchor.set(a, []);
-                byAnchor.get(a).push(it);
+                const key = it.kind === 'minimap' ? `${a}__minimap` : a;
+                if (!byAnchor.has(key)) byAnchor.set(key, { anchor: a, suffix: it.kind === 'minimap' ? 'minimap' : a, list: [] });
+                byAnchor.get(key).list.push(it);
             }
             const hud = { layouts: {} };
             let li = 1;
-            for (const [anchor, list] of byAnchor) {
+            for (const { anchor, suffix, list } of byAnchor.values()) {
                 const [fx, fy] = frac(anchor);
-                const lname = uniq(layoutNames, `${hudId}_${anchor}`);
+                const lname = uniq(layoutNames, `${hudId}_${suffix}`);
                 // left/left: no automatic line shift (default offset CENTER moves by −widest/2)
                 const layout = { align: 'left', offset: 'left' };
                 const imgs = {};
@@ -574,6 +734,37 @@
                         if (it.xp) entry.pattern = (it.color ? `<${it.color}>` : '') + '[level]';
                         if (it.vis) entry.conditions = betterCondition(it.vis);
                         texts[nt++] = entry;
+                    } else if (it.kind === 'minimap') {
+                        const m = await minimapParts(it, ns, helper);
+                        files.push(...m.files);
+                        Object.assign(images, m.images);
+                        mapTextImages = m.textImages;
+                        const x0 = ri(it.box.x - ox) + JAVA_X_NUDGE, y0 = ri(it.box.y - oy);
+                        const conditions = mapConditions(it.vis);
+                        const extra = it.alpha < 1 ? { opacity: r1(it.alpha) } : {};
+                        if (m.bg) imgs[ni++] = { name: m.bg.id, x: x0, y: y0, layer: it.layer, conditions, ...extra };
+                        for (let r = 0; r < it.n; r++) {
+                            texts[nt++] = {
+                                name: mapFont,
+                                pattern: `[papi:kaizercore_minimap_${it.n}_${it.circle ? 'c' : 's'}_${it.step}_${it.k}_${r}]`,
+                                x: x0, y: y0 + r * it.k - (MAP_FONT_LINE - it.k), scale: 1, align: 'left', layer: it.layer + 1,
+                                'disable-number-format': true, conditions, ...extra,
+                            };
+                        }
+                        // home pins over the land, under the frame and the arrow
+                        texts[nt++] = {
+                            name: mapFont, pattern: '[papi:kaizercore_minimap_pins]',
+                            x: x0, y: y0 - (MAP_FONT_LINE - m.pin), scale: 1, align: 'left', layer: it.layer + 2, conditions, ...extra,
+                        };
+                        if (m.frame) imgs[ni++] = { name: m.frame.id, x: x0 + m.frame.dx, y: y0 + m.frame.dy, layer: it.layer + 3, conditions, ...extra };
+                        // the player stands in cell n/2 (of 0..n-1)
+                        const mid = (it.n / 2 + 0.5) * it.k;
+                        texts[nt++] = {
+                            name: mapFont, pattern: '[papi:kaizercore_minimap_arrow]',
+                            x: x0 + ri(mid - m.arrow / 2), y: y0 + ri(mid - m.arrow / 2) - (MAP_FONT_LINE - m.arrow), scale: 1, align: 'left',
+                            layer: it.layer + 4, conditions, ...extra,
+                        };
+                        notes.push(`"${it.name}": drawn by KaizerCore through BetterHud (needs PlaceholderAPI, and minimap.enabled: true in KaizerCore's config.yml); those Java players get no off-hand map`);
                     } else if (it.kind === 'head') {
                         const hid = `${ns}_head_${it.pixel}`;
                         heads[hid] = { pixel: it.pixel };
@@ -596,7 +787,9 @@
         files.push({ path: `BetterHud/huds/${ns}.yml`, text: head + yaml(huds) });
         files.push({ path: `BetterHud/layouts/${ns}.yml`, text: head + yaml(layouts) });
         files.push({ path: `BetterHud/images/${ns}.yml`, text: head + yaml(images) });
-        files.push({ path: `BetterHud/texts/${ns}.yml`, text: head + yaml({ [font]: { 'merge-default-bitmap': true, scale: 16 } }) });
+        const textFonts = { [font]: { 'merge-default-bitmap': true, scale: 16 } };
+        if (mapTextImages) textFonts[mapFont] = { 'merge-default-bitmap': true, scale: MAP_FONT_LINE, images: mapTextImages };
+        files.push({ path: `BetterHud/texts/${ns}.yml`, text: head + yaml(textFonts) });
         if (Object.keys(heads).length) files.push({ path: `BetterHud/heads/${ns}.yml`, text: head + yaml(heads) });
 
         const host = opts.host || 'none';
@@ -649,7 +842,13 @@
 
     async function buildMythicHud(project, opts, helper) {
         const ns = opts.ns;
-        const { items, notes } = collect(project, opts);
+        const all = collect(project, opts);
+        const notes = all.notes;
+        const items = all.items.filter((i) => {
+            if (i.kind !== 'minimap') return true;
+            notes.push(`"${i.name}": the Java HUD map is drawn through BetterHud only — MythicHUD players get the off-hand map from KaizerCore`);
+            return false;
+        });
         const files = [];
         files.push(...await pictures(items, helper, `MythicHUD/textures/${ns}`, false));
         const layouts = {};
@@ -777,8 +976,10 @@
         L.push(`KaizerHUD Studio — Java HUD export`);
         L.push(`Plugin: ${plugin === 'betterhud' ? 'BetterHud' : 'MythicHUD'} · Resource pack: ${hostName} · Namespace: ${ns}`);
         L.push('');
+        const gp = (typeof window !== 'undefined' && window.GeyserPlatforms) ? window.GeyserPlatforms.get(opts.geyserPlatform) : null;
+        const gNote = gp && gp.id !== 'spigot' ? ` (${gp.hint})` : '';
         L.push(opts.inOutputZip
-            ? '1. Stop the server and drop every folder inside output.zip\'s plugins/ folder into the server\'s plugins/ folder (GeyserMC/ is for the Geyser server).'
+            ? `1. Stop the server and drop every folder inside this zip's plugins/ folder into the server's plugins/ folder.${gNote}`
             : '1. Stop the server and drop every folder of this zip into the server\'s plugins/ folder.');
         if (plugin === 'betterhud') {
             L.push('   (BetterHud/config.yml is replaced — back up yours first.)');
@@ -871,6 +1072,12 @@
         async blank(w, h) {
             return b64Of(canvasOf(w, h).c);
         },
+        /** a picture drawn by draw(ctx) on a w x h canvas */
+        async draw(w, h, draw) {
+            const { c, ctx } = canvasOf(w, h);
+            draw(ctx);
+            return b64Of(c);
+        },
         async size(data) {
             const img = await loadImage(data);
             return { w: img.width, h: img.height };
@@ -954,7 +1161,7 @@
                 ${groups.map((g) => `<label><input type="checkbox" data-group="${esc(g)}" checked /> ${esc(g)}</label>`).join('') || '<span class="kz-note">The project is empty</span>'}
             </div>
             <div id="je-notes"></div>
-            <div class="kz-note" style="margin-top:6px">Java 1.20.2+ · saved inside output.zip (plugins/ + README_KaizerHUD_Java.txt) · check positions in game once.</div>`;
+            <div class="kz-note" style="margin-top:6px">Java 1.20.2+ · saved inside the same zip (plugins/ + README_KaizerHUD_Java.txt) · check positions in game once.</div>`;
     }
 
     function readOpts() {

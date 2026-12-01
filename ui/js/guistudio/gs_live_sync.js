@@ -1,6 +1,6 @@
 /* ========================================
    GUI Studio — KaizerLive Sync
-   Send menus to the KaizerUI plugin while you edit.
+   Send menus to the KaizerCore plugin while you edit.
    - Draft (auto-sync / Push draft): only players with kaizerui.live see it, in place, at once.
      Changed pictures go to them as a temporary pack first (no export, no /iazip).
    - Publish: everyone gets it — menus + backups on the server, the Java pack into the pack host's folder

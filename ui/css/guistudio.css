@@ -347,6 +347,18 @@ body.gs-body { overflow: hidden; }
 .ghost-btn.danger:hover { color: var(--bad); border-color: rgba(229, 83, 75, .6); }
 .gs-section.gs-note { display: block; font-size: 11px; color: var(--ink-dim); line-height: 1.6; }
 
+/* Map element settings (gs_editor.js mapPanel) */
+.gs-map-sub { margin-top: 4px; font-size: 11px; font-weight: 600; color: var(--ink); }
+.gs-map-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.gs-map-kind { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 7px 8px; text-align: left;
+    background: var(--bg-input, rgba(255,255,255,.03)); border: 1px solid var(--line-soft, #3a3a3a); border-radius: 6px; color: var(--ink); cursor: pointer; font: inherit; }
+.gs-map-kind b { font-size: 12px; }
+.gs-map-kind span { font-size: 10.5px; color: var(--ink-faint); line-height: 1.35; }
+.gs-map-kind:hover { border-color: var(--blue-line, #3a8ee6); }
+.gs-map-kind.on { border-color: var(--blue, #3a8ee6); background: rgba(58, 142, 230, .14); }
+.gs-map-use { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--ink-dim); line-height: 1.5; }
+.gs-map-use b { color: var(--ink); margin-right: 4px; }
+
 .gs-layer-list { flex: 1; }
 .gs-layer-list li {
     display: flex; align-items: center; gap: 6px;

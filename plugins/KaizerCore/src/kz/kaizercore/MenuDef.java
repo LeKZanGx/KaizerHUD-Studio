@@ -110,8 +110,12 @@ public final class MenuDef {
         /** Bedrock picture Studio packed for this item (bedrock-texture), "" = work it out from the item */
         public final String bedrockTexture;
         /** Map: centred on the player ("player") or a fixed point ("point": mapWorld, mapX, mapZ); blocks per cell */
-        public final String mapCenter, mapWorld;
-        public final int mapX, mapZ, mapBlocksPerCell;
+        public final String mapCenter, mapWorld, mapMode, mapShape, mapBgColor, mapBorderColor;
+        public final boolean mapBorder;
+        public final double mapBgAlpha;
+        public final int mapX, mapZ, mapBlocksPerCell, mapViewCells, mapDataCells;
+        /** Java: the map as tiles x tiles pictures of 64 x 64 (1..4; GUI Studio "Java detail") */
+        public final int mapJavaTiles;
         /** Animated picture: every frame laid out like {@link #tiles} (empty = still picture) */
         public final List<List<Tile>> frames;
         public final double fps;
@@ -256,7 +260,19 @@ public final class MenuDef {
             this.mapWorld = str(m.get("map-world"), "").trim();
             this.mapX = num(m.get("map-x"), 0);
             this.mapZ = num(m.get("map-z"), 0);
-            this.mapBlocksPerCell = Math.max(1, Math.min(8, num(m.get("map-blocks-per-cell"), 2)));
+            this.mapBlocksPerCell = Math.max(1, Math.min(16, num(m.get("map-blocks-per-cell"), 2)));
+            this.mapMode = str(m.get("map-mode"), "area").trim();
+            this.mapShape = str(m.get("map-shape"), "square").trim();
+            this.mapBgColor = str(m.get("map-bg-color"), "#000000").trim();
+            this.mapBgAlpha = dbl(m.get("map-bg-alpha"), 0.45);
+            this.mapBorder = !"false".equalsIgnoreCase(str(m.get("map-border"), "true").trim());
+            this.mapJavaTiles = Math.max(1, Math.min(4, num(m.get("map-java-tiles"), 1)));
+            this.mapBorderColor = str(m.get("map-border-color"), "#d9d9d9").trim();
+            int view = num(m.get("map-view-cells"), 32);
+            this.mapViewCells = view >= 40 ? 40 : view >= 32 ? 32 : 24;
+            // cells across the big map's data (GUI Studio bigMapSize: 24 -> 32, else 2 x view)
+            int data = num(m.get("map-data-cells"), mapViewCells == 24 ? 32 : 2 * mapViewCells);
+            this.mapDataCells = Math.max(mapViewCells, Math.min(96, data));
             this.tooltip = str(m.get("tooltip"), "");
             List<List<Tile>> fr = new ArrayList<>();
             if (m.get("frames") instanceof List<?> list) {
@@ -394,6 +410,8 @@ public final class MenuDef {
         public final String font;
         /** Font of Player Head / Model pixels (see {@link Skins}) */
         public final String skinFont;
+        /** Java map font (64 x 64 pictures and an arrow, see MapText); empty for an export older than it */
+        public final String mapFont;
         public final String cursorGlyph;
         public final int cursorAscent, cursorW, cursorH, hotX, hotY;
         public final boolean cameraLock, exitOnSneak;
@@ -406,6 +424,7 @@ public final class MenuDef {
         public Studio(YamlConfiguration y) {
             this.font = y.getString("font", y.getString("namespace", "kaizerui") + ":gui");
             this.skinFont = y.getString("skin-font", y.getString("namespace", "kaizerui") + ":kz_skin");
+            this.mapFont = y.getString("map-font", "");
             ConfigurationSection c = y.getConfigurationSection("cursor");
             this.cursorGlyph = c == null ? null : blankToNull(c.getString("glyph", null));
             this.cursorAscent = c == null ? 7 : c.getInt("glyph-ascent", 7);

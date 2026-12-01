@@ -180,8 +180,8 @@
         } else if (type === 'map') {
             // a live map of the area (KaizerCore draws it when the menu opens): Bedrock form; Java later
             Object.assign(base, {
-                w: 128, h: 128, mapCenter: 'player', mapWorld: '', mapX: 0, mapZ: 0, mapBlocksPerCell: 2,
-                mapShape: 'square', mapBgColor: '#000000', mapBgAlpha: 0.45, mapBorder: true, mapBorderColor: '#d9d9d9', tooltip: ''
+                w: 128, h: 128, mapMode: 'area', mapViewCells: 24, mapCenter: 'player', mapWorld: '', mapX: 0, mapZ: 0, mapBlocksPerCell: 2,
+                mapShape: 'square', mapBgColor: '#000000', mapBgAlpha: 0.45, mapBorder: true, mapBorderColor: '#d9d9d9', mapJavaTiles: 1, tooltip: ''
             });
         } else if (type === 'scroll_area') {
             // Scrollable / 2D Pannable viewport container inside a menu
@@ -298,16 +298,19 @@
                         ee.align = ['left', 'center', 'right'].includes(ee.align) ? ee.align : 'center';
                         ee.actions = Array.isArray(ee.actions) ? ee.actions.filter(Boolean) : [];
                     } else if (ee.type === 'map') {
+                        ee.mapMode = ee.mapMode === 'world' ? 'world' : 'area';
+                        ee.mapViewCells = 24;   // Bedrock big map: 24 x 24 only (bigger ones froze the form in game)
                         ee.mapCenter = ee.mapCenter === 'point' ? 'point' : 'player';
                         ee.mapWorld = String(ee.mapWorld || '').trim();
                         ee.mapX = int(ee.mapX, 0);
                         ee.mapZ = int(ee.mapZ, 0);
-                        ee.mapBlocksPerCell = [1, 2, 4, 8].includes(int(ee.mapBlocksPerCell, 2)) ? int(ee.mapBlocksPerCell, 2) : 2;
+                        ee.mapBlocksPerCell = [1, 2, 4, 8, 16].includes(int(ee.mapBlocksPerCell, 2)) ? int(ee.mapBlocksPerCell, 2) : 2;
                         ee.mapShape = ee.mapShape === 'circle' ? 'circle' : 'square';
                         ee.mapBgColor = String(ee.mapBgColor || '#000000');
                         ee.mapBgAlpha = clamp(num(ee.mapBgAlpha, 0.45), 0, 1);
                         ee.mapBorder = ee.mapBorder !== false;
                         ee.mapBorderColor = String(ee.mapBorderColor || '#d9d9d9');
+                        ee.mapJavaTiles = clamp(int(ee.mapJavaTiles, 1), 1, 4);
                     } else if (ee.type === 'roulette') {
                         ee.slotSize = clamp(int(ee.slotSize, 44), 16, 128);
                         ee.slotGap = clamp(int(ee.slotGap, 6), 0, 32);
@@ -734,6 +737,11 @@
         const fsOn = p.menus.filter(m => m.fullscreen).length;
         if (fsOn && fsOn < p.menus.length) {
             p.menus.filter(m => !m.fullscreen).forEach(m => out.push({ level: 'warn', menu: m.id, msg: `Menu "${m.title || m.id}" is not full screen but ${fsOn} other page${fsOn > 1 ? 's are' : ' is'} — tick Full screen on it so they all match` }));
+        }
+        // Bedrock builds every page of the pack whenever a form opens: each Map adds ~1100 pictures to every form
+        const mapPages = p.menus.filter(m => m.elements.some(e => e.type === 'map' && !e.hidden));
+        if (mapPages.length > 2) {
+            out.push({ level: 'warn', msg: `${mapPages.length} pages have a Map (${mapPages.map(m => m.id).join(', ')}). Bedrock loads every page each time a form opens, so each map slows every form a little — keep it to 1 or 2 pages` });
         }
         p.menus.forEach(m => {
             if (!ID_RE.test(m.id)) out.push({ level: 'error', menu: m.id, msg: `Menu id "${m.id}" must use a-z, 0-9 and _ only` });

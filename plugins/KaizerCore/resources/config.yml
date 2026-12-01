@@ -91,8 +91,22 @@ minimap:
   refresh-seconds: 30
   # Only in these worlds (empty = every world)
   worlds: []
-  # Skip worlds with a roof (the Nether): a map from above shows only the roof
-  skip-ceiling-worlds: true
+  # Worlds with a roof (the Nether): cave = the floor around the player's height (like a cave map), off = no map there
+  roofed-worlds: cave
+  # Java players: a real map in their empty off hand (only on their screen, never a real item). Needs PacketEvents.
+  java:
+    enabled: true
+    # Blocks per map pixel: 1 = 128 x 128 blocks, 2 = 256, 4 = 512
+    zoom: 1
+    # A Java HUD exported from HUD Studio for BetterHud draws the Minimap element on the HUD (needs
+    # PlaceholderAPI); those players get no off-hand map. How often that map is worked out (ticks):
+    hud-interval-ticks: 4
+    # Off-hand map: how often the picture and the arrow update (ticks)
+    image-interval-ticks: 10
+    arrow-interval-ticks: 2
+    # Map number used on players' clients (pick another if a plugin uses it)
+    map-id: 2000000000
+    item-name: "Minimap"
 
 # KaizerLive Sync: KaizerHUD Studio sends menu changes straight to this server, and menus players have open
 # update at once (no export / upload / restart). Link Studio with /kcore link, see the status with /kcore live.

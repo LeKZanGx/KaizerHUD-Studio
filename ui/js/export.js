@@ -209,6 +209,27 @@ async function showExportConfirmation() {
     const hasWidgets = window.Widgets && typeof Widgets.getWidgetsImageData === 'function' && !!Widgets.getWidgetsImageData();
     const widgetsEl = document.getElementById('export-widgets-status');
     if (widgetsEl) widgetsEl.textContent = hasWidgets ? 'Yes' : 'No';
+    const ns = (App.getNamespace && App.getNamespace()) || 'custom_hud';
+    const outNameEl = document.getElementById('export-output-name');
+    if (outNameEl) outNameEl.textContent = `KaizerHUD_${ns}.zip`;
+
+    // Shared Geyser server platform (remembered across HUD Studio and GUI Studio)
+    const geyserSel = document.getElementById('export-geyser-platform');
+    const geyserHint = document.getElementById('export-geyser-hint');
+    const bedrockDest = document.getElementById('export-bedrock-dest');
+    const gp = window.GeyserPlatforms;
+    let geyserPlatform = gp ? gp.read() : 'spigot';
+    const syncGeyser = () => {
+        if (geyserSel) geyserPlatform = gp ? gp.normalize(geyserSel.value) : (geyserSel.value || 'spigot');
+        const info = gp ? gp.get(geyserPlatform) : { dir: 'plugins/Geyser-Spigot/packs', hint: '' };
+        if (bedrockDest) bedrockDest.textContent = `${info.dir}/${ns}.mcpack`;
+        if (geyserHint) geyserHint.textContent = info.hint;
+    };
+    if (geyserSel && gp) {
+        geyserSel.innerHTML = gp.optionsHtml(geyserPlatform);
+        geyserSel.onchange = syncGeyser;
+    }
+    syncGeyser();
 
     // Java HUD box: optional second export (off unless the user ticked it last time)
     const javaOn = document.getElementById('export-java-on');
@@ -241,6 +262,8 @@ async function showExportConfirmation() {
                 App.showToast('Choose at least one group for the Java export', 'error');
                 return;
             }
+            if (gp) geyserPlatform = gp.write(geyserSel ? geyserSel.value : geyserPlatform);
+            options.geyserPlatform = geyserPlatform;
             options.java = javaChoice;
             if (App.hudChannel !== 'title') {
                 App.hudChannel = 'title';
@@ -292,17 +315,18 @@ async function exportMcpack() {
         };
         projectData.hudChannel = 'title';
         projectData.hudChannelDebug = !!options.hudChannelDebug;
+        projectData.geyserPlatform = options.geyserPlatform || 'spigot';
 
-        // Java HUD files (BetterHud / MythicHUD) go into the same output.zip under plugins/.
-        // If they cannot be built, output.zip is still saved without them.
+        // Java HUD files (BetterHud / MythicHUD) go into the same zip under plugins/.
+        // If they cannot be built, the zip is still saved without them.
         let java = null;
         if (options.java) {
             try {
                 App.showToast('Generating Java HUD config...', 'info');
-                java = await JavaHudExport.buildForOutput(options.java);
+                java = await JavaHudExport.buildForOutput({ ...options.java, geyserPlatform: projectData.geyserPlatform });
             } catch (err) {
                 console.error('Java export error:', err);
-                App.showToast('Java export failed, output.zip is saved without it: ' + err.message, 'error');
+                App.showToast('Java export failed, zip is saved without it: ' + err.message, 'error');
                 java = null;
             }
         }
@@ -314,7 +338,8 @@ async function exportMcpack() {
             App.showToast('Export cancelled', 'info');
             return;
         }
-        App.showToast((java ? 'Exported output.zip (Bedrock + Java) successfully!' : 'Exported output.zip successfully!') + ' Bedrock data via hidden title (Multi-Bank).', 'success');
+        const zipLabel = `KaizerHUD_${projectData.namespace || 'custom_hud'}.zip`;
+        App.showToast((java ? `Exported ${zipLabel} (Bedrock + Java) successfully!` : `Exported ${zipLabel} successfully!`) + ' Bedrock data via hidden title (Multi-Bank).', 'success');
         if (java) JavaHudExport.showResult({ saved: savedPath, res: java, readme: 'README_KaizerHUD_Java.txt' });
     } catch (err) {
         console.error('Export error:', err);

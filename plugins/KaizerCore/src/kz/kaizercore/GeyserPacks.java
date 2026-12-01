@@ -16,6 +16,45 @@ final class GeyserPacks {
 
     private GeyserPacks() {}
 
+    /**
+     * Two copies of one pack (same uuid) in Geyser's packs folder — an old export next to the new one, a
+     * "name (2).zip" download, an unzipped folder — and Bedrock players get only one of them, often the old
+     * one. Said once at start-up, with every copy and its version.
+     */
+    static void warnDuplicates(KaizerCorePlugin plugin) {
+        java.io.File dir = new java.io.File(plugin.getDataFolder().getParentFile(), "Geyser-Spigot/packs");
+        java.io.File[] files = dir.listFiles();
+        if (files == null) return;
+        java.util.Map<String, java.util.List<String>> byUuid = new java.util.TreeMap<>();
+        for (java.io.File f : files) {
+            try {
+                String json = null;
+                if (f.isDirectory()) {
+                    java.io.File m = new java.io.File(f, "manifest.json");
+                    if (m.isFile()) json = java.nio.file.Files.readString(m.toPath());
+                } else if (f.getName().matches("(?i).*[.](zip|mcpack)")) {
+                    try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(f)) {
+                        java.util.zip.ZipEntry e = z.getEntry("manifest.json");
+                        if (e != null) json = new String(z.getInputStream(e).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                    }
+                }
+                if (json == null) continue;
+                com.google.gson.JsonObject h = com.google.gson.JsonParser.parseString(json).getAsJsonObject().getAsJsonObject("header");
+                String uuid = h.get("uuid").getAsString();
+                String ver = h.has("version") ? h.get("version").toString() : "?";
+                String name = h.has("name") ? h.get("name").getAsString() : "";
+                byUuid.computeIfAbsent(uuid, k -> new java.util.ArrayList<>()).add(f.getName() + (f.isDirectory() ? "/" : "") + " (version " + ver + (name.isEmpty() ? "" : ", " + name) + ")");
+            } catch (Throwable ignored) {
+                // not a pack, or a broken one: Geyser says so itself
+            }
+        }
+        byUuid.forEach((uuid, list) -> {
+            if (list.size() < 2) return;
+            plugin.getLogger().warning("Geyser-Spigot/packs has " + list.size() + " copies of the same pack (" + uuid + "): "
+                    + String.join(", ", list) + ". Bedrock players get only one of them, maybe an old one — keep the newest, delete the others, restart.");
+        });
+    }
+
     /** the packs handed out at join, by name ("menus", "hud:<namespace>") */
     private static final java.util.Map<String, Path> PACKS = new java.util.concurrent.ConcurrentHashMap<>();
     private static volatile boolean subscribed;

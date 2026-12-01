@@ -755,6 +755,17 @@ function renderProperties() {
 
           <div class="prop-row">
 
+            <label title="Width and height on the screen (GUI px); the map is always square. Dragging a corner of the box on the canvas does the same.">Size</label>
+
+            <div class="size-inputs">
+              <input type="number" id="prop-map-size" value="${el.size ? el.size[0] : 96}" min="${el.mapCells || 32}" max="512" step="1" title="Width and height (px)" />
+              <span class="size-separator">px</span>
+            </div>
+
+          </div>
+
+          <div class="prop-row">
+
             <label title="Square, or a circle (the corners are left out)">Shape</label>
 
             <select id="prop-map-shape">
@@ -769,8 +780,26 @@ function renderProperties() {
             <label title="32 x 32 cells: blocks per cell sets how far the map reaches">Area</label>
 
             <select id="prop-map-blocks">
-              ${[1, 2, 4].map((n) => `<option value="${n}" ${(el.mapBlocksPerCell || 2) === n ? "selected" : ""}>${32 * n} x ${32 * n} blocks (${n} per cell)</option>`).join("")}
+              ${[1, 2, 4].map((n) => `<option value="${n}" ${(el.mapBlocksPerCell || 2) === n ? "selected" : ""}>${(el.mapCells || 32) * n} x ${(el.mapCells || 32) * n} blocks (${n} per cell)</option>`).join("")}
             </select>
+
+          </div>
+
+          <div class="prop-row">
+
+            <label title="More cells = a sharper map, but more pictures for the phone to draw and more data">Detail</label>
+
+            <select id="prop-map-cells">
+              ${[[32, "32 x 32 (lightest)"], [40, "40 x 40"], [48, "48 x 48 (sharpest)"]].map(([n, t]) => `<option value="${n}" ${(el.mapCells || 32) === n ? "selected" : ""}>${t}</option>`).join("")}
+            </select>
+
+          </div>
+
+          <div class="prop-row">
+
+            <label title="The game's own Position: x, y, z text (top left) is hidden while this HUD is used">Hide Coordinates</label>
+
+            <input type="checkbox" id="prop-map-hide-coords" ${el.mapHideCoords !== false ? "checked" : ""} />
 
           </div>
 
@@ -789,6 +818,25 @@ function renderProperties() {
             <input type="number" id="prop-map-bg-alpha" value="${el.mapBgAlpha !== undefined ? el.mapBgAlpha : 0.45}" min="0" max="1" step="0.05" />
 
           </div>
+
+          ${sh === "circle" ? (() => {
+            const n = el.mapCells || 32, k = Math.max(1, (el.size ? el.size[0] : 96) / n);
+            return `<div class="prop-row">
+
+            <label title="How thick the ring is (px). Thinner = more map; very thin may let a little background show at its inner edge while walking">Ring Width</label>
+
+            <input type="number" id="prop-map-ring-width" value="${el.mapRingWidth !== undefined ? el.mapRingWidth : Math.round(2.7 * k)}" min="1" max="${n * k / 2}" step="1" />
+
+          </div>
+
+          <div class="prop-row">
+
+            <label title="How far the ring's outer edge is outside the map box (px)">Ring Size</label>
+
+            <input type="number" id="prop-map-ring-out" value="${el.mapRingOut !== undefined ? el.mapRingOut : Math.round(0.7 * k)}" min="0" max="${3 * k}" step="1" />
+
+          </div>`;
+          })() : ""}
 
           <div class="prop-row">
 
@@ -825,7 +873,7 @@ function renderProperties() {
 
           </div>` : ""}
 
-          <div class="kz-note">Size snaps to 64, 96, 128 or 160 px: 32 cells, 1 cell = ${Math.max(2, Math.min(5, Math.round((el.size ? el.size[0] : 96) / 32)))} px = ${el.mapBlocksPerCell || 2} block${(el.mapBlocksPerCell || 2) > 1 ? "s" : ""}. Needs the KaizerCore plugin (<code>minimap.enabled: true</code> in its config.yml). The server draws the area around each Bedrock player; the red dot is the player.</div>
+          <div class="kz-note">Any size (always square, at least ${el.mapCells || 32} px): ${el.mapCells || 32} cells, 1 cell = ${(Math.max(1, (el.size ? el.size[0] : 96) / (el.mapCells || 32))).toFixed(2).replace(/\.?0+$/, "")} px = ${el.mapBlocksPerCell || 2} block${(el.mapBlocksPerCell || 2) > 1 ? "s" : ""}. Whole-pixel cells (64, 96, 128 for 32 cells) look the most even. The arrow turns the way the player faces. Needs the KaizerCore plugin (<code>minimap.enabled: true</code> in its config.yml). The server draws the area around each player. Java: export the Java HUD for BetterHud and the same map shows on their HUD (else KaizerCore gives them a map in the off hand).</div>
 
         </div>
 
@@ -2042,13 +2090,25 @@ function attachPropertyListeners(el) {
   // Minimap specific
 
   if (el.type === "minimap") {
+    bindInput("prop-map-size", "change", (val) => {
+      const v = parseInt(val, 10);
+      if (v > 0) App.updateElement(el.id, { size: [v, v] });
+    });
     bindInput("prop-map-shape", "change", (val) => App.updateElement(el.id, { mapShape: val === "circle" ? "circle" : "square" }, true));
-    bindInput("prop-map-blocks", "change", (val) => App.updateElement(el.id, { mapBlocksPerCell: parseInt(val, 10) || 2 }, true));
+    bindInput("prop-map-blocks", "change", (val) => App.updateElement(el.id, { mapBlocksPerCell: parseInt(val, 10) || 2 }));
+    bindInput("prop-map-cells", "change", (val) => {
+      const n = parseInt(val, 10) || 32;
+      // keep about the same size on screen, snapped to the new cell count
+      App.updateElement(el.id, { mapCells: n, size: [el.size[0], el.size[1]] });
+    });
+    bindInput("prop-map-hide-coords", "change", (val, input) => App.updateElement(el.id, { mapHideCoords: !!input.checked }, true));
     bindInput("prop-map-bg-alpha", "input", (val) => {
       const a = Math.max(0, Math.min(1, parseFloat(val)));
       App.updateElement(el.id, { mapBgAlpha: isNaN(a) ? 0.45 : a }, true);
     });
     bindInput("prop-map-border", "change", (val, input) => App.updateElement(el.id, { mapBorder: !!input.checked }, true));
+    bindInput("prop-map-ring-width", "input", (val) => { const v = parseFloat(val); if (v > 0) App.updateElement(el.id, { mapRingWidth: v }, true); });
+    bindInput("prop-map-ring-out", "input", (val) => { const v = parseFloat(val); if (v >= 0) App.updateElement(el.id, { mapRingOut: v }, true); });
     const hexPair = (prefix, key) => {
       const picker = document.getElementById(prefix + "-picker");
       const hexIn = document.getElementById(prefix + "-hex");

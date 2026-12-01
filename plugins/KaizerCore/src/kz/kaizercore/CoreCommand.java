@@ -85,9 +85,14 @@ final class CoreCommand implements TabExecutor {
                     String why = mm.whyNot(p);
                     int[] c = mm.running() ? mm.counts(p) : new int[2];
                     int[] st = plugin.channel().stats(p);
+                    String homeSrc = Homes.source();
+                    int homeTotal = mm.homesOf(p).size();
+                    int pinsMax = mm.hudPins();
+                    int pinsShown = mm.pinCells(p, p.getWorld(), p.getLocation().getX(), p.getLocation().getZ(), mm.step(), mm.cells(), Math.max(5, pinsMax), mm.hudCircle()).size();
                     sender.sendMessage(Texts.component("&7Minimap: " + (mm.running() ? "&arunning &7(drawn by " + (mm.inHud() ? "the HUD's Minimap element" : "KaizerCore_map.mcpack, top-right") + ")" : "&coff &7(minimap.enabled" + (MapRenderer.folia() ? ", not on Folia" : "") + ")")
                             + "\n&7for you: " + (why == null ? "&ayes" : "&cno &7- " + why)
                             + "\n&7chunks drawn in this world: &f" + c[0] + " &8- &7waiting: &f" + c[1]
+                            + "\n&7homes: &f" + homeTotal + " &7(" + (homeSrc.isEmpty() ? "no homes plugin" : homeSrc) + ") &8- &7pins in map: &f" + pinsShown + " &7(hud.yml max " + pinsMax + ")"
                             + (st == null ? "" : "\n&7sent: HUD titles &f" + st[0] + "&7, maps &f" + st[1] + "&7, paused for other titles &f" + st[2] + "&7 times")));
                     return true;
                 }

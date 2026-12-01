@@ -84,6 +84,20 @@ final class TitleChannel {
         if (s != null && s.task != null) s.task.cancel();
     }
 
+    /**
+     * After a respawn: the player's scheduled task may have ended with their old body (the map was turned off while
+     * they were dead and nothing came back, not even with /kcore minimap). A new task sends everything again.
+     */
+    void restart(Player p) {
+        State s = states.get(p.getUniqueId());
+        if (s == null) { join(p); return; }
+        if (s.task != null) s.task.cancel();
+        s.resend = true;
+        s.mapLast = null;
+        s.mapDue = true;
+        s.task = Sched.entityRepeat(plugin, p, 1, () -> tick(p, s));
+    }
+
     /** next tick sends everything again (respawn, world change, reload) */
     void refresh(Player p) {
         State s = states.get(p.getUniqueId());

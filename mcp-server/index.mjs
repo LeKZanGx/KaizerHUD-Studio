@@ -729,7 +729,7 @@ const TOOLS = [
   },
   {
     name: 'export_plugin_yaml',
-    description: 'Generate KaizerUI plugin YAML files (studio.yml and menus/*.yml). Optionally write them to out_dir.',
+    description: 'Generate KaizerCore plugin YAML files (gui/studio.yml and gui/menus/*.yml). Optionally write them to out_dir.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1822,7 +1822,7 @@ async function handleToolCall(name, args = {}) {
           menus: Object.fromEntries(full.menus.map((m) => [m.id, m.yml])),
           signature: full.signature,
           warnings: full.problems.filter((x) => x.level !== 'error').map((x) => x.msg),
-          note: 'Same YAML GUI Studio exports. Pictures (Java/Bedrock packs) are built only by Export inside the app; pack-signature tells KaizerUI which pack these menus need.',
+          note: 'Same YAML GUI Studio exports. Pictures (Java/Bedrock packs) are built only by Export inside the app; pack-signature tells KaizerCore which pack these menus need.',
         };
       } else {
         exporter = 'basic';

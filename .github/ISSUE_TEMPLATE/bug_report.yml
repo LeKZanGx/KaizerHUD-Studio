@@ -10,8 +10,8 @@ body:
       options:
         - KaizerHUD Studio (Desktop App)
         - GUI Studio
-        - KaizerMultiBar (Plugin)
-        - KaizerUI (Plugin)
+        - KaizerCore (Plugin)
+        - KaizerUI / KaizerMultiBar (old plugins)
     validations:
       required: true
   - type: textarea

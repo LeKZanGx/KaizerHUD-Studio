@@ -952,6 +952,8 @@ const App = {
             ...(type === 'minimap' ? {
                 mapShape: data.mapShape === 'circle' ? 'circle' : 'square',
                 mapBlocksPerCell: [1, 2, 4].includes(Number(data.mapBlocksPerCell)) ? Number(data.mapBlocksPerCell) : 2,
+                mapCells: [32, 40, 48].includes(Number(data.mapCells)) ? Number(data.mapCells) : 32,
+                mapHideCoords: data.mapHideCoords !== false,
                 mapBgAlpha: data.mapBgAlpha !== undefined ? data.mapBgAlpha : 0.45,
                 mapBgColor: Array.isArray(data.mapBgColor) ? [...data.mapBgColor] : [0, 0, 0],
                 mapBorder: data.mapBorder !== false,
@@ -1098,10 +1100,11 @@ const App = {
 
             nextProps.size = [Number(nextProps.size[0]) || 0, Number(nextProps.size[1]) || 0];
 
-            // Minimap: square, 32 cells of whole pixels (64 / 96 / 128 / 160) so no cell comes out uneven in game
+            // Minimap: always square, any size from 1 px per cell (Detail 32 / 40 / 48) up
             if (el.type === 'minimap') {
+                const n = Number(nextProps.mapCells || el.mapCells) || 32;
                 const changed = nextProps.size[0] !== el.size[0] ? nextProps.size[0] : nextProps.size[1];
-                const s = 32 * Math.max(2, Math.min(5, Math.round((Number(changed) || 96) / 32)));
+                const s = Math.max(n, Math.min(512, Math.round(Number(changed) || 96)));
                 nextProps.size = [s, s];
             }
 

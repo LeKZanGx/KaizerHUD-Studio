@@ -1,5 +1,5 @@
 //! KaizerLive Sync transport: a tiny HTTP/1.1 client (std only, like `mcp_bridge`) so GUI Studio can talk to
-//! the KaizerUI plugin's Live Sync server without WebView CORS / mixed-content limits. Signing (HMAC) and
+//! the KaizerCore plugin's Live Sync server without WebView CORS / mixed-content limits. Signing (HMAC) and
 //! everything else is done in `ui/js/guistudio/gs_live_sync.js`; this only carries the request.
 
 use serde::Serialize;
@@ -127,7 +127,7 @@ fn dechunk(data: &[u8]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// One request to a KaizerUI Live Sync server: `url` = `http://host:port`, `path` = `/api/...`.
+/// One request to a KaizerCore Live Sync server: `url` = `http://host:port`, `path` = `/api/...`.
 #[tauri::command]
 pub async fn live_request(
     url: String,

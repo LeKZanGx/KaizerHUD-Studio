@@ -32,7 +32,7 @@
             mcmeta: false,
             extraFiles: (ns, ver) => [{
                 path: `plugins/CraftEngine/resources/${ns}_gui/pack.yml`,
-                text: `author: KaizerHUD Studio\nversion: 1.0.${ver || 1}\ndescription: KaizerUI cursor GUI menus (${ns})\nnamespace: ${ns}_gui\nenable: true\n`
+                text: `author: KaizerHUD Studio\nversion: 1.0.${ver || 1}\ndescription: KaizerCore cursor GUI menus (${ns})\nnamespace: ${ns}_gui\nenable: true\n`
             }],
             apply: 'Run /ce reload all — CraftEngine rebuilds its pack with the menu pictures and sends it to players.'
         },
@@ -52,6 +52,17 @@
     const SKIN_ROWS = 32;
     const SKIN_FONT = 'kz_skin';
     const SKIN_SPACES = { '\uE100': -1, '\uE101': -8, '\uE102': -16, '\uE103': 1 };
+    /**
+     * Map element on Java: font <ns>:kz_map (KaizerCore MapText.java uses the same code points). A 64 x 64 picture:
+     * row r of a run of w pixels (w = 1, 2, 4, 8) = U+E000 + i * 64 + r (i = 0..3), ascent 1 - r; spaces
+     * U+E100.. (-1, -8, -16, +1, +8, -32); the player arrow, 16 ways (a = north, clockwise), 7 rows tall with its
+     * top on row t (0..57, it follows the player when the map is moved) = U+E200 + t * 16 + d.
+     */
+    const MAP_FONT = 'kz_map';
+    const MAP_ROWS = 64;
+    const MAP_RUNS = [1, 2, 4, 8];
+    const MAP_SPACES = { '\uE100': -1, '\uE101': -8, '\uE102': -16, '\uE103': 1, '\uE104': 8, '\uE105': -32 };
+    const MAP_ARROW_H = 7;
     const STEVE_TEX = 'textures/entity/steve';   // the game's own Steve skin (Bedrock, 64 × 64)
 
     /* ───────────── small helpers ───────────── */
@@ -125,6 +136,19 @@
     }
 
     /** PNG data URL of the picture drawn at w×h (pixel-sharp when enlarging) */
+    /** A picture for Bedrock: w x h scaled up (whole times, up to 4x, at most 2048 px a side), sharp pixels unless smooth */
+    async function sharpPng(src, w, h, smooth) {
+        const img = await loadImage(src);
+        const f = Math.max(1, Math.min(4, Math.floor(2048 / Math.max(1, w, h))));
+        const c = document.createElement('canvas');
+        c.width = w * f; c.height = h * f;
+        const g = c.getContext('2d');
+        g.imageSmoothingEnabled = !!smooth || (w * f) < img.naturalWidth || (h * f) < img.naturalHeight;
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(img, 0, 0, w * f, h * f);
+        return c.toDataURL('image/png').split(',')[1];
+    }
+
     async function renderPng(src, w, h, tile, glyph) {
         const img = await loadImage(src);
         const c = document.createElement('canvas');
@@ -410,8 +434,9 @@
     }
 
     /* ───────────── Map element (KaizerCore) ─────────────
-       The plugin puts the map in the element's form slot when the page opens: "KZMg" + X + Y + 2 letters per
-       cell, 33 x 33 cells (the same string as the HUD minimap: KaizerCore HudMap.data). The form shows the
+       The plugin puts the map in the element's form slot when the page opens: "KZMg" + X + Y + D + 2 letters per
+       cell, 33 x 33 cells (the same string as the HUD minimap: KaizerCore HudMap.data; D = the way the player
+       faces, a..p clockwise from north, for the arrow). The form shows the
        first 32 x 32 cells; each picture picks textures/kaizercore_map/c<2 letters>. Same palette as
        src-tauri/src/minimap.rs. */
     const MAP_BASE = [
@@ -425,7 +450,7 @@
     ];
     const MAP_SHADE = [180, 220, 255, 135];
     const MAP_TEX = 'textures/kaizercore_map';
-    const MAP_CELLS = 32, MAP_DATA_CELLS = 33, MAP_HEAD = 6;
+    const MAP_CELLS = 32, MAP_DATA_CELLS = 33, MAP_HEAD = 7;
     const mapCode = (idx) => (idx >> 2) === 0 ? 'aa' : String.fromCharCode(97 + Math.floor(idx / 26), 97 + idx % 26);
 
     /** the map pictures for the Bedrock pack (4 x 4 colour squares, shapes): [{ path, base64 }] */
@@ -440,10 +465,23 @@
         const solid = (css) => png(4, 4, (g) => { g.fillStyle = css; g.fillRect(0, 0, 4, 4); });
         out.push({ path: `${MAP_TEX}/caa.png`, base64: png(4, 4, () => {}) });
         out.push({ path: `${MAP_TEX}/czz.png`, base64: solid('rgb(255,48,48)') });
+        // big map pins: home (orange) with a dark edge; "arrow_z" = no player arrow (another world)
+        out.push({ path: `${MAP_TEX}/czh.png`, base64: solid('rgb(255,150,30)') });
+        out.push({ path: `${MAP_TEX}/czk.png`, base64: solid('rgb(28,28,28)') });
+        out.push({ path: `${MAP_TEX}/arrow_z.png`, base64: png(4, 4, () => {}) });
         for (let i = 4; i < MAP_BASE.length * 4; i++) {
             const c = MAP_BASE[i >> 2], m = MAP_SHADE[i & 3];
             const ch = (sh) => Math.floor(((c >> sh) & 255) * m / 255);
             out.push({ path: `${MAP_TEX}/c${mapCode(i)}.png`, base64: solid(`rgb(${ch(16)},${ch(8)},${ch(0)})`) });
+        }
+        // the player arrow, 16 ways (as KaizerCore / minimap.rs)
+        for (let d = 0; d < 16; d++) {
+            out.push({ path: `${MAP_TEX}/arrow_${String.fromCharCode(97 + d)}.png`, base64: png(32, 32, (g) => {
+                g.translate(16, 16); g.rotate(d * Math.PI / 8); g.translate(-16, -16);
+                g.beginPath(); g.moveTo(16, 3); g.lineTo(26, 28); g.lineTo(16, 22); g.lineTo(6, 28); g.closePath();
+                g.fillStyle = '#ffffff'; g.fill();
+                g.lineWidth = 2; g.lineJoin = 'round'; g.strokeStyle = '#1e1e1e'; g.stroke();
+            }) });
         }
         out.push({ path: `${MAP_TEX}/round_bg.png`, base64: png(128, 128, (g) => { g.fillStyle = '#fff'; g.beginPath(); g.arc(64, 64, 64, 0, Math.PI * 2); g.fill(); }) });
         out.push({ path: `${MAP_TEX}/ring.png`, base64: png(128, 128, (g) => { g.strokeStyle = '#fff'; g.lineWidth = 5; g.beginPath(); g.arc(64, 64, 61.5, 0, Math.PI * 2); g.stroke(); }) });
@@ -451,6 +489,107 @@
         out.push({ path: `${MAP_TEX}/ring_form.png`, base64: png(128, 128, (g) => { g.fillStyle = '#fff'; g.beginPath(); g.arc(64, 64, 64, 0, Math.PI * 2); g.arc(64, 64, 64 * 0.86, 0, Math.PI * 2, true); g.fill('evenodd'); }) });
         out.push({ path: `${MAP_TEX}/square_frame.png`, base64: png(128, 128, (g) => { g.strokeStyle = '#fff'; g.lineWidth = 5; g.strokeRect(2.5, 2.5, 123, 123); }) });
         return out;
+    }
+
+    /** Big map sizes: view cells -> data cells (rows of data + 1). 24 keeps the data as short as the area map
+     *  (~2.2 KB, works in game); 32 / 40 are bigger and heavier (test them on phones). */
+    function bigMapSize(view) {
+        // 24 x 24 always: Bedrock builds every page of the pack whenever a form opens, and bigger maps (4225 / 6561
+        // cells) left the form blank or frozen in game. Wider = more blocks per cell (Distance), not more cells.
+        return { view: 24, n: 32 };
+    }
+
+    /**
+     * Big map ("world" mode): the plugin sends n x n cells (rows of n + 1) around the player, or the world's spawn
+     * when the page shows another world, homes painted in as pins. The form shows a view x view window of it;
+     * two bars of 5 radio toggles (under and right of the map) move that window on the player's screen only — no
+     * form reopens. The data is read like the area map (one panel reads the button text); each row panel cuts its
+     * own row, and each cell cuts its two letters from that short row (cheap every frame).
+     */
+    function bedrockWorldMap(el, slot, pos, commonNs, ns, menuId) {
+        const { view, n } = bigMapSize(M().int(el.mapViewCells, 24));
+        const data = n + 1, step = (n - view) / 4;
+        const barW = 7, gap = 2;
+        const boxW = Math.max(40, M().num(el.w, 160) - barW - gap), boxH = Math.max(40, M().num(el.h, 160) - barW - gap);
+        const kx = r3(boxW / view), ky = r3(boxH / view);
+        const slug = M().slug(el.id, 'm');
+        const fromData = (expr, target) => ({ binding_type: 'view', binding_condition: 'always_when_visible', source_control_name: 'kzb', resolve_ancestor_scope: true, source_property_name: expr, target_property_name: target });
+        const rows = [];
+        for (let r = 0; r < data; r++) {
+            const rs = MAP_HEAD + 2 * r * data, re = rs + 2 * data;
+            const cells = [];
+            for (let c = 0; c < data; c++) {
+                const s0 = 2 * c, e0 = s0 + 2;
+                const sub = s0 === 0 ? `('%.2s' * #r)` : `(('%.${e0}s' * #r) - ('%.${s0}s' * #r))`;
+                cells.push({ [`c${c}@${commonNs}.map_cell`]: {
+                    size: [r3(kx + 1), r3(ky + 1)], offset: [r3(c * kx), 0],
+                    bindings: [{ binding_type: 'view', binding_condition: 'always_when_visible', source_control_name: `r${r}`, resolve_ancestor_scope: true, source_property_name: `('${MAP_TEX}/c' + ${sub})`, target_property_name: '#texture' }]
+                } });
+            }
+            rows.push({ [`r${r}`]: {
+                type: 'panel', anchor_from: 'top_left', anchor_to: 'top_left', offset: [0, r3(r * ky)], size: [r3(data * kx), r3(ky + 1)],
+                bindings: [fromData(`(('%.${re}s' * #s) - ('%.${rs}s' * #s))`, '#r')],
+                controls: cells
+            } });
+        }
+        // the player arrow in the middle of the data (letter 7: the way they face, "z" = not in this world)
+        const aw = Math.max(9, 3 * kx), ah = Math.max(9, 3 * ky);
+        rows.push({ player: {
+            type: 'image', texture: `${MAP_TEX}/arrow_z`, size: [r3(aw), r3(ah)], layer: 3, anchor_from: 'top_left', anchor_to: 'top_left',
+            offset: [r3((n / 2 + 0.5) * kx - aw / 2), r3((n / 2 + 0.5) * ky - ah / 2)],
+            bindings: [fromData(`('${MAP_TEX}/arrow_' + (('%.7s' * #s) - ('%.6s' * #s)))`, '#texture')]
+        } });
+        const tg = (axis, j) => `m${axis}${j}_${slug}`;
+        // one spacer per position, shown while its toggle is on: the window starts at j steps
+        const spacers = (axis) => [0, 1, 2, 3, 4].map(j => ({ [`s${axis}${j}`]: {
+            type: 'panel', size: axis === 'x' ? [r3((4 - j) * step * kx), 1] : [1, r3((4 - j) * step * ky)], visible: j === 2,
+            // the bars are beside the map, not above it: "clip" (their sibling) copies their states, the spacers read
+            // them from it (resolve_ancestor_scope only finds ancestors)
+            bindings: [{ binding_type: 'view', binding_condition: 'always_when_visible', source_control_name: 'clip', resolve_ancestor_scope: true, source_property_name: `#m${axis}${j}`, target_property_name: '#visible' }]
+        } }));
+        const grid = { grid: { type: 'panel', size: [r3(data * kx), r3(data * ky)], controls: rows } };
+        const sy = { sy: { type: 'stack_panel', orientation: 'vertical', size: [r3(data * kx), r3((data + 4 * step) * ky)], controls: spacers('y').concat([grid]) } };
+        const sx = { sx: {
+            type: 'stack_panel', orientation: 'horizontal', anchor_from: 'top_left', anchor_to: 'top_left',
+            offset: [r3(-4 * step * kx), r3(-4 * step * ky)], size: [r3((data + 4 * step) * kx), r3((data + 4 * step) * ky)],
+            controls: spacers('x').concat([sy])
+        } };
+        const rgb = (hex) => hexToRgb(hex || '#000000');
+        const bgA = M().clamp(M().num(el.mapBgAlpha, 0.45), 0, 1);
+        const inner = [
+            { bg: { type: 'image', texture: 'textures/ui/white_background', keep_ratio: false, color: rgb(el.mapBgColor), alpha: bgA > 0 ? bgA : 1, size: [boxW, boxH], anchor_from: 'top_left', anchor_to: 'top_left', layer: 0 } },
+            { clip: {
+                type: 'panel', size: [boxW, boxH], anchor_from: 'top_left', anchor_to: 'top_left', clips_children: true, layer: 1, controls: [sx],
+                bindings: ['x', 'y'].flatMap(axis => [0, 1, 2, 3, 4].map(j => ({ binding_type: 'view', binding_condition: 'always_when_visible', source_control_name: tg(axis, j), source_property_name: '#toggle_state', target_property_name: `#m${axis}${j}` })))
+            } }
+        ];
+        if (el.mapBorder !== false) inner.push({ frame: { type: 'image', texture: `${MAP_TEX}/square_frame`, keep_ratio: false, color: rgb(el.mapBorderColor || '#d9d9d9'), size: [boxW + 4, boxH + 4], anchor_from: 'top_left', anchor_to: 'top_left', offset: [-2, -2], layer: 3 } });
+        // the two bars of position toggles
+        const face = (col, alpha) => ({ type: 'image', texture: 'textures/ui/white_background', keep_ratio: false, color: col, alpha, size: ['100%', '100%'] });
+        const bar = (axis) => [0, 1, 2, 3, 4].map(j => {
+            const len = (axis === 'x' ? boxW : boxH) / 5;
+            return { [`${tg(axis, j)}@${commonNs}.pan_tab_base`]: {
+                anchor_from: 'top_left', anchor_to: 'top_left', layer: 4,
+                offset: axis === 'x' ? [r3(j * len + 1), boxH + gap] : [boxW + gap, r3(j * len + 1)],
+                size: axis === 'x' ? [r3(len - 2), barW] : [barW, r3(len - 2)],
+                toggle_name: `${ns}_m${axis}_${menuId}_${slug}`,
+                toggle_group_forced_index: j,
+                toggle_group_default_selected: 2,
+                toggle_default_state: j === 2,
+                controls: [
+                    { checked: face(rgb(el.mapBorderColor || '#d9d9d9'), 1) },
+                    { unchecked: face([0.15, 0.18, 0.24], 0.9) },
+                    { checked_hover: face(rgb(el.mapBorderColor || '#d9d9d9'), 1) },
+                    { unchecked_hover: face([0.28, 0.34, 0.44], 0.95) }
+                ]
+            } };
+        });
+        // kzb: reads the button text once per frame (as the area map's kzgm, which works in game)
+        return { type: 'panel', ...pos, controls: [{ kzb: {
+            type: 'panel', size: ['100%', '100%'], anchor_from: 'top_left', anchor_to: 'top_left',
+            bindings: [COLLECTION_TEXT, { binding_type: 'view', binding_condition: 'always_when_visible', source_property_name: `(#form_button_text - '${slotMarker(slot)}')`, target_property_name: '#s' }],
+            controls: inner.concat(bar('x'), bar('y'))
+        } }] };
     }
 
     /** Bedrock form control for a Map element in slot `slot` */
@@ -473,7 +612,7 @@
                     type: 'image', texture: `${MAP_TEX}/caa`, keep_ratio: false,
                     size: [`${cw.toFixed(4)}%+1px`, `${cw.toFixed(4)}%+1px`], offset: [pct(c * cw), pct(r * cw)],
                     anchor_from: 'top_left', anchor_to: 'top_left',
-                    bindings: [{ binding_type: 'view', source_control_name: 'kzgm', resolve_ancestor_scope: true,
+                    bindings: [{ binding_type: 'view', binding_condition: 'always_when_visible', source_control_name: 'kzgm', resolve_ancestor_scope: true,
                         source_property_name: `('${MAP_TEX}/c' + (('%.${e}s' * #s) - ('%.${s}s' * #s)))`, target_property_name: '#texture' }]
                 } });
             }
@@ -484,10 +623,17 @@
         if (bgA > 0) controls.push({ bg: { type: 'image', texture: circle ? `${MAP_TEX}/round_bg` : 'textures/ui/white_background', keep_ratio: false, color: rgb(el.mapBgColor), alpha: bgA, size: ['100%', '100%'], layer: 0 } });
         controls.push({ kzgm: {
             type: 'panel', size: ['100%', '100%'], layer: 1,
-            bindings: [COLLECTION_TEXT, { binding_type: 'view', source_property_name: `(#form_button_text - '${slotMarker(slot)}')`, target_property_name: '#s' }],
+            bindings: [COLLECTION_TEXT, { binding_type: 'view', binding_condition: 'always_when_visible', source_property_name: `(#form_button_text - '${slotMarker(slot)}')`, target_property_name: '#s' }],
             controls: cells
         } });
-        if (el.mapCenter !== 'point') controls.push({ player: { type: 'image', texture: `${MAP_TEX}/czz`, size: [`${cw.toFixed(4)}%`, `${cw.toFixed(4)}%`], layer: 2 } });
+        if (el.mapCenter !== 'point') {
+            // the player: an arrow turned the way they faced when the page opened (letter 7 of the data)
+            // inside kzgm (the cells' array, which kzgm already holds), so it finds kzgm's #s like the cells
+            cells.push({ player: {
+                type: 'image', texture: `${MAP_TEX}/arrow_a`, size: [`${(3 * cw).toFixed(4)}%`, `${(3 * cw).toFixed(4)}%`], layer: 2,
+                bindings: [{ binding_type: 'view', binding_condition: 'always_when_visible', source_control_name: 'kzgm', resolve_ancestor_scope: true, source_property_name: `('${MAP_TEX}/arrow_' + (('%.7s' * #s) - ('%.6s' * #s)))`, target_property_name: '#texture' }]
+            } });
+        }
         if (circle) {
             // always a ring on a circle (it makes the round edge); "no frame" = the ring in the background colour
             const ringCol = el.mapBorder !== false ? rgb(el.mapBorderColor || '#d9d9d9') : rgb(el.mapBgColor);
@@ -509,7 +655,7 @@
             return { type: 'image', ...pic(texOf(el.image)), keep_ratio: false, ...pos };
         }
         if (M().isPlayer(el)) return bedrockPlayer(el, pos);
-        if (el.type === 'map') return bedrockMap(el, slot, pos);
+        if (el.type === 'map') return el.mapMode === 'world' ? bedrockWorldMap(el, slot, pos, commonNs, bedrockElement.ns || 'kz', bedrockElement.menuId || 'm') : bedrockMap(el, slot, pos);
         if (el.type === 'roulette') {
             const rewards = Array.isArray(el.rewards) && el.rewards.length ? el.rewards : [{ name: 'Prize', item: 'minecraft:diamond', color: '#3b82f6' }];
             const style = ['csgo', 'tease', 'slot_v', 'flash', 'flip'].includes(el.spinStyle) ? el.spinStyle : 'csgo';
@@ -1042,6 +1188,8 @@
                     { from_button_id: 'button.menu_ok', to_button_id: 'button.form_button_click', mapping_type: 'focused' }
                 ]
             },
+            // a big map cell (Map element, world mode): every one of its thousands of cells uses this
+            map_cell: { type: 'image', texture: 'textures/kaizercore_map/caa', keep_ratio: false, anchor_from: 'top_left', anchor_to: 'top_left' },
             pan_tab_base: {
                 type: 'toggle',
                 radio_toggle_group: true,
@@ -1076,6 +1224,23 @@
         };
         if (flipBooks && Object.keys(flipBooks).length) Object.assign(doc, flipBooks);
         return doc;
+    }
+
+    /** JSON without indentation, a line break between the items of every list (outside strings only) */
+    function compactLines(doc) {
+        const flat = JSON.stringify(doc);
+        let out = '', inStr = false, esc = false;
+        for (let i = 0; i < flat.length; i++) {
+            const ch = flat[i];
+            out += ch;
+            if (inStr) {
+                if (esc) esc = false;
+                else if (ch === '\\') esc = true;
+                else if (ch === '"') inStr = false;
+            } else if (ch === '"') inStr = true;
+            else if (ch === ',' && (flat[i - 1] === '}' || flat[i - 1] === ']') && (flat[i + 1] === '{' || flat[i + 1] === '[')) out += '\n';
+        }
+        return out;
     }
 
     function bedrockUiFiles(p, texOf, stripOf, flipBooks) {
@@ -1120,6 +1285,7 @@
                 const scEntry = e.scrollGroup ? scrollAreas.get(e.scrollGroup) : null;
                 const relEl = scEntry ? Object.assign({}, e, { x: e.x - scEntry.area.x, y: e.y - scEntry.area.y }) : e;
                 const key = `${e.type}_${M().slug(e.id, 'el')}`;
+                bedrockElement.ns = ns; bedrockElement.menuId = menu.id;   // for the big map's toggle group names
                 let def = bedrockElement(relEl, slots.get(e.id), i + 1, texOf, stripOf, commonNs);
                 const needsVisBind = slots.has(e.id) && e.type !== 'button' && e.type !== 'input' && !(e.type === 'text' && isDynamicBedrockText(e)) && !(e.type === 'item' && isDynamicBedrockItem(e));
                 const visBind = isToggleBtn(e) ? showIfToggleSlot(slots.get(e.id)) : showIfSlot(slots.get(e.id));
@@ -1805,7 +1971,10 @@
 
             const menuPath = `ui/${ns}/menus/${menu.id}.json`;
             uiDefs.push(menuPath);
-            files.push({ path: menuPath, text: formatBedrockJson(mDoc) + '\n' });
+            // a page with a map holds ~1000 cells: no indentation (a third of the size), but still one item per line
+            // (the whole page on one 500 KB line left it blank in game)
+            const hasMap = menu.elements.some(el => !el.hidden && el.type === 'map');
+            files.push({ path: menuPath, text: (hasMap ? compactLines(mDoc) : formatBedrockJson(mDoc)) + '\n' });
             wrapperControls.push({ [`${ns}_show_${menu.id}@${mNs}.screen`]: {} });
         });
 
@@ -2022,12 +2191,25 @@
             }
             if (e.type === 'map') {
                 L.push(`    map-center: ${q(e.mapCenter === 'point' ? 'point' : 'player')}`);
+                // the big map's world can come from the page link ({world}); a fixed point has its own
+                if (e.mapCenter === 'point' || e.mapMode === 'world') L.push(`    map-world: ${q(e.mapWorld || '')}`);
                 if (e.mapCenter === 'point') {
-                    L.push(`    map-world: ${q(e.mapWorld || '')}`);
                     L.push(`    map-x: ${M().int(e.mapX, 0)}`);
                     L.push(`    map-z: ${M().int(e.mapZ, 0)}`);
                 }
+                L.push(`    map-border: ${e.mapBorder !== false}`);
+                L.push(`    map-border-color: ${q(e.mapBorderColor || '#d9d9d9')}`);
+                L.push(`    map-java-tiles: ${M().clamp(M().int(e.mapJavaTiles, 1), 1, 4)}`);
                 L.push(`    map-blocks-per-cell: ${M().int(e.mapBlocksPerCell, 2)}`);
+                L.push(`    map-shape: ${q(e.mapShape === 'circle' ? 'circle' : 'square')}`);
+                L.push(`    map-bg-color: ${q(e.mapBgColor || '#000000')}`);
+                L.push(`    map-bg-alpha: ${M().clamp(M().num(e.mapBgAlpha, 0.45), 0, 1)}`);
+                if (e.mapMode === 'world') {
+                    const bm = bigMapSize(M().int(e.mapViewCells, 24));
+                    L.push('    map-mode: "world"');
+                    L.push(`    map-view-cells: ${bm.view}`);
+                    L.push(`    map-data-cells: ${bm.n}`);
+                }
             }
             if (slots.has(e.id) && !['button', 'input', 'item', 'text'].includes(e.type)) {
                 L.push(`    bedrock-slot: ${slots.get(e.id)}`);
@@ -2050,6 +2232,7 @@
             `namespace: ${q(p.namespace)}`,
             `font: ${q(p.namespace + ':gui')}`,
             `skin-font: ${q(p.namespace + ':' + SKIN_FONT)}`,
+            ...(p.menus.some(m => m.elements.some(e => !e.hidden && e.type === 'map')) ? [`map-font: ${q(p.namespace + ':' + MAP_FONT)}`] : []),
             `pack-version: ${p.packVersion}`,
             `pack-signature: ${q(signature || '')}`,
             'cursor:',
@@ -2072,9 +2255,25 @@
         ].join('\n');
     }
 
-    function readme(p, javaPackName, bedrockPackPath) {
+    const GEYSER_DIRS = {
+        spigot: { dir: 'plugins/Geyser-Spigot/packs', hint: "Drag the plugins/ folder of this zip onto the server's plugins/ folder." },
+        velocity: { dir: 'plugins/geyser-velocity/packs', hint: 'Copy plugins/geyser-velocity/ onto your Velocity proxy, and plugins/KaizerCore/ onto the backend server.' },
+        bungeecord: { dir: 'plugins/Geyser-BungeeCord/packs', hint: 'Copy plugins/Geyser-BungeeCord/ onto your BungeeCord/Waterfall proxy, and plugins/KaizerCore/ onto the backend server.' },
+        standalone: { dir: 'packs', hint: 'Copy packs/ into your Geyser Standalone folder, and plugins/KaizerCore/ onto the backend server.' },
+        fabric: { dir: 'config/Geyser-Fabric/packs', hint: 'Copy config/Geyser-Fabric/ onto your Fabric server, and plugins/KaizerCore/ onto your backend server.' },
+        neoforge: { dir: 'config/Geyser-NeoForge/packs', hint: 'Copy config/Geyser-NeoForge/ onto your NeoForge server, and plugins/KaizerCore/ onto your backend server.' },
+        viaproxy: { dir: 'plugins/Geyser-ViaProxy/packs', hint: 'Copy plugins/Geyser-ViaProxy/ into your ViaProxy folder, and plugins/KaizerCore/ onto the backend server.' }
+    };
+    function geyserInfo(platform) {
+        const key = String(platform || '').trim().toLowerCase();
+        if (typeof window !== 'undefined' && window.GeyserPlatforms) return window.GeyserPlatforms.get(key);
+        return GEYSER_DIRS[key] || GEYSER_DIRS.spigot;
+    }
+
+    function readme(p, javaPackName, bedrockPackPath, geyserPlatform) {
         const cmds = p.menus.map(m => `  /kcore open ${m.id}${m.command ? `   (or /${m.command})` : ''}`).join('\n');
         const host = PACK_HOSTS[p.settings.packHost] || PACK_HOSTS.itemsadder;
+        const geyser = geyserInfo(geyserPlatform);
         const pad = '\n                                   ';
         const javaLine = host.dir ? `${host.dir(p.namespace)}${pad}Java pictures, merged by ${host.label}` : `${javaPackName}${pad}Java resource pack (send it to players)`;
         const credits = GS.Assets ? GS.Assets.credits(p) : [];
@@ -2093,14 +2292,13 @@ ${javaLine}
 
 Install
 -------
-1. Put KaizerCore-1.0.0.jar in plugins/ (from GitHub Releases, or plugins/KaizerCore/target).
+1. Put KaizerCore-1.0.1.jar in plugins/ (from GitHub Releases, or plugins/KaizerCore/target).
    It replaces KaizerUI and KaizerMultiBar: remove their jars (KaizerCore copies their files at its first start).
    Needed: Paper / Purpur / Folia 1.21+.
    Recommended: PacketEvents (locks the camera so the mouse moves a cursor),
                 PlaceholderAPI (placeholders in texts and labels),
                 Geyser + Floodgate (Bedrock players get the menus as forms).
-2. Drag the plugins/ folder of this zip onto the server's plugins/ folder.
-   (Geyser on a proxy: put the .mcpack in that Geyser's packs/ folder instead.)
+2. ${geyser.hint}
 3. Java pictures (${host.label}): ${host.apply}
    Java players need these pictures; without them they see odd characters instead.
 4. Restart, or /kcore reload after replacing menus.
@@ -2245,8 +2443,8 @@ ${creditText}`;
             providers.push({ type: 'bitmap', file: `${ns}:gui/${g.file}.png`, ascent: g.ascent, height: g.h, chars: [String.fromCodePoint(g.cp)] });
         }
         out.push({ path: `assets/${ns}/font/gui.json`, text: JSON.stringify({ providers }, null, 2) + '\n' });
-        if (p.menus.some(m => m.elements.some(e => !e.hidden && M().isPlayer(e)))) {
-            // Player Head / Model: one white pixel per row (see SKIN_ROWS) + spaces
+        if (p.menus.some(m => m.elements.some(e => !e.hidden && (M().isPlayer(e) || e.type === 'map')))) {
+            // Player Head / Model and Map (Java): one white pixel per row (see SKIN_ROWS) + spaces
             out.push({ path: `assets/${ns}/textures/gui/kz_px.png`, base64: whitePixelPng() });
             const rows = [];
             for (let r = 0; r < SKIN_ROWS; r++) rows.push({ type: 'bitmap', file: `${ns}:gui/kz_px.png`, ascent: 1 - r, height: 1, chars: [String.fromCodePoint(0xE000 + r)] });
@@ -2254,6 +2452,34 @@ ${creditText}`;
             Object.entries(SKIN_SPACES).forEach(([ch, a]) => { adv[JSON.parse('"' + ch + '"')] = a; });
             rows.push({ type: 'space', advances: adv });
             out.push({ path: `assets/${ns}/font/${SKIN_FONT}.json`, text: JSON.stringify({ providers: rows }, null, 2) + '\n' });
+        }
+        if (p.menus.some(m => m.elements.some(e => !e.hidden && e.type === 'map'))) {
+            const png = (w, h, draw) => {
+                const c = document.createElement('canvas');
+                c.width = w; c.height = h;
+                draw(c.getContext('2d'));
+                return c.toDataURL('image/png').split(',')[1];
+            };
+            const prov = [];
+            MAP_RUNS.forEach((w, i) => {
+                out.push({ path: `assets/${ns}/textures/gui/kz_map_${w}.png`, base64: png(w, 1, (g) => { g.fillStyle = '#fff'; g.fillRect(0, 0, w, 1); }) });
+                for (let r = 0; r < MAP_ROWS; r++) prov.push({ type: 'bitmap', file: `${ns}:gui/kz_map_${w}.png`, ascent: 1 - r, height: 1, chars: [String.fromCodePoint(0xE000 + i * MAP_ROWS + r)] });
+            });
+            for (let d = 0; d < 16; d++) {
+                out.push({ path: `assets/${ns}/textures/gui/kz_map_arrow_${d}.png`, base64: png(32, 32, (g) => {
+                    g.translate(16, 16); g.rotate(d * Math.PI / 8); g.translate(-16, -16);
+                    g.beginPath(); g.moveTo(16, 3); g.lineTo(26, 28); g.lineTo(16, 22); g.lineTo(6, 28); g.closePath();
+                    g.fillStyle = '#ffffff'; g.fill();
+                    g.lineWidth = 2.5; g.lineJoin = 'round'; g.strokeStyle = '#1e1e1e'; g.stroke();
+                }) });
+                for (let t = 0; t <= MAP_ROWS - MAP_ARROW_H; t++) {
+                    prov.push({ type: 'bitmap', file: `${ns}:gui/kz_map_arrow_${d}.png`, ascent: 1 - t, height: MAP_ARROW_H, chars: [String.fromCodePoint(0xE200 + t * 16 + d)] });
+                }
+            }
+            const adv = {};
+            Object.entries(MAP_SPACES).forEach(([ch, a]) => { adv[JSON.parse('"' + ch + '"')] = a; });
+            prov.push({ type: 'space', advances: adv });
+            out.push({ path: `assets/${ns}/font/${MAP_FONT}.json`, text: JSON.stringify({ providers: prov }, null, 2) + '\n' });
         }
         return out;
     }
@@ -2264,10 +2490,10 @@ ${creditText}`;
         assertValid(project);
         const files = pluginFiles(project);
         const content = await javaPackFiles(project, files);
-        return { files: [{ path: 'pack.mcmeta', text: packMcmeta(`KaizerUI menus (${project.namespace}) — Live draft`) }].concat(content), signature: files.signature };
+        return { files: [{ path: 'pack.mcmeta', text: packMcmeta(`KaizerCore menus (${project.namespace}) — Live draft`) }].concat(content), signature: files.signature };
     }
 
-    async function build(project) {
+    async function build(project, opts) {
         assertValid(project);
         // kept in the project (saved with it)
         if (!project.packUuids || !project.packUuids.header || !project.packUuids.module) project.packUuids = { header: uuid4(), module: uuid4() };
@@ -2286,7 +2512,7 @@ ${creditText}`;
         /* Java pack */
         const host = PACK_HOSTS[p.settings.packHost] || PACK_HOSTS.itemsadder;
         const javaContent = await javaPackFiles(p, files);
-        const mcmeta = { path: 'pack.mcmeta', text: packMcmeta(`KaizerUI menus (${ns})`) };
+        const mcmeta = { path: 'pack.mcmeta', text: packMcmeta(`KaizerCore menus (${ns})`) };
         const javaPack = (host.mcmeta ? [mcmeta] : []).concat(javaContent);
         // the same pack as one standalone zip (Live Sync: served by the plugin or written into the host folder)
         const javaStandalone = [mcmeta].concat(javaContent);
@@ -2379,7 +2605,7 @@ ${creditText}`;
             text: JSON.stringify({
                 format_version: 2,
                 header: {
-                    name: `KaizerUI menus (${ns})`,
+                    name: `KaizerCore menus (${ns})`,
                     description: 'Cursor GUI menus — made with KaizerHUD Studio',
                     uuid: p.packUuids.header,
                     version: [1, 0, p.packVersion],
@@ -2394,10 +2620,17 @@ ${creditText}`;
         }
         bedrockPack.push({ path: 'ui/server_form.json', text: uiOut.serverFormJson });
         for (const uf of uiOut.files) bedrockPack.push({ path: uf.path, text: uf.text });
+        // Bedrock stretches a picture smoothly to the GUI scale (2-4x), so one kept at its own size came out blurry.
+        // It goes out bigger instead (up to 4x, at most 2048 px), with sharp pixels like the Studio canvas; pictures
+        // whose element draws them smooth (Detail > 1) stay smooth.
+        const smoothIds = new Set();
+        p.menus.forEach(m => m.elements.forEach(e => {
+            if ((e.detail || 1) > 1) [e.image, e.hoverImage, e.offImage, e.offHoverImage].forEach(id => id && smoothIds.add(id));
+        }));
         for (const id of usedTex) {
             const im = p.images[id];
             if (!im) continue;
-            bedrockPack.push({ path: `textures/${texDir}/${id}.png`, base64: await renderPng(im.data, im.w, im.h) });
+            bedrockPack.push({ path: `textures/${texDir}/${id}.png`, base64: await sharpPng(im.data, im.w, im.h, smoothIds.has(id)) });
         }
         for (const [key, st] of strips) bedrockPack.push({ path: `textures/${texDir}/${key}.png`, base64: await stripPng(st.ids.map(id => p.images[id].data), st.w, st.h) });
 
@@ -2412,8 +2645,9 @@ ${creditText}`;
                 host.extraFiles(ns, p.packVersion).forEach(f => root.push(f));
             }
         }
-        const bedrockPackPath = `plugins/Geyser-Spigot/packs/KaizerUI_${ns}.mcpack`;
-        root.push({ path: 'README_KaizerUI.txt', text: readme(p, javaPackName, bedrockPackPath) });
+        const geyserPlatform = (opts && opts.geyserPlatform) || (typeof window !== 'undefined' && window.GeyserPlatforms ? window.GeyserPlatforms.read() : null) || p.settings.geyserPlatform || 'spigot';
+        const bedrockPackPath = `${geyserInfo(geyserPlatform).dir}/KaizerUI_${ns}.mcpack`;
+        root.push({ path: 'README_KaizerCore.txt', text: readme(p, javaPackName, bedrockPackPath, geyserPlatform) });
 
         return {
             root, javaPack, bedrockPack, javaPackName, bedrockPackPath, javaStandalone,

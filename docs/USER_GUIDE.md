@@ -17,8 +17,7 @@ Download ready-to-use files directly from **[GitHub Releases](https://github.com
 |---|---|---|
 | `KaizerHUD Studio_*_x64-setup.exe` | Windows Installer *(recommended)* | Run to install with Start Menu / Desktop shortcut |
 | `kaizerhud-portable.exe` | Portable edition *(no install needed)* | Double-click and run directly anywhere (`kaizerhud.exe` in `v1.0.0`) |
-| `KaizerMultiBar-2.1.0.jar` | **HUD Studio** (required on server) | Server `plugins/` folder (Paper / Purpur / Folia 1.21+) |
-| `KaizerUI-1.0.0.jar` | **GUI Studio** (only if you design cursor menus) | Server `plugins/` folder (Paper / Purpur / Folia 1.21+) |
+| `KaizerCore-1.0.1.jar` | **HUD Studio + GUI Studio** (required on server; replaces KaizerMultiBar + KaizerUI — remove those) | Server `plugins/` folder (Paper / Purpur / Folia 1.21+) |
 
 > **Why does the portable `.exe` work without installing?** KaizerHUD Studio is built with Tauri and bundles the entire app UI into one standalone ~5 MB binary using Windows' built-in WebView2 runtime. Choose `*-setup.exe` if you prefer a classic installer, or `kaizerhud-portable.exe` if you want zero setup.
 >
@@ -30,32 +29,31 @@ Download ready-to-use files directly from **[GitHub Releases](https://github.com
 
 1. **Open KaizerHUD Studio** on your computer (from the Start Menu if installed, or double-click `kaizerhud-portable.exe`).
 2. **Design your HUD:**
-   - Add elements from the left toolbar: **Image (`I`)**, **Scoreboard Text (`T`)**, **Player Head (`H`)**, **Status Bar (`B`)**, **XP Level (`X`)**, **Nameplate (`N`)**, or **Hotbar Widgets**.
+   - Add elements from the left toolbar: **Image (`I`)**, **Scoreboard Text (`T`)**, **Player Head (`H`)**, **Status Bar (`B`)**, **XP Level (`X`)**, **Nameplate (`N`)**, **Minimap (`M`)**, or **Hotbar Widgets**.
    - Or click **HUD Forge (`F`)** to generate a full pixel-art HUD from 95+ built-in templates and color themes.
    - *(Optional)* **File → Import Java HUD Pack…** lets you convert an existing BetterHud / MythicHUD / HappyHUD / CustomNameplates pack into a Bedrock HUD.
    - *(Optional)* Switch to **Code (`Ctrl+2`)** or **Split (`Ctrl+3`)** to inspect/edit generated JSON live, or set up **Live Folder Sync** into your local Minecraft `development_resource_packs` folder.
 3. **Export (`Ctrl+E`):**
-   - Pick **Bedrock data channel**:
-     - **Boss bar** *(default)* — Persistent data; recommended with `PacketEvents`.
-     - **Title** — Uses hidden titles so other plugins' boss bars stay untouched.
-   - *(Optional)* Tick **Also export Java HUD config** if you also run BetterHud or MythicHUD for Java players.
-   - Save `output.zip`.
+   - Choose your **Geyser server** type (`Spigot/Paper/Purpur/Folia`, `Velocity`, `BungeeCord/Waterfall`, `Geyser Standalone`, `Fabric`, `NeoForge`, or `ViaProxy`). This setting is shared with GUI Studio so the Bedrock `.mcpack` lands in the exact folder your server uses.
+   - Bedrock HUD transport automatically uses hidden **Title (Multi-Bank)** (up to 8 banks / ~2,000 bytes, no bossbar conflicts).
+   - *(Optional)* Tick **Also export Java HUD config** if you also run BetterHud or MythicHUD for Java players (saved inside the same zip under `plugins/`).
+   - Save `KaizerHUD_<namespace>.zip`.
 4. **Install on your server:**
-   - Copy `GeyserMC/packs/<namespace>.mcpack` into your Geyser `packs/` folder.
-   - Copy `plugins/KaizerMultiBar/config.yml` into your server's `plugins/KaizerMultiBar/` folder.
-   - Restart the server (or run `/kzbos reload` and reload Geyser packs).
+   - For Geyser on Spigot/Paper/Purpur/Folia: drag the zip's `plugins/` folder straight onto your server's `plugins/` folder (`plugins/KaizerCore/hud/hud.yml` + `plugins/Geyser-Spigot/packs/<namespace>.mcpack`).
+   - For Geyser on a proxy or Standalone: copy the Geyser pack folder (`plugins/geyser-velocity/`, `plugins/Geyser-BungeeCord/`, or `packs/`) onto Geyser, and `plugins/KaizerCore/` onto the backend server (or use **Live** to push directly).
+   - Restart (for Geyser to load a new pack) or run `/kcore hud reload` after editing `hud.yml`.
 
 ---
 
 ### 3. Using GUI Studio (Interactive Java & Bedrock Menus)
 
 1. Click the **GUI** workspace switch on the top title bar (or **File → Switch to GUI Studio**).
-2. Build menu pages using **Images**, **Buttons**, **Texts**, **Shapes (`S`)**, **Icons (`O`)**, **Player Heads / 3D Models**, **Motion animations**, or press **`M`** for **Menu from Template**.
-3. Click **File → Export (`Ctrl+E`)** and choose your Java resource pack plugin (`ItemsAdder`, `Nexo`, `Oraxen`, or standalone zip).
-4. Follow the generated `README_KaizerUI.txt` inside the exported zip:
-   - Put `KaizerUI-1.0.0.jar` in `plugins/`.
-   - Copy `plugins/KaizerUI/` (`menus/*.yml` and `studio.yml`), the `.mcpack` for Geyser, and the Java resource pack to their folders.
-   - Restart the server or run `/kui reload`.
+2. Build menu pages using **Images**, **Buttons**, **Texts**, **Shapes (`S`)**, **Icons (`O`)**, **Player Heads / 3D Models**, **Map / World Map**, **Motion animations**, or press **`M`** for **Menu from Template**.
+3. Click **File → Export (`Ctrl+E`)**, choose your **Geyser server** type (shared with HUD Studio), and choose your Java resource pack plugin (`ItemsAdder`, `Nexo`, `Oraxen`, `CraftEngine`, or standalone zip).
+4. Follow the generated `README_KaizerCore.txt` inside the exported zip:
+   - Put `KaizerCore-1.0.1.jar` in `plugins/`.
+   - Copy `plugins/KaizerCore/gui/` (`menus/*.yml` and `studio.yml`), the `.mcpack` for Geyser, and the Java resource pack to their folders.
+   - Restart the server or run `/kcore reload`.
 
 ---
 
@@ -77,8 +75,7 @@ Download ready-to-use files directly from **[GitHub Releases](https://github.com
 |---|---|---|
 | `KaizerHUD Studio_*_x64-setup.exe` | ตัวติดตั้งโปรแกรมบน Windows *(แนะนำ)* | ดับเบิลคลิกเพื่อติดตั้งลงเครื่อง พร้อมสร้างไอคอนหน้า Desktop / Start Menu |
 | `kaizerhud-portable.exe` | ตัวโปรแกรมแบบพกพา *(ไม่ต้องติดตั้ง)* | ดับเบิลคลิกเปิดใช้งานได้ทันที (ใน `v1.0.0` จะชื่อ `kaizerhud.exe`) |
-| `KaizerMultiBar-2.1.0.jar` | **สำหรับ HUD Studio** *(จำเป็น)* | โฟลเดอร์ `plugins/` ของเซิร์ฟเวอร์ (Paper / Purpur / Folia 1.21+) |
-| `KaizerUI-1.0.0.jar` | **สำหรับ GUI Studio** *(ลงเฉพาะเมื่อใช้เมนู GUI)* | โฟลเดอร์ `plugins/` ของเซิร์ฟเวอร์ (Paper / Purpur / Folia 1.21+) |
+| `KaizerCore-1.0.1.jar` | **สำหรับ HUD Studio + GUI Studio** *(จำเป็น ใช้แทน KaizerMultiBar + KaizerUI ให้ถอดสองตัวนั้นออก)* | โฟลเดอร์ `plugins/` ของเซิร์ฟเวอร์ (Paper / Purpur / Folia 1.21+) |
 
 > **ทำไมโหลดแค่ไฟล์ `.exe` เดียวก็เปิดใช้ได้เลย?** เพราะตัวโปรแกรมพัฒนาด้วย Tauri ซึ่งรวมหน้าจอ UI และโค้ดทั้งหมดเข้าไปในไฟล์เดียว (ประมาณ 5 MB) และเรียกใช้ WebView2 ที่มีมาให้แล้วใน Windows 10/11 จึงใช้งานได้ทันทีแบบ Portable ครับ ส่วนใครชอบแบบติดตั้งผ่าน Wizard ก็เลือกโหลดไฟล์ `*-setup.exe` ได้เลยครับ
 >
@@ -90,31 +87,30 @@ Download ready-to-use files directly from **[GitHub Releases](https://github.com
 
 1. **เปิดโปรแกรม KaizerHUD Studio** บนเครื่องของคุณ (จาก Start Menu หรือเปิด `kaizerhud-portable.exe`)
 2. **ออกแบบ HUD:**
-   - เพิ่มองค์ประกอบจากแถบซ้าย: **Image (`I`)**, **Scoreboard Text (`T`)**, **Player Head (`H`)**, **Status Bar (`B`)**, **XP Level (`X`)**, **Nameplate (`N`)**, หรือ **Hotbar Widgets**
+   - เพิ่มองค์ประกอบจากแถบซ้าย: **Image (`I`)**, **Scoreboard Text (`T`)**, **Player Head (`H`)**, **Status Bar (`B`)**, **XP Level (`X`)**, **Nameplate (`N`)**, **Minimap (`M`)**, หรือ **Hotbar Widgets**
    - หรือกดปุ่ม **HUD Forge (`F`)** เพื่อสร้าง HUD สไตล์ pixel art สำเร็จรูปกว่า 95 แบบพร้อมธีมสี
    - *(ตัวเลือก)* **File → Import Java HUD Pack…** สำหรับนำเข้า pack จาก BetterHud / MythicHUD / HappyHUD / CustomNameplates มาแปลงเป็น HUD Bedrock
    - *(ตัวเลือก)* สลับไปหน้า **Code (`Ctrl+2`)** หรือ **Split (`Ctrl+3`)** เพื่อดู/แก้โค้ด JSON สดๆ หรือเปิด **Live Folder Sync** ซิงก์ลงโฟลเดอร์ `development_resource_packs` ของ Minecraft เพื่อเทสต์ทันที
 3. **กด Export (`Ctrl+E`):**
-   - เลือก **Bedrock data channel**:
-     - **Boss bar** *(ค่าเริ่มต้น)* — ข้อมูลค้างตลอด แนะนำให้ใช้คู่กับ `PacketEvents`
-     - **Title** — ส่งผ่าน title แบบซ่อน ไม่รบกวน boss bar ของปลั๊กอินอื่น
-   - *(ตัวเลือก)* ติ๊ก **Also export Java HUD config** ถ้าต้องการส่งออกคอนฟิกสำหรับ BetterHud / MythicHUD ฝั่ง Java ไปพร้อมกัน
-   - บันทึกไฟล์ `output.zip`
+   - เลือกประเภท **Geyser server** ที่ใช้อยู่ (`Spigot/Paper/Purpur/Folia`, `Velocity`, `BungeeCord/Waterfall`, `Geyser Standalone`, `Fabric`, `NeoForge`, หรือ `ViaProxy`) ค่านี้ใช้ร่วมกับ GUI Studio เพื่อให้โฟลเดอร์ `.mcpack` ตรงกับเซิร์ฟจริง
+   - ช่องทางส่งข้อมูล Bedrock HUD ใช้ **Hidden Title (Multi-Bank)** อัตโนมัติ (สูงสุด 8 banks / ~2,000 ไบต์ ไม่ชน Bossbar ของปลั๊กอินอื่น)
+   - *(ตัวเลือก)* ติ๊ก **Also export Java HUD config** เพื่อรวมคอนฟิก BetterHud / MythicHUD ฝั่ง Java ไว้ใน zip เดียวกันใต้ `plugins/`
+   - บันทึกไฟล์ `KaizerHUD_<namespace>.zip`
 4. **นำไปติดตั้งบนเซิร์ฟเวอร์:**
-   - นำไฟล์ `GeyserMC/packs/<namespace>.mcpack` ไปใส่ในโฟลเดอร์ `packs/` ของ Geyser
-   - นำไฟล์ `plugins/KaizerMultiBar/config.yml` ไปวางใน `plugins/KaizerMultiBar/` ของเซิร์ฟเวอร์
-   - รีสตาร์ตเซิร์ฟเวอร์ (หรือรัน `/kzbos reload`)
+   - ถ้าใช้ Geyser บน Spigot/Paper/Purpur/Folia: ลากโฟลเดอร์ `plugins/` ใน zip ไปวางทับ `plugins/` ของเซิร์ฟได้เลย (`plugins/KaizerCore/hud/hud.yml` + `plugins/Geyser-Spigot/packs/<namespace>.mcpack`)
+   - ถ้าใช้ Geyser บน Proxy หรือ Standalone: นำโฟลเดอร์ Geyser (`plugins/geyser-velocity/`, `plugins/Geyser-BungeeCord/`, หรือ `packs/`) ไปวางที่ Geyser และนำ `plugins/KaizerCore/` ไปวางที่เซิร์ฟหลัก (หรือกด **Live** เพื่อส่งขึ้นเซิร์ฟ)
+   - รีสตาร์ตเซิร์ฟเวอร์ (เพื่อให้ Geyser โหลด pack ใหม่) หรือรัน `/kcore hud reload` หลังแก้ `hud.yml`
 
 ---
 
 ### 3. วิธีใช้งาน GUI Studio (สร้างเมนูเคอร์เซอร์ Java + Form Bedrock)
 
 1. กดปุ่มสลับโหมด **GUI** บนแถบด้านบนของโปรแกรม (หรือเมนู **File → Switch to GUI Studio**)
-2. ออกแบบหน้าเมนูด้วย **Image**, **Button**, **Text**, **Shapes (`S`)**, **Icons (`O`)**, **Player Head / 3D Model**, **Motion animation** หรือกด **`M`** เพื่อใช้ **Menu from Template**
-3. กด **File → Export (`Ctrl+E`)** แล้วเลือกปลั๊กอิน Resource Pack ฝั่ง Java ที่เซิร์ฟเวอร์ใช้อยู่ (`ItemsAdder`, `Nexo`, `Oraxen`, หรือ zip แยก)
-4. ทำตามขั้นตอนในไฟล์ `README_KaizerUI.txt` ที่อยู่ใน zip:
-   - ใส่ `KaizerUI-1.0.0.jar` ลงใน `plugins/`
-   - นำโฟลเดอร์ `plugins/KaizerUI/` (`menus/*.yml` และ `studio.yml`), ไฟล์ `.mcpack` สำหรับ Geyser, และ Resource Pack ฝั่ง Java ไปวางให้ตรงตำแหน่ง แล้วรีสตาร์ตหรือพิมพ์ `/kui reload`
+2. ออกแบบหน้าเมนูด้วย **Image**, **Button**, **Text**, **Shapes (`S`)**, **Icons (`O`)**, **Player Head / 3D Model**, **Map / World Map**, **Motion animation** หรือกด **`M`** เพื่อใช้ **Menu from Template**
+3. กด **File → Export (`Ctrl+E`)** เลือกประเภท **Geyser server** (ใช้ค่าร่วมกับ HUD Studio) และเลือกปลั๊กอิน Resource Pack ฝั่ง Java ที่เซิร์ฟเวอร์ใช้อยู่ (`ItemsAdder`, `Nexo`, `Oraxen`, `CraftEngine`, หรือ zip แยก)
+4. ทำตามขั้นตอนในไฟล์ `README_KaizerCore.txt` ที่อยู่ใน zip:
+   - ใส่ `KaizerCore-1.0.1.jar` ลงใน `plugins/`
+   - นำโฟลเดอร์ `plugins/KaizerCore/gui/` (`menus/*.yml` และ `studio.yml`), ไฟล์ `.mcpack` สำหรับ Geyser, และ Resource Pack ฝั่ง Java ไปวางให้ตรงตำแหน่ง แล้วรีสตาร์ตหรือพิมพ์ `/kcore reload`
 
 ---
 

@@ -1,5 +1,8 @@
 # HUD Data Channel — Bossbar vs. Title Spec
 
+> **Note (Studio 1.1.0):** written for KaizerMultiBar 2.1. **KaizerCore** now sends the same title data (`TitleChannel`; HUD file `plugins/KaizerCore/hud/hud.yml`, `/kzbos` = `/kcore hud`); the boss-bar channel is gone. Setup: [plugins/README.md](../plugins/README.md).
+> **หมายเหตุ (Studio 1.1.0):** เอกสารนี้เขียนสมัย KaizerMultiBar 2.1 ตอนนี้ **KaizerCore** ส่งข้อมูล title แบบเดียวกัน (`TitleChannel` ไฟล์ HUD อยู่ที่ `plugins/KaizerCore/hud/hud.yml` และ `/kzbos` = `/kcore hud`) ส่วนช่อง boss bar ถูกตัดออกแล้ว
+
 [English](#english) · [ภาษาไทย](#ภาษาไทย)
 
 ---

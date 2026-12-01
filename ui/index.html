@@ -382,11 +382,23 @@
         <div class="kz-summary">
           <div><span>Elements</span><b id="export-total-elements">0</b></div>
           <div><span>Custom widgets.png</span><b id="export-widgets-status">No</b></div>
-          <div><span>Output</span><b>output.zip</b></div>
+          <div><span>Output</span><b id="export-output-name">KaizerHUD.zip</b></div>
         </div>
+        <ul class="kz-note" id="export-files-list" style="margin:6px 0 8px 16px;padding:0;line-height:1.55">
+          <li><code>plugins/KaizerCore/hud/hud.yml</code> — HUD config for KaizerCore</li>
+          <li><code id="export-bedrock-dest">plugins/Geyser-Spigot/packs/custom_hud.mcpack</code> — Bedrock resource pack</li>
+        </ul>
+        <fieldset class="kz-fieldset" id="export-geyser-box" style="min-width:0;max-width:100%;box-sizing:border-box">
+          <legend>Geyser server (shared with GUI Studio)</legend>
+          <div style="display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;align-items:center">
+            <label class="kz-label" for="export-geyser-platform" style="white-space:nowrap">Geyser on</label>
+            <select id="export-geyser-platform" style="width:100%;min-width:0;max-width:100%;box-sizing:border-box;text-overflow:ellipsis"></select>
+          </div>
+          <p class="kz-note" id="export-geyser-hint" style="margin:6px 0 0"></p>
+        </fieldset>
         <fieldset class="kz-fieldset" id="export-channel-box">
           <legend>Bedrock HUD transport</legend>
-          <p class="kz-note" id="export-channel-note" style="margin-top:0">Uses hidden <b>Title</b> with automatic Multi-Bank overflow (up to 8 banks / ~2,000 bytes, no bossbar conflicts). Requires <code>KaizerCore</code> — <code>plugins/KaizerCore/hud/hud.yml</code> in <code>output.zip</code> is configured automatically (it never replaces the plugin's own <code>config.yml</code>).</p>
+          <p class="kz-note" id="export-channel-note" style="margin-top:0">Uses hidden <b>Title</b> with automatic Multi-Bank overflow (up to 8 banks / ~2,000 bytes, no bossbar conflicts). Requires <code>KaizerCore</code> — <code>plugins/KaizerCore/hud/hud.yml</code> is configured automatically (it never replaces the plugin's own <code>config.yml</code>).</p>
           <label class="kz-radio" id="export-ch-debug-row">
             <input type="checkbox" id="export-ch-debug" />
             <span><b>Debug text</b> <em>— testing only: yellow line at the top shows what the pack receives; the title is not hidden</em></span>
@@ -396,7 +408,7 @@
           <legend>Java Edition (optional)</legend>
           <label class="kz-radio">
             <input type="checkbox" id="export-java-on" />
-            <span><b>Also export Java HUD config</b> <em>— BetterHud / MythicHUD, saved as a second .zip</em></span>
+            <span><b>Also export Java HUD config</b> <em>— BetterHud / MythicHUD, included inside the same .zip under <code>plugins/</code></em></span>
           </label>
           <div id="export-java-opts" style="display:none;margin-top:6px"></div>
         </fieldset>
@@ -461,6 +473,7 @@
   <script src="js/animation.js"></script>
   <script src="js/controls.js"></script>
   <script src="js/scoreboard.js"></script>
+  <script src="js/geyser_platforms.js"></script>
   <script src="js/export.js"></script>
   <script src="js/hud_live.js"></script>
   <script src="js/auth.js"></script>

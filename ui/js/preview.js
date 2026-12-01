@@ -203,7 +203,7 @@ function renderPreview() {
   horbarDiv.style.width = `${horbarSize.w}px`;
   horbarDiv.style.height = `${horbarSize.h}px`;
   horbarDiv.style.pointerEvents = "none"; // Not interactive
-  horbarDiv.style.zIndex = "10"; // Higher to be visible when zoomed
+  horbarDiv.style.zIndex = "70"; // as layer 10 (elements are 60 + layer, above the anchor grid)
 
   // Custom hotbar textures from the Widgets panel (legacy widgets.png or 1.20.2+ sprites)
   const hotbarSprites =
@@ -243,7 +243,7 @@ function renderPreview() {
     perspDiv.className = "preview-element is-perspective";
     perspDiv.style.position = "absolute";
     perspDiv.style.pointerEvents = "none";
-    perspDiv.style.zIndex = "10";
+    perspDiv.style.zIndex = "70";
     perspDiv.style.opacity = "0.8";
     const perspSize = { w: 18 * scaleX, h: 18 * scaleY };
     perspDiv.style.width = `${perspSize.w}px`;
@@ -354,7 +354,7 @@ function renderPreview() {
       div.style.left = pos.x + "px";
     }
     div.style.top = pos.y + "px";
-    div.style.zIndex = positionSource.layer;
+    div.style.zIndex = 60 + (Number(positionSource.layer) || 0);
     div.style.opacity = el.alpha;
 
     // Set size (skip width for nameplate - content-sized)
@@ -404,7 +404,7 @@ function renderPreview() {
       const resolvedPos = calcPosition(renderBar);
       div.style.left = resolvedPos.x + "px";
       div.style.top = resolvedPos.y + "px";
-      div.style.zIndex = renderBar.layer;
+      div.style.zIndex = 60 + (Number(renderBar.layer) || 0);
       div.style.opacity = resolvedBar.alpha;
       if (resolvedPos.w !== null) {
         div.style.width = resolvedPos.w + "px";
@@ -1051,8 +1051,6 @@ function minimapPreviewImage() {
       g.fillRect(x, y, 1, 1);
     }
   }
-  g.fillStyle = "rgb(255,48,48)";
-  g.fillRect(16, 16, 1, 1);
   _minimapPreviewUrl = cv.toDataURL();
   return _minimapPreviewUrl;
 }
@@ -1069,6 +1067,13 @@ function drawMinimapPreview(div, el, scale) {
   img.draggable = false;
   img.style.cssText = "width:100%;height:100%;image-rendering:pixelated;display:block;";
   inner.appendChild(img);
+  // the player arrow, pointing north here (in game it turns the way the player faces)
+  const n = el.mapCells || 32, k = Math.max(1, (el.size ? el.size[0] : 96) / n);
+  const arrowPct = Math.max(9, 3 * k) / (n * k) * 100;
+  const arrow = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  arrow.setAttribute("viewBox", "0 0 32 32");
+  arrow.style.cssText = `position:absolute;left:${50 - arrowPct / 2}%;top:${50 - arrowPct / 2}%;width:${arrowPct}%;height:${arrowPct}%;z-index:5;pointer-events:none;`;
+  arrow.innerHTML = '<path d="M16 3 L26 28 L16 22 L6 28 Z" fill="#fff" stroke="#1e1e1e" stroke-width="2" stroke-linejoin="round"/>';
   if (el.mapFrameImage) {
     const pad = (el.mapFramePad !== undefined ? el.mapFramePad : 6) / 2 * scale;
     const fr = document.createElement("img");
@@ -1077,16 +1082,23 @@ function drawMinimapPreview(div, el, scale) {
     fr.style.cssText = `position:absolute;left:${-pad}px;top:${-pad}px;width:calc(100% + ${2 * pad}px);height:calc(100% + ${2 * pad}px);pointer-events:none;z-index:3;image-rendering:pixelated;`;
     div.appendChild(inner);
     div.appendChild(fr);
+    div.appendChild(arrow);
     return;
   }
   if (circle) {
-    // as in game (minimap.rs): the map shows inside 85% of the box, a ring covers 85%..106% (the round edge)
+    // as in game (minimap.rs ring_inner / ring_outer): the map shows inside (h - 2.4) / h of the box, the ring
+    // covers from there to (h + 1) / h (h = half the cells)
     const box = parseFloat(div.style.width) || div.offsetWidth || 96;
-    inner.style.inset = "7.5%";
+    // minimap.rs ring(): width / out in px, default 2.7 / 0.7 cells
+    const h = n / 2;
+    const out = (el.mapRingOut !== undefined ? el.mapRingOut / k : 0.7), width = (el.mapRingWidth !== undefined ? el.mapRingWidth / k : 2.7);
+    const outerF = (h + out) / h, innerF = Math.max(0.05, (h + out - width) / h);
+    inner.style.inset = `${((1 - innerF) / 2 * 100).toFixed(3)}%`;
     const ringCol = el.mapBorder !== false ? rgb(el.mapBorderColor, [0.85, 0.85, 0.85]) : rgb(el.mapBgColor, [0, 0, 0]);
-    inner.style.boxShadow = `0 0 0 ${(0.10625 * box).toFixed(2)}px ${ringCol}`;
+    inner.style.boxShadow = `0 0 0 ${((outerF - innerF) / 2 * box).toFixed(2)}px ${ringCol}`;
   } else if (el.mapBorder !== false) {
     inner.style.boxShadow = `0 0 0 ${Math.max(1, 1.5 * scale)}px ${rgb(el.mapBorderColor, [0.85, 0.85, 0.85])}`;
   }
   div.appendChild(inner);
+  div.appendChild(arrow);
 }

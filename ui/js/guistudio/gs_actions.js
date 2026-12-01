@@ -190,6 +190,9 @@
         if ((m = /^spin(?::(.*))?$/i.exec(s))) {
             return { kind: 'spin', target: (m[1] || '').trim() };
         }
+        if ((m = /^map:(.*)$/i.exec(s))) {
+            return { kind: 'map', move: m[1].trim().toLowerCase() };
+        }
         if ((m = /^scroll:([^:]+):(.*)$/i.exec(s))) {
             return { kind: 'scroll', target: m[1].trim(), arg: m[2].trim() };
         }
@@ -249,6 +252,7 @@
         if (a.kind === 'message') return `message:${String(a.text || '')}`;
         if (a.kind === 'spin') return `spin:${String(a.target || '').trim()}`;
         if (a.kind === 'scroll') return `scroll:${String(a.target || '').trim()}:${String(a.arg || '0:28').trim()}`;
+        if (a.kind === 'map') return `map:${String(a.move || 'home').trim()}`;
         if (a.kind === 'var') return `${a.op || 'set'}:${String(a.varName || 'qty').trim()}=${String(a.val || '1').trim()}`;
         return String(a.raw || '').trim();
     }
@@ -278,7 +282,7 @@
 
     const GUI_VARS_GROUP = {
         name: '⚡ GUI Variables',
-        install: 'Built into KaizerUI menus (session & open parameters)',
+        install: 'Built into KaizerCore menus (session & open parameters)',
         items: [
             { p: '{qty}', d: 'Quantity variable from Input or URL param' },
             { p: '{price}', d: 'Unit price parameter' },
@@ -378,6 +382,7 @@
                 <option value="var:set">Set Variable (=)</option>
                 <option value="spin">Spin Crate Roulette</option>
                 <option value="scroll">Scroll Viewport</option>
+                <option value="map">Move World Map</option>
               </optgroup>
             </select>
             <button type="button" class="ghost-btn small ${rawMode ? 'active' : ''}" id="gs-ab-raw" title="Toggle Raw Action Code">&lt;/&gt; Raw</button>
@@ -607,6 +612,16 @@
                 </div>`;
             }
 
+            if (a.kind === 'map') {
+                const mOpts = [['up', '▲ Move up (north)'], ['down', '▼ Move down (south)'], ['left', '◀ Move left (west)'], ['right', '▶ Move right (east)'],
+                    ['in', '+ Zoom in (closer)'], ['out', '− Zoom out (see more)'], ['home', '● Back to the player']];
+                return `<div class="gs-ab-card">
+                    <div class="gs-ab-head"><b>Move World Map</b>${headBtns}</div>
+                    <select data-ab-set="${idx}:move">${mOpts.map(([v, l]) => `<option value="${v}" ${v === a.move ? 'selected' : ''}>${l}</option>`).join('')}</select>
+                    <div class="gs-hint">Moves the page's big maps. Bedrock: the page opens again around the new spot. Java: at once.</div>
+                </div>`;
+            }
+
             return `<div class="gs-ab-card">
                 <div class="gs-ab-head"><b>Custom Action</b>${headBtns}</div>
                 <input type="text" data-ab-set="${idx}:raw" value="${esc(a.raw)}" />
@@ -669,7 +684,7 @@
             } else if (v === 'scroll') {
                 const sc = editor.menu().elements.find(x => x.type === 'scroll_area');
                 parsed.push({ kind: 'scroll', target: sc ? sc.id : 'scroll', arg: '0:28' });
-            }
+            } else if (v === 'map') parsed.push({ kind: 'map', move: 'up' });
             commit(true);
         });
 

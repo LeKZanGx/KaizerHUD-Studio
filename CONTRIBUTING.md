@@ -24,7 +24,7 @@ See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for full environment setup and bu
 3. Make focused, clean changes. Avoid bundling unrelated refactors with a bug fix.
 4. Run checks before pushing:
    - **Rust:** `cd src-tauri && cargo test --lib && cargo check`
-   - **Plugins:** `mvn -B clean package` inside the modified plugin folder (`plugins/KaizerMultiBar` or `plugins/KaizerUI`)
+   - **Plugins:** `mvn -B clean package` inside `plugins/KaizerCore` (the released plugin; `KaizerUI` / `KaizerMultiBar` are kept but no longer released)
 5. Open a Pull Request describing **what** changed, **why**, and **how you tested it**.
 
 ### Asset & Licensing Rules
@@ -54,7 +54,7 @@ See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for full environment setup and bu
 3. แก้โค้ดให้ตรงประเด็น ไม่ปน refactor ที่ไม่เกี่ยวข้องกับงาน
 4. รันตรวจสอบก่อน push ทุกครั้ง:
    - **ฝั่ง Rust:** `cd src-tauri && cargo test --lib && cargo check`
-   - **ฝั่งปลั๊กอิน:** รัน `mvn -B clean package` ในโฟลเดอร์ปลั๊กอินที่แก้ไข (`plugins/KaizerMultiBar` หรือ `plugins/KaizerUI`)
+   - **ฝั่งปลั๊กอิน:** รัน `mvn -B clean package` ใน `plugins/KaizerCore` (ปลั๊กอินที่ปล่อยจริง ส่วน `KaizerUI` / `KaizerMultiBar` เก็บไว้แต่ไม่ปล่อยแล้ว)
 5. เปิด Pull Request พร้อมอธิบาย **สิ่งที่แก้**, **เหตุผล**, และ **วิธีทดสอบ**
 
 ### กฎด้านลิขสิทธิ์ไฟล์และ Asset

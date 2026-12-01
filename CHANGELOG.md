@@ -2,6 +2,34 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.1.1 (2026-12-01)
+
+### English
+- Update **`KaizerCore-1.0.1.jar`** to match `KaizerHUD Studio 1.1.1`
+- **Security fix (Shop Input)**: clamped `+/-` and `set:` input actions to the Input element's Min–Max range and rejected negative prices or quantities `< 1` in `buy` / `sell` / `trade`
+- **Unified HUD & GUI Export + Geyser Server Selector**: both HUD Studio (`KaizerHUD_<ns>.zip`) and GUI Studio (`KaizerUI_<ns>.zip`) now share one **Geyser on** server setting (`Spigot/Paper/Purpur/Folia`, `Velocity`, `BungeeCord/Waterfall`, `Geyser Standalone`, `Fabric`, `NeoForge`, `ViaProxy`) so exported `.mcpack` and `plugins/KaizerCore/` folders drop straight onto your server
+- **Minimap & World Map (Java + Bedrock)**:
+  - Java HUD Minimap via BetterHud (`%kaizercore_minimap_...%`) and off-hand fallback, plus Java hologram menu maps (`kz_map` font)
+  - Java BetterHud minimap now matches the exact `Size (px)` set in HUD Studio using an isolated layout and 1:1 grid cells (same size as Bedrock)
+  - 16-direction rotating player arrow, Detail options (`32 / 40 / 48`), custom `Size (px)`, Nether cave map (`minimap.roofed-worlds`), hide game coordinates option, and hide frame/background on `/kcore minimap off`
+  - Home pins on Minimap (up to 5 nearest homes from EssentialsX, CMI, or HuskHomes) and explored per-world **World Map** with pan/zoom actions (`map:up|down|left|right|in|out|home`) and `{home_*}` / `{world_*}` tokens
+  - Fixed: Bedrock minimap home pins visibility & stack-panel layout, multi-plugin home fallback (EssentialsX + CMI), and minimap disappearing permanently after death/respawn
+  - Fixed: Bedrock World Map freeze on large menus (capped Bedrock large map grid to `24×24`, disabled hidden-page updates, added duplicate Geyser pack warning)
+- **Bedrock UI polish**: moved mobile touch hotbar `⋯` button outside the 9-slot bar, upscaled Bedrock menu textures up to 4× nearest-neighbor for sharper images, and dropped invalid self-interact packets before Paper kicks
+
+### ภาษาไทย
+- อัปเดตปลั๊กอิน **`KaizerCore-1.0.1.jar`** ให้ตรงกับ **KaizerHUD Studio 1.1.1**
+- **แก้ช่องโหว่ร้านค้า (Shop Input)**: ล็อกค่า `+/-` และ `set:` ให้อยู่ในช่วง Min–Max ของ Input และปฏิเสธการซื้อ/ขาย/แลกที่จำนวน `< 1` หรือราคาติดลบ
+- **รวมโครงสร้าง Export ของ HUD และ GUI + ตัวเลือกเซิร์ฟ Geyser**: ทั้ง HUD Studio (`KaizerHUD_<ns>.zip`) และ GUI Studio (`KaizerUI_<ns>.zip`) ใช้การตั้งค่า **Geyser on** ร่วมกัน (`Spigot/Paper/Purpur/Folia`, `Velocity`, `BungeeCord/Waterfall`, `Geyser Standalone`, `Fabric`, `NeoForge`, `ViaProxy`) เพื่อให้โฟลเดอร์ `.mcpack` และ `plugins/KaizerCore/` ตรงกับเซิร์ฟเวอร์จริง
+- **มินิแมพและ World Map (Java + Bedrock)**:
+  - รองรับ Java HUD Minimap ผ่าน BetterHud (`%kaizercore_minimap_...%`) และแผนที่มือซ้าย พร้อมแผนที่ในเมนู hologram Java (ฟอนต์ `kz_map`)
+  - ปรับขนาด Minimap ฝั่ง Java BetterHud ให้ตรงตามค่า `Size (px)` ใน HUD Studio ด้วย layout แยกและช่องกริด 1:1 (ขนาดเท่ากับ Bedrock แล้ว)
+  - ลูกศรผู้เล่นหมุน 16 ทิศ, ตัวเลือก Detail (`32 / 40 / 48`), ช่องปรับ `Size (px)`, แผนที่ถ้ำ Nether (`minimap.roofed-worlds`), ตัวเลือกซ่อนพิกัดเกม และซ่อนกรอบ/พื้นหลังเมื่อพิมพ์ `/kcore minimap off`
+  - หมุดบ้านบน Minimap (สูงสุด 5 จุดใกล้สุดจาก EssentialsX, CMI, หรือ HuskHomes) และ **World Map** บันทึกพื้นที่ที่สำรวจแยกตามโลก พร้อมปุ่มเลื่อน/ซูม (`map:up|down|left|right|in|out|home`) และตัวแปร `{home_*}` / `{world_*}`
+  - แก้: หมุดบ้านฝั่ง Bedrock ไม่ขึ้น (ย้ายการซ่อนไปที่ตัวหมุด + fallback หลายปลั๊กอิน EssentialsX/CMI + ส่งหมุดแม้ `hud.yml` เก่า) และแก้บั๊กตายแล้วเกิดใหม่มินิแมพหายถาวรใน Bedrock
+  - แก้: Bedrock World Map ค้าง/จอดำบนเมนูใหญ่ (จำกัดกริดใหญ่ Bedrock ที่ `24×24`, หยุดอัปเดตหน้าที่ซ่อนอยู่, เพิ่มคำเตือนไฟล์ Geyser pack ซ้ำ)
+- **ปรับปรุง UI ฝั่ง Bedrock**: ย้ายปุ่ม `⋯` บน hotbar มือถือออกนอก 9 ช่อง, ขยายรูปเมนู Bedrock สูงสุด 4× แบบคมชัด และดรอปแพ็กเก็ต interact ตัวเองก่อนโดน Paper เตะ
+
 ## v1.1.0 (2026-11-30)
 
 ### English

@@ -57,6 +57,9 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     private LiveSync liveSync;
     private Hud hud;
     private HudMap hudMap;
+    private JavaMinimap javaMinimap;
+    private JavaHudMap javaHudMap;
+    private Object mapExpansion;
     private TitleChannel channel;
     private KaizerCore api;
     private final SensitivityTracker sensitivity = new SensitivityTracker();
@@ -120,6 +123,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         }
         if (Bukkit.getPluginManager().isPluginEnabled("floodgate") || Bukkit.getPluginManager().isPluginEnabled("Geyser-Spigot")) {
             bedrock = new BedrockMenus(this);
+            GeyserPacks.warnDuplicates(this);
         }
         getServer().getMessenger().registerOutgoingPluginChannel(this, "BungeeCord");
 
@@ -140,6 +144,17 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         hud.reload();
         hudMap = new HudMap(this);
         hudMap.reload();
+        javaMinimap = new JavaMinimap(this, hudMap);
+        javaMinimap.reload();
+        javaHudMap = new JavaHudMap(this, hudMap);
+        javaHudMap.reload();
+        if (getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) {
+            try {
+                mapExpansion = MapExpansion.add();
+            } catch (Throwable t) {
+                getLogger().warning("Could not add the %kaizercore_minimap_...% placeholders: " + t);
+            }
+        }
         channel = new TitleChannel(this, hud, hudMap);
         for (Player p : Bukkit.getOnlinePlayers()) channel.join(p);
 
@@ -155,6 +170,12 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     public void onDisable() {
         if (liveSync != null) liveSync.stop();
         if (channel != null) channel.stop();
+        if (javaMinimap != null) javaMinimap.stop();
+        if (javaHudMap != null) javaHudMap.stop();
+        if (mapExpansion != null) {
+            try { MapExpansion.remove(mapExpansion); } catch (Throwable ignored) {}
+            mapExpansion = null;
+        }
         if (hudMap != null) hudMap.stop();
         if (hud != null) hud.shutdown();
         getServer().getServicesManager().unregisterAll(this);
@@ -237,6 +258,8 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         if (hud == null) return;
         hud.reload();
         hudMap.reload();
+        javaMinimap.reload();
+        javaHudMap.reload();
         for (Player p : Bukkit.getOnlinePlayers()) channel.join(p);
         channel.refreshAll();
     }
@@ -442,6 +465,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
                 out = sb.toString();
             }
         }
+        if (p != null) out = Homes.tokens(p, out);   // {home_1}, {world_2} ... (after the page's own placeholders)
         return TextTokens.apply(Texts.papi(p, out));
     }
 
@@ -615,13 +639,20 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         bedrockOpenMenu.remove(id);
         clearPlayerOverrides(id);
         if (channel != null) channel.quit(id);
+        Homes.forget(id);
+        if (javaHudMap != null) javaHudMap.forget(id);
+        if (hudMap != null) { hudMap.forgetViews(id); hudMap.forgetHomes(id); }
         if (hud != null) hud.forget(id);
     }
 
     /** the client may have rebuilt its HUD: send the HUD and the map again */
     @EventHandler
     public void onRespawn(org.bukkit.event.player.PlayerRespawnEvent e) {
-        if (channel != null) channel.refresh(e.getPlayer());
+        Player p = e.getPlayer();
+        if (channel == null) return;
+        channel.refresh(p);
+        // a tick later, on the new body: a fresh task (the old one can end with the death)
+        Sched.entityLater(this, p, 2, () -> { if (p.isOnline() && channel != null) channel.restart(p); });
     }
 
     @EventHandler
