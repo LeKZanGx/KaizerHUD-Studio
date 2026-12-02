@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readPngSize } from './png_gen.mjs';
 import { drawPixelArt } from './art_engine.mjs';
+import { contrastRatio, auditGuiMenu, auditHudDesign } from './design_critic.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'kaizer-studio-mcp-test-'));
@@ -294,6 +295,80 @@ async function runOfflineTests(client) {
   const val = await client.callTool('validate_project', { project_id: created._id });
   assert.equal(val.valid, true);
   assert.equal(val.warnings.length, 0);
+  assert.ok(val.designSummary && typeof val.designSummary.averageScore === 'number', 'validate_project should return designSummary');
+  assert.ok(val.previewGate && typeof val.previewGate.verified === 'boolean', 'validate_project should return previewGate');
+
+  // 4b. Pro Design Engine: art_generate_ui_kit + inline designAudit + gui_review_menu + design_critic unit checks
+  assert.ok(contrastRatio('#ffffff', '#0f0b1a') > 15, 'white on dark obsidian should have > 15:1 contrast');
+  assert.ok(contrastRatio('#2a2a36', '#141720') < 2, 'dark gray on dark canvas should fail contrast');
+
+  const kitProj = await client.callTool('create_project', { name: 'ProKitTest', namespace: 'prokit' });
+  const kitRes = await client.callTool('art_generate_ui_kit', {
+    theme: 'dark_fantasy',
+    attach_to_project: true,
+    project_id: kitProj._id,
+  });
+  assert.equal(kitRes.theme, 'dark_fantasy');
+  assert.equal(kitRes.attachedTo, 'gui_offline');
+  assert.ok(kitRes.pieces.panel.image_id && kitRes.pieces.button_normal.image_id && kitRes.pieces.button_hover.image_id);
+  assert.ok(kitRes.tokens.textPrimary && kitRes.tokens.textAccent);
+
+  // Batch with intentional design flaws -> inline designAudit should flag them clearly
+  const badBatch = await client.callTool('gui_batch_elements', {
+    project_id: kitProj._id,
+    menu_id: 'main',
+    operations: [
+      { op: 'add', type: 'text', id: 'bad_txt', x: 16, y: 12, w: 120, h: 16, props: { text: '&8Low Contrast', color: '#222430', scale: 1 } },
+      { op: 'add', type: 'button', id: 'b1', x: 16, y: 40, w: 80, h: 24, props: { label: 'One', actions: ['message:hi'] } },
+      { op: 'add', type: 'button', id: 'b2', x: 50, y: 40, w: 80, h: 24, props: { label: 'Overlap', actions: ['message:hi'] } },
+    ],
+  });
+  assert.ok(badBatch.designAudit, 'gui_batch_elements must return inline designAudit');
+  assert.ok(badBatch.designAudit.score < 70, `Flawed menu should score < 70, got ${badBatch.designAudit.score}`);
+  assert.ok(badBatch.designAudit.topIssues.length >= 2);
+
+  // Polished menu using art_generate_ui_kit + hierarchy + hover + close + motion -> score >= 90
+  await client.callTool('upsert_menu', { project_id: kitProj._id, menu_id: 'polished', title: 'Polished Shop', width: 320, height: 200 });
+  await client.callTool('gui_set_animation', { project_id: kitProj._id, menu_id: 'polished', target: 'menu', motion: { preset: 'fade', ms: 200 } });
+  const goodBatch = await client.callTool('gui_batch_elements', {
+    project_id: kitProj._id,
+    menu_id: 'polished',
+    operations: [
+      { op: 'add', type: 'image', id: 'bg', x: 0, y: 0, w: 320, h: 200, props: { image: kitRes.pieces.panel.image_id } },
+      { op: 'add', type: 'text', id: 'title', x: 16, y: 14, w: 200, h: 22, props: { text: 'ROYAL SHOP', color: kitRes.tokens.textAccent, scale: 1.6, shadow: true } },
+      { op: 'add', type: 'text', id: 'sub', x: 16, y: 40, w: 200, h: 14, props: { text: 'Choose an item', color: kitRes.tokens.textPrimary, scale: 1.0, shadow: true } },
+      { op: 'add', type: 'text', id: 'foot', x: 16, y: 176, w: 180, h: 12, props: { text: 'Balance: %vault_eco_balance%', color: kitRes.tokens.textMuted, scale: 0.9, shadow: true } },
+      { op: 'add', type: 'button', id: 'buy1', x: 16, y: 64, w: 88, h: 24, props: { label: 'Buy Sword', labelColor: '#ffffff', image: kitRes.pieces.button_accent_normal.image_id, hoverImage: kitRes.pieces.button_accent_hover.image_id, hoverScale: 1.05, actions: ['buy:minecraft:diamond_sword:1:500'] } },
+      { op: 'add', type: 'button', id: 'buy2', x: 112, y: 64, w: 88, h: 24, props: { label: 'Buy Bow', labelColor: '#ffffff', image: kitRes.pieces.button_normal.image_id, hoverImage: kitRes.pieces.button_hover.image_id, hoverScale: 1.05, actions: ['buy:minecraft:bow:1:300'] } },
+      { op: 'add', type: 'button', id: 'close_btn', x: 208, y: 64, w: 88, h: 24, props: { label: 'Close', labelColor: '#ffffff', image: kitRes.pieces.button_normal.image_id, hoverImage: kitRes.pieces.button_hover.image_id, hoverScale: 1.05, actions: ['close'] } },
+    ],
+  });
+  assert.ok(goodBatch.designAudit.score >= 92, `Polished menu should score >= 92, got ${goodBatch.designAudit.score} (${JSON.stringify(goodBatch.designAudit.topIssues)})`);
+
+  const rev = await client.callTool('gui_review_menu', { project_id: kitProj._id, menu_id: 'polished' });
+  assert.ok(rev.designAudit && rev.designAudit.score >= 92);
+
+  // HUD design audit unit check (hotbar + mobile collision + inverted layering)
+  const badHud = auditHudDesign({
+    currentGroup: 'Main',
+    elements: [
+      { id: 1, type: 'image', name: 'Panel', group: 'Main', anchor_from: 'top_left', offset: [10, 10], size: [100, 30], layer: 105 },
+      { id: 2, type: 'text', name: 'HiddenTxt', group: 'Main', anchor_from: 'top_left', offset: [16, 16], size: [60, 10], layer: 100, shadow: false },
+      { id: 3, type: 'bar', name: 'BadHotbarOverlap', group: 'Main', barType: 'hp', anchor_from: 'bottom_middle', offset: [0, -10], size: [96, 12], layer: 101 },
+      { id: 4, type: 'image', name: 'MobileTouchHit', group: 'Main', anchor_from: 'top_middle', offset: [0, 4], size: [60, 14], layer: 101 },
+    ],
+  });
+  assert.ok(badHud.score <= 70, `Flawed HUD should score <= 70, got ${badHud.score}`);
+  assert.ok(badHud.issues.some((i) => i.category === 'safezone'));
+  assert.ok(badHud.issues.some((i) => i.category === 'layering'));
+
+  // Prompts list includes redesign_polish and build_hud_theme
+  const promptsRes = await client.rpc('prompts/list', {});
+  const promptNames = promptsRes.result.prompts.map((p) => p.name);
+  assert.ok(promptNames.includes('redesign_polish'));
+  assert.ok(promptNames.includes('build_hud_theme'));
+
+  await client.callTool('delete_project', { project_id: kitProj._id });
 
   const exp = await client.callTool('export_plugin_yaml', { project_id: created._id, out_dir: exportDir });
   assert.ok(fs.existsSync(path.join(exportDir, 'studio.yml')));
@@ -330,11 +405,13 @@ async function runLiveBridgeMockTests() {
         if (parsed.method === 'studio.status') {
           result = { workspace: 'hud', projectId: null, projectName: 'Untitled', currentGroup: 'Main', groups: ['Main'], elementCount: 1, selectedIds: [1] };
         } else if (parsed.method === 'studio.capture_preview') {
-          result = { workspace: 'hud', width: 960, height: 540, group: 'Main', elementCount: 1, dataUrl: samplePng };
+          result = { workspace: 'hud', width: 960, height: 540, group: 'Main', elementCount: 1, overlay: parsed.params.overlay || 'none', dataUrl: samplePng };
         } else if (parsed.method === 'art.render_svg') {
           result = { width: parsed.params.width, height: parsed.params.height, dataUrl: samplePng };
         } else if (parsed.method === 'hud.add_element') {
           result = { id: 42, type: parsed.params.type, name: parsed.params.name || 'Live Card' };
+        } else if (parsed.method === 'hud.get_project') {
+          result = { data: { namespace: 'live_hud', currentGroup: 'Main', groups: ['Main'], elements: [{ id: 42, type: 'text', name: 'HP', group: 'Main', anchor_from: 'top_left', offset: [10, 10], size: [60, 12], layer: 102, shadow: true, papi_placeholder: '%player_health%' }] } };
         }
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: true, result }));
@@ -363,9 +440,22 @@ async function runLiveBridgeMockTests() {
     });
     assert.equal(svgRes.attached.id, 42);
 
-    const shotRaw = await client.callToolRaw('studio_capture_preview', { scale: 2 });
+    // Mutate HUD live -> previewGate should warn until studio_capture_preview is called
+    await client.callTool('hud_add_element', { type: 'text', name: 'HP', offset: [10, 10] });
+    const preVal = await client.callTool('hud_validate', {});
+    assert.equal(preVal.previewGate.verified, false, 'previewGate should be unverified before capture');
+    assert.match(preVal.previewGate.warning, /studio_capture_preview/);
+
+    const shotRaw = await client.callToolRaw('studio_capture_preview', { scale: 2, overlay: 'safezones' });
     assert.equal(shotRaw.content[0].type, 'image');
     assert.equal(shotRaw.content[0].mimeType, 'image/png');
+    const shotMeta = JSON.parse(shotRaw.content[1].text);
+    assert.equal(shotMeta.overlay, 'safezones');
+    assert.equal(shotMeta.previewVerified, true);
+
+    const postVal = await client.callTool('hud_validate', {});
+    assert.equal(postVal.previewGate.verified, true, 'previewGate should clear after studio_capture_preview');
+    assert.ok(postVal.designAudit && postVal.designAudit.score >= 90);
     assert.ok(rpcCalls.includes('art.render_svg'));
     assert.ok(rpcCalls.includes('hud.add_element'));
     assert.ok(rpcCalls.includes('studio.capture_preview'));

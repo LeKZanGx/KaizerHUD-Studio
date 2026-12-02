@@ -52,6 +52,10 @@ final class PacketDisplays {
         return plugin.packetDisplays() && CameraHook.available();
     }
 
+    static boolean isPacketDisplay(DisplayHandle h) {
+        return CameraHook.available() && h != null && Impl.isPacketDisplay(h);
+    }
+
     static void beginBatch(Player player) {
         if (!CameraHook.available() || player == null) return;
         try {
@@ -214,9 +218,14 @@ final class PacketDisplays {
         private static final class BatchState {
             User user;
             int depth;
+            boolean wrote;
         }
 
         private static final ThreadLocal<BatchState> BATCH = ThreadLocal.withInitial(BatchState::new);
+
+        static boolean isPacketDisplay(DisplayHandle h) {
+            return h instanceof PacketDisplay;
+        }
 
         static void beginBatch(Player player) {
             User user = PacketEvents.getAPI().getPlayerManager().getUser(player);
@@ -224,6 +233,7 @@ final class PacketDisplays {
             BatchState bs = BATCH.get();
             if (bs.depth == 0) {
                 bs.user = user;
+                bs.wrote = false;
             }
             bs.depth++;
         }
@@ -234,8 +244,10 @@ final class PacketDisplays {
             bs.depth--;
             if (bs.depth == 0) {
                 User u = bs.user;
+                boolean hadWrites = bs.wrote;
                 bs.user = null;
-                if (u != null && player.isOnline()) {
+                bs.wrote = false;
+                if (hadWrites && u != null && player.isOnline()) {
                     u.flushPackets();
                 }
             }
@@ -246,6 +258,7 @@ final class PacketDisplays {
             BatchState bs = BATCH.get();
             if (bs.depth > 0 && bs.user != null) {
                 bs.user.writePacketSilently(pkt);
+                bs.wrote = true;
                 return;
             }
             User user = PacketEvents.getAPI().getPlayerManager().getUser(player);
@@ -401,7 +414,7 @@ final class PacketDisplays {
             private Transformation tf;
 
             // TextDisplay cached state
-            private Component text;
+            private volatile Component text;
             private final int lineWidth;
             private int bgArgb;
             private byte opacity;
@@ -412,8 +425,8 @@ final class PacketDisplays {
             private com.github.retrooper.packetevents.protocol.item.ItemStack peItem;
             private final byte itemTransform;
 
-            private boolean spawned;
-            private boolean destroyed;
+            private volatile boolean spawned;
+            private volatile boolean destroyed;
 
             PacketDisplay(
                     Player viewer,

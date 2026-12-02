@@ -108,12 +108,12 @@ final class JavaMinimap {
 
     private void tick() {
         tick++;
-        Set<UUID> online = new HashSet<>();
         for (Player p : Bukkit.getOnlinePlayers()) {
             UUID id = p.getUniqueId();
-            online.add(id);
-            boolean want = whyNot(p) == null;
             boolean was = active.contains(id);
+            // Only re-probe inactive players every 5 ticks (staggered) to avoid per-tick permission/Floodgate lookups
+            if (!was && ((tick + (id.hashCode() & 3)) % 5 != 0)) continue;
+            boolean want = whyNot(p) == null;
             if (want != was) {
                 if (want) active.add(id); else active.remove(id);
                 boolean menuOpen = plugin.java() != null && plugin.java().isOpen(p);
@@ -127,8 +127,10 @@ final class JavaMinimap {
             if (image) sendImage(p, v);
             else if (tick % arrowTicks == 0) sendArrow(p, v);
         }
-        views.keySet().removeIf(id -> !online.contains(id));
-        active.removeIf(id -> !online.contains(id));
+        if (tick % 40 == 0 && (!views.isEmpty() || !active.isEmpty())) {
+            views.keySet().removeIf(id -> Bukkit.getPlayer(id) == null);
+            active.removeIf(id -> Bukkit.getPlayer(id) == null);
+        }
     }
 
     /** 128 x 128 map colours around the player (zoom blocks per pixel), north up */
@@ -137,10 +139,13 @@ final class JavaMinimap {
         int band = map.band(w, p.getLocation().getY());
         int cx = p.getLocation().getBlockX(), cz = p.getLocation().getBlockZ();
         int x0 = cx - (SIZE / 2) * zoom, z0 = cz - (SIZE / 2) * zoom;
+        MapRenderer.Sampler sampler = map.renderer().sampler(w, band);
         byte[] img = new byte[SIZE * SIZE];
         for (int py = 0; py < SIZE; py++) {
+            int bz = z0 + py * zoom;
+            int row = py * SIZE;
             for (int px = 0; px < SIZE; px++) {
-                img[py * SIZE + px] = (byte) map.pixel(w, x0 + px * zoom, z0 + py * zoom, band);
+                img[row + px] = (byte) sampler.pixel(x0 + px * zoom, bz);
             }
         }
         return img;

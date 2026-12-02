@@ -2003,6 +2003,299 @@
         return bedrockUiFiles(p, texOf, stripOf, {}).serverFormJson;
     }
 
+    /* ───────────── Bedrock: server_form.json validator & control-budget guard ───────────── */
+
+    const VALID_UI_TYPES = new Set([
+        'panel', 'image', 'label', 'button', 'stack_panel', 'grid', 'collection_panel',
+        'scroll_view', 'factory', 'custom', 'input_panel', 'screen', 'toggle', 'slider',
+        'edit_box', 'dropdown', 'selection_wheel', 'scrollbar_track', 'scrollbar_box',
+        'render_controller', 'screen_panel'
+    ]);
+    const VALID_UI_ANCHORS = new Set([
+        'top_left', 'top_middle', 'top_right',
+        'left_middle', 'center', 'right_middle',
+        'bottom_left', 'bottom_middle', 'bottom_right'
+    ]);
+    const VALID_BINDING_TYPES = new Set(['global', 'view', 'collection', 'collection_details', 'none', 'view_only']);
+    const VALID_BINDING_CONDS = new Set(['always', 'always_when_visible', 'visible', 'once', 'none', 'visibility_changed']);
+    const BEDROCK_MENU_CTRL_WARN = 1500;
+    const BEDROCK_MENU_CTRL_HEAVY = 3000;
+    const BEDROCK_PACK_CTRL_WARN = 6000;
+    const BEDROCK_FILE_BYTES_WARN = 400 * 1024;
+    const BEDROCK_LINE_BYTES_LIMIT = 300 * 1024;
+
+    function parensBalanced(expr) {
+        let depth = 0, inQuote = false;
+        for (let i = 0; i < expr.length; i++) {
+            const ch = expr[i];
+            if (ch === "'" && expr[i - 1] !== '\\') { inQuote = !inQuote; continue; }
+            if (inQuote) continue;
+            if (ch === '(') depth++;
+            else if (ch === ')') { depth--; if (depth < 0) return false; }
+        }
+        return !inQuote && depth === 0;
+    }
+
+    /**
+     * Validates generated Bedrock JSON UI (`ui/_ui_defs.json`, `ui/server_form.json`, common + menu files)
+     * against Bedrock server_form rules and safe control-count budgets.
+     */
+    function validateBedrockUi(uiOut, opts) {
+        const issues = [];
+        const add = (level, msg, menu) => issues.push(menu ? { level, msg, menu } : { level, msg });
+        const ns = (opts && opts.ns) || '';
+        const packPaths = opts && opts.packPaths instanceof Set ? opts.packPaths : null;
+        const perMenu = [];
+        let totalControls = 0;
+        let totalBindings = 0;
+        let totalBytes = 0;
+        let maxLineBytes = 0;
+
+        const parseDoc = (path, text) => {
+            const bytes = typeof text === 'string' ? text.length : 0;
+            totalBytes += bytes;
+            if (typeof text === 'string') {
+                const lines = text.split('\n');
+                for (let i = 0; i < lines.length; i++) {
+                    if (lines[i].length > maxLineBytes) maxLineBytes = lines[i].length;
+                }
+                if (maxLineBytes > BEDROCK_LINE_BYTES_LIMIT) {
+                    add('error', `Bedrock UI ${path} has a single line > ${Math.round(BEDROCK_LINE_BYTES_LIMIT / 1024)} KB (Bedrock may render blank).`);
+                }
+            }
+            try {
+                const obj = JSON.parse(text);
+                if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+                    add('error', `Bedrock UI ${path} must be a JSON object.`);
+                    return null;
+                }
+                return obj;
+            } catch (e) {
+                add('error', `Bedrock UI ${path} is invalid JSON: ${e.message}`);
+                return null;
+            }
+        };
+
+        const defsDoc = parseDoc('ui/_ui_defs.json', uiOut && uiOut.defsJson);
+        const sfDoc = parseDoc('ui/server_form.json', uiOut && uiOut.serverFormJson);
+        const parsedFiles = [];
+        const filePathSet = new Set();
+        for (const f of (uiOut && uiOut.files) || []) {
+            filePathSet.add(f.path);
+            const doc = parseDoc(f.path, f.text);
+            if (doc) parsedFiles.push({ path: f.path, text: f.text, doc });
+        }
+
+        // 1. _ui_defs.json integrity
+        if (defsDoc) {
+            if (!Array.isArray(defsDoc.ui_defs)) {
+                add('error', 'ui/_ui_defs.json is missing a "ui_defs" array.');
+            } else {
+                const seenDefs = new Set();
+                for (const d of defsDoc.ui_defs) {
+                    if (seenDefs.has(d)) add('warn', `ui/_ui_defs.json lists "${d}" more than once.`);
+                    seenDefs.add(d);
+                    if (!filePathSet.has(d)) add('error', `ui/_ui_defs.json references missing file "${d}".`);
+                }
+            }
+        }
+
+        // 2. Collect all namespaces and defined symbol names (controls + animations)
+        const nsSymbols = new Map();
+        const registerDoc = (path, doc) => {
+            if (!doc) return;
+            if (typeof doc.namespace !== 'string' || !doc.namespace.trim()) {
+                add('error', `Bedrock UI ${path} is missing a valid "namespace".`);
+                return;
+            }
+            let syms = nsSymbols.get(doc.namespace);
+            if (!syms) { syms = new Set(); nsSymbols.set(doc.namespace, syms); }
+            for (const k of Object.keys(doc)) {
+                if (k === 'namespace') continue;
+                syms.add(k.split('@')[0]);
+            }
+        };
+        registerDoc('ui/server_form.json', sfDoc);
+        for (const pf of parsedFiles) registerDoc(pf.path, pf.doc);
+
+        // 3. server_form.json routing contract
+        if (sfDoc) {
+            if (sfDoc.namespace !== 'server_form') {
+                add('error', `ui/server_form.json namespace must be "server_form" (found "${sfDoc.namespace || ''}").`);
+            }
+            const msc = sfDoc.main_screen_content;
+            const factoryCtrl = msc && Array.isArray(msc.controls)
+                ? msc.controls.map(c => c && c.server_form_factory).find(Boolean)
+                : null;
+            if (!factoryCtrl || factoryCtrl.type !== 'factory' || !factoryCtrl.control_ids) {
+                add('error', 'ui/server_form.json is missing main_screen_content.server_form_factory.');
+            } else {
+                const lf = String(factoryCtrl.control_ids.long_form || '');
+                const cf = String(factoryCtrl.control_ids.custom_form || '');
+                if (!lf.startsWith('@server_form.')) {
+                    add('error', `server_form_factory.control_ids.long_form must target @server_form.<control> (found "${lf}").`);
+                } else {
+                    const lfName = lf.slice('@server_form.'.length);
+                    const sfSyms = nsSymbols.get('server_form');
+                    if (!sfSyms || !sfSyms.has(lfName)) {
+                        add('error', `server_form_factory long_form points to undefined control "${lf}".`);
+                    } else if (sfDoc[lfName]) {
+                        const kids = Array.isArray(sfDoc[lfName].controls) ? sfDoc[lfName].controls : [];
+                        const hasVanillaFallback = kids.some(k => {
+                            const key = Object.keys(k || {})[0];
+                            const val = key && k[key];
+                            return val && Array.isArray(val.controls) && val.controls.some(c => Object.keys(c || {})[0] === 'long_form@server_form.long_form');
+                        });
+                        if (!hasVanillaFallback) {
+                            add('warn', `server_form "${lfName}" has no vanilla @server_form.long_form fallback for non-KaizerCore forms.`);
+                        }
+                    }
+                }
+                if (cf !== '@server_form.custom_form') {
+                    add('error', `server_form_factory.control_ids.custom_form should preserve "@server_form.custom_form" (found "${cf}").`);
+                }
+            }
+        }
+
+        // 4. Walk every control tree to validate schema, refs, bindings, textures, and count budget
+        const checkRef = (ref, ctxPath, menuId) => {
+            if (typeof ref !== 'string') return;
+            const clean = ref.startsWith('@') ? ref.slice(1) : ref;
+            const dot = clean.indexOf('.');
+            if (dot <= 0) return;
+            const refNs = clean.slice(0, dot);
+            const refName = clean.slice(dot + 1);
+            if (!nsSymbols.has(refNs)) return; // vanilla namespace (e.g. common.*)
+            // Vanilla server_form built-ins extended by our pack
+            if (refNs === 'server_form' && (refName === 'long_form' || refName === 'custom_form')) return;
+            if (!nsSymbols.get(refNs).has(refName)) {
+                add('error', `Bedrock UI ${ctxPath} references undefined control/animation "@${refNs}.${refName}".`, menuId);
+            }
+        };
+
+        const walkNode = (node, keyName, ctxPath, menuId, stats) => {
+            if (!node || typeof node !== 'object' || Array.isArray(node)) return;
+            if (node.anim_type) return; // animation resource node
+            stats.controls++;
+            totalControls++;
+            const atIdx = keyName.indexOf('@');
+            if (atIdx >= 0) checkRef(keyName.slice(atIdx + 1), ctxPath, menuId);
+            if (node.type !== undefined && !VALID_UI_TYPES.has(node.type)) {
+                add('error', `Bedrock UI ${ctxPath} has invalid control type "${node.type}" on "${keyName}".`, menuId);
+            }
+            if (node.anchor_from !== undefined && !VALID_UI_ANCHORS.has(node.anchor_from)) {
+                add('error', `Bedrock UI ${ctxPath} has invalid anchor_from "${node.anchor_from}" on "${keyName}".`, menuId);
+            }
+            if (node.anchor_to !== undefined && !VALID_UI_ANCHORS.has(node.anchor_to)) {
+                add('error', `Bedrock UI ${ctxPath} has invalid anchor_to "${node.anchor_to}" on "${keyName}".`, menuId);
+            }
+            if (node.layer !== undefined && (typeof node.layer !== 'number' || !Number.isFinite(node.layer))) {
+                add('error', `Bedrock UI ${ctxPath} has non-numeric layer on "${keyName}".`, menuId);
+            }
+            if (node.factory && node.factory.control_name) {
+                checkRef(node.factory.control_name, ctxPath, menuId);
+            }
+            for (const animProp of ['offset', 'size', 'alpha', 'uv']) {
+                if (typeof node[animProp] === 'string' && node[animProp].startsWith('@')) {
+                    checkRef(node[animProp], ctxPath, menuId);
+                }
+            }
+            if (Array.isArray(node.bindings)) {
+                for (const b of node.bindings) {
+                    if (!b || typeof b !== 'object') continue;
+                    stats.bindings++;
+                    totalBindings++;
+                    if (b.binding_type !== undefined && !VALID_BINDING_TYPES.has(b.binding_type)) {
+                        add('error', `Bedrock UI ${ctxPath} has invalid binding_type "${b.binding_type}" on "${keyName}".`, menuId);
+                    }
+                    if (b.binding_condition !== undefined && !VALID_BINDING_CONDS.has(b.binding_condition)) {
+                        add('error', `Bedrock UI ${ctxPath} has invalid binding_condition "${b.binding_condition}" on "${keyName}".`, menuId);
+                    }
+                    if (typeof b.source_property_name === 'string' && !parensBalanced(b.source_property_name)) {
+                        add('error', `Bedrock UI ${ctxPath} has unbalanced parentheses in binding "${b.source_property_name.slice(0, 80)}" on "${keyName}".`, menuId);
+                    }
+                }
+            }
+            if (packPaths && typeof node.texture === 'string' && node.texture.startsWith('textures/')) {
+                const isCustom = (ns && node.texture.startsWith(`textures/${ns}_gui/`)) || node.texture.startsWith('textures/kaizercore_map/');
+                if (isCustom && !packPaths.has(`${node.texture}.png`) && !packPaths.has(node.texture)) {
+                    add('warn', `Bedrock UI ${ctxPath} references missing texture "${node.texture}.png".`, menuId);
+                }
+            }
+            if (Array.isArray(node.controls)) {
+                for (const child of node.controls) {
+                    if (!child || typeof child !== 'object') continue;
+                    for (const ck of Object.keys(child)) {
+                        walkNode(child[ck], ck, ctxPath, menuId, stats);
+                    }
+                }
+            }
+        };
+
+        const walkDoc = (path, doc, bytes, menuId) => {
+            if (!doc) return;
+            const stats = { controls: 0, bindings: 0 };
+            for (const k of Object.keys(doc)) {
+                if (k === 'namespace') continue;
+                walkNode(doc[k], k, path, menuId, stats);
+            }
+            if (menuId) {
+                perMenu.push({ id: menuId, controls: stats.controls, bindings: stats.bindings, bytes });
+                if (stats.controls > BEDROCK_MENU_CTRL_HEAVY) {
+                    add('warn', `Menu "${menuId}" generates ${stats.controls.toLocaleString()} Bedrock controls (heavy — may open slowly or freeze on mobile; consider fewer repeats or smaller map grid).`, menuId);
+                } else if (stats.controls > BEDROCK_MENU_CTRL_WARN) {
+                    add('warn', `Menu "${menuId}" generates ${stats.controls.toLocaleString()} Bedrock controls (high — test on mobile Bedrock).`, menuId);
+                }
+                if (bytes > BEDROCK_FILE_BYTES_WARN) {
+                    add('warn', `Menu "${menuId}" Bedrock UI file is ${Math.round(bytes / 1024)} KB (large JSON UI file).`, menuId);
+                }
+            }
+        };
+
+        walkDoc('ui/server_form.json', sfDoc, (uiOut && uiOut.serverFormJson || '').length, null);
+        for (const pf of parsedFiles) {
+            const m = pf.path.match(/\/menus\/([^/]+)\.json$/);
+            walkDoc(pf.path, pf.doc, (pf.text || '').length, m ? m[1] : null);
+        }
+
+        if (totalControls > BEDROCK_PACK_CTRL_WARN) {
+            add('warn', `Total Bedrock pack has ${totalControls.toLocaleString()} controls across ${perMenu.length} menus (above ${BEDROCK_PACK_CTRL_WARN.toLocaleString()} safe budget — consider splitting or simplifying heavy pages).`);
+        }
+
+        return {
+            valid: !issues.some(i => i.level === 'error'),
+            issues,
+            errors: issues.filter(i => i.level === 'error'),
+            warnings: issues.filter(i => i.level !== 'error'),
+            totalControls,
+            totalBindings,
+            totalBytes,
+            maxLineBytes,
+            perMenu
+        };
+    }
+
+    /** Fast dry-run Bedrock server_form validation without rendering PNGs (for Export modal, MCP, and CI). */
+    function inspectBedrockUi(project0) {
+        const p = exportView(M().normalize(JSON.parse(JSON.stringify(project0))));
+        const ns = p.namespace;
+        const commonNs = `kz_${ns}_common`;
+        const texDir = `${ns}_gui`;
+        const texOf = (imageId) => `textures/${texDir}/${imageId}`;
+        const flipBooks = {};
+        const stripOf = (el) => {
+            const ids = [el.image].concat(el.frames || []).filter(id => id && p.images[id]);
+            if (!el.image || !p.images[el.image] || ids.length < 2) return null;
+            const first = p.images[el.image];
+            const key = M().slug(`${el.id}_frames`, 'frames');
+            const anim = `fb_${key}`;
+            flipBooks[anim] = { anim_type: 'flip_book', initial_uv: [0, 0], frame_count: ids.length, frame_step: first.h, fps: M().clamp(M().num(el.fps, 8), 1, 30), looping: true, easing: 'linear' };
+            return { texture: `textures/${texDir}/${key}`, uvSize: [first.w, first.h], uv: `@${commonNs}.${anim}` };
+        };
+        const uiOut = bedrockUiFiles(p, texOf, stripOf, flipBooks);
+        return validateBedrockUi(uiOut, { ns });
+    }
+
     /* ───────────── plugin YAML ───────────── */
 
     /** JSON (valid YAML flow) with private-use glyphs written as \uXXXX */
@@ -2292,7 +2585,7 @@ ${javaLine}
 
 Install
 -------
-1. Put KaizerCore-1.0.1.jar in plugins/ (from GitHub Releases, or plugins/KaizerCore/target).
+1. Put KaizerCore-1.0.2.jar in plugins/ (from GitHub Releases, or plugins/KaizerCore/target).
    It replaces KaizerUI and KaizerMultiBar: remove their jars (KaizerCore copies their files at its first start).
    Needed: Paper / Purpur / Folia 1.21+.
    Recommended: PacketEvents (locks the camera so the mouse moves a cursor),
@@ -2634,6 +2927,14 @@ ${creditText}`;
         }
         for (const [key, st] of strips) bedrockPack.push({ path: `textures/${texDir}/${key}.png`, base64: await stripPng(st.ids.map(id => p.images[id].data), st.w, st.h) });
 
+        const packPaths = new Set(bedrockPack.map(f => f.path));
+        const bedrockReport = validateBedrockUi(uiOut, { ns, packPaths });
+        if (bedrockReport.errors.length) {
+            const err = new Error('Bedrock server_form validation failed:\n' + bedrockReport.errors.map(e => '• ' + e.msg).join('\n'));
+            err.problems = bedrockReport.issues;
+            throw err;
+        }
+
         let javaPackName = `KaizerUI_${ns}_java_pack.zip`;
         if (host.dir) {
             // merged into the pack plugin's folder: the files go to plugins/<plugin>/… in the main zip
@@ -2658,10 +2959,11 @@ ${creditText}`;
             hostExtra: host.extraFiles ? host.extraFiles(ns, p.packVersion) : [],
             fileName: `KaizerUI_${ns}.zip`,
             packHost: p.settings.packHost || 'itemsadder',
-            warnings: problems.filter(x => x.level !== 'error'),
+            warnings: problems.filter(x => x.level !== 'error').concat(bedrockReport.warnings),
+            bedrockReport,
             glyphCount: glyphs.all().length
         };
     }
 
-    GS.Export = { PACK_HOSTS, buildLive, buildLivePack, bedrockScale, BEDROCK_MAX_W, BEDROCK_MAX_H, build, bedrockMarker, slotMarker, bedrockSlots, hexToRgb, defaultCursorPng, menuYaml, bedrockUiFiles, serverFormJson, bedrockMotion, mapTextures };
+    GS.Export = { PACK_HOSTS, buildLive, buildLivePack, bedrockScale, BEDROCK_MAX_W, BEDROCK_MAX_H, build, bedrockMarker, slotMarker, bedrockSlots, hexToRgb, defaultCursorPng, menuYaml, bedrockUiFiles, serverFormJson, validateBedrockUi, inspectBedrockUi, bedrockMotion, mapTextures };
 })();

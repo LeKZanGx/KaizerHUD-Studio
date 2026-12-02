@@ -6,10 +6,12 @@ import com.github.retrooper.packetevents.event.PacketListenerCommon;
 import com.github.retrooper.packetevents.event.PacketListenerPriority;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.event.PacketSendEvent;
+import com.github.retrooper.packetevents.netty.channel.ChannelHelper;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityData;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
 import com.github.retrooper.packetevents.protocol.item.ItemStack;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
+import com.github.retrooper.packetevents.protocol.player.User;
 import com.github.retrooper.packetevents.util.Vector3d;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerPositionAndRotation;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerRotation;
@@ -49,10 +51,19 @@ final class CameraHook {
         void onRotate(UUID playerId, float yaw, float pitch);
     }
 
+    private static volatile boolean peAvailable;
+    private static volatile boolean peChecked;
+
     private CameraHook() {}
 
     static boolean available() {
-        return Bukkit.getPluginManager().isPluginEnabled("packetevents");
+        if (peChecked) return peAvailable;
+        boolean ok = Bukkit.getPluginManager().isPluginEnabled("packetevents");
+        if (ok) {
+            peAvailable = true;
+            peChecked = true;
+        }
+        return ok;
     }
 
     static void init(RotationCallback onRotate) {
@@ -188,8 +199,11 @@ final class CameraHook {
         }
 
         private static final class HudState {
+            final Object bossLock = new Object();
             final Map<Integer, String> sidebars = new ConcurrentHashMap<>();
             final Map<UUID, BossEntry> bossBars = new ConcurrentHashMap<>();
+            /** Boss bar UUIDs currently known to exist on the client (guarded by bossLock) */
+            final java.util.Set<UUID> clientBossBars = new java.util.HashSet<>();
             volatile boolean hideActionBar;
             volatile boolean hideBossBars;
             volatile boolean hideScoreboard;
@@ -270,45 +284,71 @@ final class CameraHook {
                         WrapperPlayServerBossBar w = new WrapperPlayServerBossBar(e);
                         UUID barId = w.getUUID();
                         if (barId != null) {
-                            switch (w.getAction()) {
-                                case ADD -> {
-                                    BossEntry be = new BossEntry();
-                                    be.title = w.getTitle() != null ? w.getTitle() : Component.empty();
-                                    be.health = w.getHealth();
-                                    be.color = w.getColor() != null ? w.getColor() : BossBar.Color.PINK;
-                                    be.overlay = w.getOverlay() != null ? w.getOverlay() : BossBar.Overlay.PROGRESS;
-                                    be.flags = w.getFlags() != null && !w.getFlags().isEmpty()
-                                            ? EnumSet.copyOf(w.getFlags())
-                                            : EnumSet.noneOf(BossBar.Flag.class);
-                                    st.bossBars.put(barId, be);
-                                }
-                                case REMOVE -> st.bossBars.remove(barId);
-                                case UPDATE_HEALTH -> {
-                                    BossEntry be = st.bossBars.get(barId);
-                                    if (be != null) be.health = w.getHealth();
-                                }
-                                case UPDATE_TITLE -> {
-                                    BossEntry be = st.bossBars.get(barId);
-                                    if (be != null && w.getTitle() != null) be.title = w.getTitle();
-                                }
-                                case UPDATE_STYLE -> {
-                                    BossEntry be = st.bossBars.get(barId);
-                                    if (be != null) {
-                                        if (w.getColor() != null) be.color = w.getColor();
-                                        if (w.getOverlay() != null) be.overlay = w.getOverlay();
-                                    }
-                                }
-                                case UPDATE_FLAGS -> {
-                                    BossEntry be = st.bossBars.get(barId);
-                                    if (be != null) {
+                            synchronized (st.bossLock) {
+                                var action = w.getAction();
+                                switch (action) {
+                                    case ADD -> {
+                                        BossEntry be = new BossEntry();
+                                        be.title = w.getTitle() != null ? w.getTitle() : Component.empty();
+                                        be.health = Float.isFinite(w.getHealth()) ? Math.max(0f, Math.min(1f, w.getHealth())) : 1f;
+                                        be.color = w.getColor() != null ? w.getColor() : BossBar.Color.PINK;
+                                        be.overlay = w.getOverlay() != null ? w.getOverlay() : BossBar.Overlay.PROGRESS;
                                         be.flags = w.getFlags() != null && !w.getFlags().isEmpty()
                                                 ? EnumSet.copyOf(w.getFlags())
                                                 : EnumSet.noneOf(BossBar.Flag.class);
+                                        st.bossBars.put(barId, be);
+                                    }
+                                    case REMOVE -> st.bossBars.remove(barId);
+                                    case UPDATE_HEALTH -> {
+                                        BossEntry be = st.bossBars.get(barId);
+                                        if (be != null && Float.isFinite(w.getHealth())) {
+                                            be.health = Math.max(0f, Math.min(1f, w.getHealth()));
+                                        }
+                                    }
+                                    case UPDATE_TITLE -> {
+                                        BossEntry be = st.bossBars.get(barId);
+                                        if (be != null && w.getTitle() != null) be.title = w.getTitle();
+                                    }
+                                    case UPDATE_STYLE -> {
+                                        BossEntry be = st.bossBars.get(barId);
+                                        if (be != null) {
+                                            if (w.getColor() != null) be.color = w.getColor();
+                                            if (w.getOverlay() != null) be.overlay = w.getOverlay();
+                                        }
+                                    }
+                                    case UPDATE_FLAGS -> {
+                                        BossEntry be = st.bossBars.get(barId);
+                                        if (be != null) {
+                                            be.flags = w.getFlags() != null && !w.getFlags().isEmpty()
+                                                    ? EnumSet.copyOf(w.getFlags())
+                                                    : EnumSet.noneOf(BossBar.Flag.class);
+                                        }
                                     }
                                 }
-                            }
-                            if (st.hideBossBars && w.getAction() != WrapperPlayServerBossBar.Action.REMOVE) {
-                                e.setCancelled(true);
+                                if (st.hideBossBars) {
+                                    if (action == WrapperPlayServerBossBar.Action.REMOVE) {
+                                        if (!st.clientBossBars.remove(barId)) e.setCancelled(true);
+                                    } else {
+                                        e.setCancelled(true);
+                                    }
+                                } else {
+                                    if (action == WrapperPlayServerBossBar.Action.ADD) {
+                                        st.clientBossBars.add(barId);
+                                    } else if (action == WrapperPlayServerBossBar.Action.REMOVE) {
+                                        st.clientBossBars.remove(barId);
+                                    } else if (!st.clientBossBars.contains(barId)) {
+                                        // Guard against Minecraft client BossHealthOverlay NPE when an UPDATE_* packet
+                                        // arrives for a bar the client does not currently have (e.g. async BetterHud race).
+                                        // Cancel the UPDATE_* and replace it with a full ADD (which already carries the
+                                        // updated field from the switch above) so UPDATE_* can never precede ADD on the wire.
+                                        e.setCancelled(true);
+                                        BossEntry be = st.bossBars.get(barId);
+                                        if (be != null) {
+                                            st.clientBossBars.add(barId);
+                                            e.getUser().sendPacketSilently(buildBossBarAdd(barId, be));
+                                        }
+                                    }
+                                }
                             }
                         }
                     } else if (type == PacketType.Play.Server.ACTION_BAR) {
@@ -353,7 +393,6 @@ final class CameraHook {
                         + " gets for 10 s (action-bar=" + actionBar + ", boss-bars=" + bossBars + ", scoreboard=" + scoreboard + ")");
             }
             st.hideActionBar = actionBar;
-            st.hideBossBars = bossBars;
             st.hideScoreboard = scoreboard;
             var pm = PacketEvents.getAPI().getPlayerManager();
             if (actionBar) {
@@ -367,11 +406,36 @@ final class CameraHook {
                     pm.sendPacketSilently(player, new WrapperPlayServerDisplayScoreboard(slot, ""));
                 }
             }
-            if (bossBars) {
-                for (UUID barId : st.bossBars.keySet()) {
-                    pm.sendPacketSilently(player, new WrapperPlayServerBossBar(barId, WrapperPlayServerBossBar.Action.REMOVE));
+            User user = pm.getUser(player);
+            Object ch = user != null ? user.getChannel() : null;
+            if (ch != null && ChannelHelper.isOpen(ch)) {
+                ChannelHelper.runInEventLoop(ch, () -> {
+                    synchronized (st.bossLock) {
+                        st.hideBossBars = bossBars;
+                        if (bossBars && ChannelHelper.isOpen(ch)) {
+                            for (UUID barId : new java.util.ArrayList<>(st.clientBossBars)) {
+                                user.sendPacketSilently(new WrapperPlayServerBossBar(barId, WrapperPlayServerBossBar.Action.REMOVE));
+                            }
+                            st.clientBossBars.clear();
+                        }
+                    }
+                });
+            } else {
+                synchronized (st.bossLock) {
+                    st.hideBossBars = bossBars;
+                    if (bossBars) st.clientBossBars.clear();
                 }
             }
+        }
+
+        private static WrapperPlayServerBossBar buildBossBarAdd(UUID barId, BossEntry be) {
+            WrapperPlayServerBossBar add = new WrapperPlayServerBossBar(barId, WrapperPlayServerBossBar.Action.ADD);
+            add.setTitle(be.title != null ? be.title : Component.empty());
+            add.setHealth(Float.isFinite(be.health) ? Math.max(0f, Math.min(1f, be.health)) : 1f);
+            add.setColor(be.color != null ? be.color : BossBar.Color.PINK);
+            add.setOverlay(be.overlay != null ? be.overlay : BossBar.Overlay.PROGRESS);
+            add.setFlags(be.flags != null ? EnumSet.copyOf(be.flags) : EnumSet.noneOf(BossBar.Flag.class));
+            return add;
         }
 
         static void quietActionBar(Player player) {
@@ -393,9 +457,7 @@ final class CameraHook {
             HudState st = HUD.get(player.getUniqueId());
             if (st == null) return;
             boolean hadScoreboard = st.hideScoreboard;
-            boolean hadBossBars = st.hideBossBars;
             st.hideActionBar = false;
-            st.hideBossBars = false;
             st.hideScoreboard = false;
             var pm = PacketEvents.getAPI().getPlayerManager();
             if (hadScoreboard) {
@@ -403,16 +465,31 @@ final class CameraHook {
                     pm.sendPacketSilently(player, new WrapperPlayServerDisplayScoreboard(en.getKey(), en.getValue()));
                 }
             }
-            if (hadBossBars) {
-                for (Map.Entry<UUID, BossEntry> en : st.bossBars.entrySet()) {
-                    BossEntry be = en.getValue();
-                    WrapperPlayServerBossBar add = new WrapperPlayServerBossBar(en.getKey(), WrapperPlayServerBossBar.Action.ADD);
-                    add.setTitle(be.title != null ? be.title : Component.empty());
-                    add.setHealth(be.health);
-                    add.setColor(be.color != null ? be.color : BossBar.Color.PINK);
-                    add.setOverlay(be.overlay != null ? be.overlay : BossBar.Overlay.PROGRESS);
-                    add.setFlags(be.flags != null ? EnumSet.copyOf(be.flags) : EnumSet.noneOf(BossBar.Flag.class));
-                    pm.sendPacketSilently(player, add);
+            // Restore all BossBars on the player's Netty EventLoop BEFORE clearing hideBossBars so any
+            // already-queued UPDATE_* packets from async HUD plugins (e.g. BetterHud) are cancelled
+            // while hidden, and every ADD is written strictly ahead of all subsequent UPDATE_* packets.
+            User user = pm.getUser(player);
+            Object ch = user != null ? user.getChannel() : null;
+            if (ch != null && ChannelHelper.isOpen(ch)) {
+                ChannelHelper.runInEventLoop(ch, () -> {
+                    synchronized (st.bossLock) {
+                        if (st.hideBossBars) {
+                            if (ChannelHelper.isOpen(ch)) {
+                                for (Map.Entry<UUID, BossEntry> en : st.bossBars.entrySet()) {
+                                    UUID barId = en.getKey();
+                                    if (st.clientBossBars.add(barId)) {
+                                        user.sendPacketSilently(buildBossBarAdd(barId, en.getValue()));
+                                    }
+                                }
+                            }
+                            st.hideBossBars = false;
+                        }
+                    }
+                });
+            } else {
+                synchronized (st.bossLock) {
+                    st.hideBossBars = false;
+                    st.clientBossBars.clear();
                 }
             }
         }

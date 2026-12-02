@@ -4,6 +4,8 @@ import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.title.TitlePart;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.entity.Player;
 
 import java.util.HashMap;
@@ -40,6 +42,10 @@ final class TitleChannel {
     /** read from the netty thread (packet listener) too */
     private final Map<UUID, State> states = new ConcurrentHashMap<>();
     private volatile boolean stopped;
+    private volatile int bankGapTicks = 2;
+    private volatile boolean pauseForOtherTitles = true;
+    private volatile long maxPauseMs = 10_000L;
+    private volatile boolean logOtherTitles = true;
 
     private static final class State {
         ScheduledTask task;
@@ -50,8 +56,12 @@ final class TitleChannel {
         final LinkedHashMap<Integer, String> queue = new LinkedHashMap<>();
         long nextBank;
         boolean hudOn;
+        boolean wantHudCached;
+        boolean wantMapCached;
+        boolean forceCheck = true;
         // map (player thread only)
         String mapLast;
+        long lastMapSig = Long.MIN_VALUE;
         boolean mapDue;
         // another plugin's title (netty thread writes)
         volatile long pausedUntil;
@@ -65,6 +75,15 @@ final class TitleChannel {
         this.plugin = plugin;
         this.hud = hud;
         this.map = map;
+        reloadConfig();
+    }
+
+    void reloadConfig() {
+        var c = plugin.getConfig();
+        bankGapTicks = Math.max(1, c.getInt("hud.bank-gap-ticks", 2));
+        pauseForOtherTitles = c.getBoolean("hud.pause-for-other-titles", true);
+        maxPauseMs = Math.max(0L, c.getLong("hud.max-pause-ticks", 200L)) * 50L;
+        logOtherTitles = c.getBoolean("hud.log-other-titles", true);
     }
 
     /* ───────────── players ───────────── */
@@ -93,7 +112,9 @@ final class TitleChannel {
         if (s == null) { join(p); return; }
         if (s.task != null) s.task.cancel();
         s.resend = true;
+        s.forceCheck = true;
         s.mapLast = null;
+        s.lastMapSig = Long.MIN_VALUE;
         s.mapDue = true;
         s.task = Sched.entityRepeat(plugin, p, 1, () -> tick(p, s));
     }
@@ -101,11 +122,20 @@ final class TitleChannel {
     /** next tick sends everything again (respawn, world change, reload) */
     void refresh(Player p) {
         State s = states.get(p.getUniqueId());
-        if (s != null) s.resend = true;
+        if (s != null) {
+            s.resend = true;
+            s.forceCheck = true;
+            s.lastMapSig = Long.MIN_VALUE;
+        }
     }
 
     void refreshAll() {
-        for (State s : states.values()) s.resend = true;
+        reloadConfig();
+        for (State s : states.values()) {
+            s.resend = true;
+            s.forceCheck = true;
+            s.lastMapSig = Long.MIN_VALUE;
+        }
     }
 
     /** /kzbos: send the change at once */
@@ -148,16 +178,25 @@ final class TitleChannel {
             // the other plugin's title is gone (or the client rebuilt its HUD): send everything again
             s.wasPaused = false;
             s.resend = false;
+            s.forceCheck = true;
             s.sent.clear();
             s.sentAt.clear();
             s.queue.clear();
             if (!HudMap.OFF.equals(s.mapLast)) s.mapLast = null;
+            s.lastMapSig = Long.MIN_VALUE;
         }
 
-        // HUD on the title
-        boolean wantHud = hud.enabled() && hud.shows(p);
-        if (wantHud) {
-            if (t % hud.updateTicks() == 0 || !s.hudOn) {
+        boolean force = s.forceCheck;
+        s.forceCheck = false;
+
+        // HUD on the title: only re-check permissions / build payloads on update ticks (not all 20 ticks/sec)
+        long hudInterval = hud.updateTicks();
+        boolean hudTick = force || !s.hudOn || (t % hudInterval == 0);
+        if (hudTick) {
+            s.wantHudCached = hud.enabled() && hud.shows(p);
+        }
+        if (s.wantHudCached) {
+            if (hudTick) {
                 List<String> data = hud.payloads(p);
                 long resend = hud.resendMillis();
                 for (int i = 0; i < data.size(); i++) {
@@ -186,28 +225,59 @@ final class TitleChannel {
             sendTitle(p, e.getValue());
             s.sent.put(e.getKey(), e.getValue());
             s.sentAt.put(e.getKey(), now);
-            s.nextBank = t + Math.max(1, plugin.getConfig().getInt("hud.bank-gap-ticks", 2));
+            s.nextBank = t + bankGapTicks;
             s.stats[0]++;
         }
 
-        // map on the subtitle
-        boolean wantMap = map.whyNot(p) == null;
-        if (wantMap) {
-            if (t % map.settings().intervalTicks() == 0 || s.mapLast == null) s.mapDue = true;
+        // map on the subtitle: only check permissions / compute map on interval ticks
+        int mapInterval = map.settings().intervalTicks();
+        boolean mapTick = force || s.mapLast == null || (t % mapInterval == 0);
+        if (mapTick) {
+            s.wantMapCached = map.whyNot(p) == null;
+            if (s.wantMapCached) s.mapDue = true;
+        }
+        if (s.wantMapCached) {
             // never in the same tick as a HUD title: the client then redraws once per packet, not twice at once
             if (s.mapDue && !titleSent) {
                 s.mapDue = false;
-                String d = map.data(p);
-                if (!d.equals(s.mapLast)) {
-                    s.mapLast = d;
-                    sendSubtitle(p, d);
-                    s.stats[1]++;
+                long sig = mapSignature(p, now);
+                if (sig != s.lastMapSig || s.mapLast == null) {
+                    s.lastMapSig = sig;
+                    String d = map.data(p);
+                    if (!d.equals(s.mapLast)) {
+                        s.mapLast = d;
+                        sendSubtitle(p, d);
+                        s.stats[1]++;
+                    }
                 }
             }
         } else if (s.mapLast != null && !HudMap.OFF.equals(s.mapLast)) {
             s.mapLast = HudMap.OFF;
+            s.lastMapSig = Long.MIN_VALUE;
             sendSubtitle(p, HudMap.OFF);
         }
+    }
+
+    /** Lightweight dirty-check signature so stationary Bedrock players skip rebuilding the map string. */
+    private long mapSignature(Player p, long now) {
+        Location loc = p.getLocation();
+        World w = p.getWorld();
+        int step = map.step(), n = map.cells();
+        double u = loc.getX() / step, v = loc.getZ() / step;
+        int cellX = (int) Math.floor(u), cellZ = (int) Math.floor(v);
+        int sx = Math.min(HudMap.SLIDE - 1, (int) Math.floor((u - cellX) * HudMap.SLIDE));
+        int sz = Math.min(HudMap.SLIDE - 1, (int) Math.floor((v - cellZ) * HudMap.SLIDE));
+        long sig = w.getUID().getMostSignificantBits();
+        sig = sig * 31 + map.band(w, loc.getY());
+        sig = sig * 31 + step;
+        sig = sig * 31 + n;
+        sig = sig * 31 + cellX;
+        sig = sig * 31 + cellZ;
+        sig = sig * 31 + (sx << 4 | sz);
+        sig = sig * 31 + HudMap.direction(loc.getYaw());
+        sig = sig * 31 + map.revision();
+        sig = sig * 31 + (now / 2000L);
+        return sig;
     }
 
     @SuppressWarnings("deprecation")
@@ -224,8 +294,8 @@ final class TitleChannel {
 
     private void onTitlePacket(UUID id, String kind, String plain, int fadeIn, int stay, int fadeOut) {
         State s = states.get(id);
-        if (s == null || !plugin.getConfig().getBoolean("hud.pause-for-other-titles", true)) return;
-        long maxMs = Math.max(0, plugin.getConfig().getLong("hud.max-pause-ticks", 200)) * 50L;
+        if (s == null || !pauseForOtherTitles) return;
+        long maxMs = maxPauseMs;
         switch (kind) {
             case "times" -> {
                 if (fadeIn == FADE_IN && stay == STAY && fadeOut == FADE_OUT) return;   // ours
@@ -264,7 +334,7 @@ final class TitleChannel {
     private final Set<String> noted = ConcurrentHashMap.newKeySet();
 
     private void note(String kind, String plain, long ms) {
-        if (!plugin.getConfig().getBoolean("hud.log-other-titles", true)) return;
+        if (!logOtherTitles) return;
         String head = plain.length() > 40 ? plain.substring(0, 40) + "..." : plain;
         if (noted.size() < 50 && noted.add(kind + head)) {
             plugin.getLogger().info("HUD paused " + (ms / 1000.0) + " s for another plugin's " + kind + ": \"" + head + "\"");

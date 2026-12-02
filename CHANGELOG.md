@@ -2,6 +2,46 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.1.2 (2026-12-02)
+
+### English
+- Update **`KaizerCore-1.0.2.jar`** to match `KaizerHUD Studio 1.1.2`
+- **Critical Fix — Client `Network Protocol Error` (`clientbound/minecraft:boss_event` NPE) on UI Close**:
+  - Synchronized `CameraHook.hideHud()` / `showHud()` BossBar `REMOVE`/`ADD` packets directly on each player's Netty EventLoop (`ChannelHelper.runInEventLoop`) with `clientBossBars` tracking and `ADD`-before-unhide ordering
+  - Added an `onPacketSend` safety guard that cancels any orphan `UPDATE_*` BossBar packet (e.g. async BetterHud updates) and replaces it with a full `ADD` packet so `BossHealthOverlay` can never crash on menu close
+- **KaizerCore Server Performance Overhaul (Spark-verified ~10×–48× faster hot paths)**:
+  - `MapRenderer`: replaced boxed `HashMap<Long, Cols>` with primitive open-addressing `LongColsMap` + 64-bit Fibonacci mixing, added per-frame `Sampler` caching (chunk/north-chunk/region), cached `IS_FOLIA` & `PALETTE_RGB`, and added `revision` tracking (`MapRenderer.pixel()` `3.88 ms → 0.08 ms`, `HashMap$TreeNode` collisions eliminated)
+  - `MapText`, `HudMap`, `JavaSession`, `PacketDisplays`: zero-copy `textTile()`, merged space runs (`-30–50%` Component/NBT nodes), async World Map tile building with epoch-guarded entity-thread apply, `PacketDisplays` dirty-batch skip (`0.83 ms → 0.02 ms`), cached font keys & `hud.yml` minimap config (`HudMap.javaMap()` `2.42 ms → 0.05 ms`, World Map drag spikes eliminated)
+  - `Hud`, `TitleChannel`, `BarExpansion`: pre-compiled `hud.yml` structures, cached config, stationary map signature skip, idle-tick permission skip (`TitleChannel.tick()` `2.09 ms → 0.32 ms`)
+  - `JavaHudMap` & `JavaMinimap`: direct `Sampler`, fast hex lookup, dirty-check skip, and player staggering across `intervalTicks` buckets
+  - `RoulettePart`, `Items`, `Homes`, `Texts`, `KaizerCorePlugin`: cached reward items/components, cached reflection `Method` handles (ItemsAdder/Nexo/Oraxen/CraftEngine/Essentials/CMI/HuskHomes), 2s `Homes.of(p)` cache, cached `isBedrock(UUID)` & config getters
+- **Silent Hold-Sneak Exit for Java Menus**: added `java.sneak-exit-hold-seconds` (default `5.0`, `0` = instant) so accidental Shift taps do not close Java 3D menus; exits silently after holding Sneak continuously
+- **GUI Studio Bedrock `server_form.json` Validator & Control-Budget Guard**: validates `_ui_defs.json`, `server_form_factory` routing, `@ns.control` refs, control properties, balanced parentheses, 300 KB single-line limit, and per-menu/pack control budgets live inside the Export modal and `validate_project`
+- **KaizerHUD Studio MCP v2.1 Pro Design Upgrade**:
+  - New `design_critic.mjs` engine with WCAG 2.1 contrast auditing (hex + Minecraft `&`/`§` codes), hitbox overlap & size checks, row alignment/spacing consistency, typography hierarchy, and HUD `480×270` safe-zone audits
+  - Inline `designAudit` (`score 0..100`) returned automatically on `gui_batch_elements` / `hud_batch_elements` and `gui_review_menu` / `hud_validate`, plus a session **Preview Gate** warning when edits skip `studio_capture_preview`
+  - New `art_generate_ui_kit` tool: generates 8 matching textures (`panel`, `header`, `card`, `button_normal/hover`, `button_accent_normal/hover`, `divider`) + Design Tokens in 6 curated themes (`dark_fantasy`, `cyberpunk`, `anime_glass`, `cozy_pixel`, `esports_minimal`, `parchment_rpg`) in one call
+  - Upgraded `studio_capture_preview` with visual debug overlays (`grid`, `hitboxes` with red `OVERLAP:` highlights, `safezones`, `all`) and live AI activity indicator on the titlebar MCP pill + 40-entry timestamped session log
+
+### ภาษาไทย
+- อัปเดตปลั๊กอิน **`KaizerCore-1.0.2.jar`** ให้ตรงกับ **KaizerHUD Studio 1.1.2**
+- **แก้บั๊กสำคัญ — ผู้เล่นเด้งหลุด `Network Protocol Error` (`clientbound/minecraft:boss_event` NPE) ตอนปิด UI**:
+  - ย้ายการซ่อน/คืน BossBar (`REMOVE`/`ADD`) ใน `CameraHook` ไปรันบน Netty EventLoop ของผู้เล่นโดยตรง (`ChannelHelper.runInEventLoop`) พร้อมส่ง `ADD` ให้ครบก่อนปลด `hideBossBars`
+  - เพิ่มเกราะชั้นที่ 2 ใน `onPacketSend` ยกเลิกแพ็กเก็ต `UPDATE_*` ที่หลุดคิวมาก่อน `ADD` (เช่นจาก BetterHud) แล้วส่ง `ADD` แทน ทำให้ client ไม่แครช `BossHealthOverlay` ตอนปิดเมนูอีกต่อไป
+- **ยกเครื่องประสิทธิภาพเซิร์ฟเวอร์ KaizerCore (วัดผลด้วย Spark เร็วขึ้น 10–48 เท่าในจุดหนัก)**:
+  - `MapRenderer`: เปลี่ยน `HashMap<Long, Cols>` เป็น primitive open-addressing `LongColsMap`, เพิ่ม `Sampler` cache ต่อเฟรม (`MapRenderer.pixel()` ลดจาก `3.88 ms → 0.08 ms`)
+  - `MapText`, `HudMap`, `JavaSession`, `PacketDisplays`: สร้าง tile แผนที่แบบ zero-copy + รวมช่องว่างลด Component/NBT ลง 30–50%, สร้างแผนที่ World Map บน async thread แล้วส่งแพ็กเก็ตบน entity thread, ข้าม batch ที่ไม่เปลี่ยน (`PacketDisplays.endBatch()` `0.83 ms → 0.02 ms`, `HudMap.javaMap()` `2.42 ms → 0.05 ms`, แก้อาการกระตุกตอนเลื่อน World Map)
+  - `Hud`, `TitleChannel`, `BarExpansion`: pre-compile ค่า `hud.yml`, ข้ามคำนวณแผนที่ตอนผู้เล่นยืนนิ่ง (`TitleChannel.tick()` `2.09 ms → 0.32 ms`)
+  - `JavaHudMap` & `JavaMinimap`: แบ่งคิวอัปเดตผู้เล่นกระจายหลาย tick (staggering) เพื่อรองรับคนเล่นพร้อมกันจำนวนมาก
+  - `RoulettePart`, `Items`, `Homes`, `Texts`, `KaizerCorePlugin`: แคช ItemStack/Component, reflection `Method` handles, แคชบ้าน 2 วิ และแคชค่าคอนฟิกหลัก
+- **กดย่อ (Shift) ค้าง 5 วิเพื่อออก Java UI แบบเงียบ**: เพิ่มค่า `java.sneak-exit-hold-seconds: 5.0` (`0` = ออกทันที) กันผู้เล่นเผลอกดย่อแล้วเมนูหลุด โดยไม่แสดงข้อความหรือตัวนับใดๆ
+- **ตัวตรวจสอบ Bedrock `server_form.json` & Control Budget ใน GUI Studio**: แสดงจำนวนคอนโทรลและเตือนข้อผิดพลาดก่อน Export ทันทีในหน้าต่าง Export และผ่าน MCP `validate_project`
+- **อัปเกรด KaizerHUD Studio MCP v2.1 (Pro Design Engine)**:
+  - เพิ่มตัวตรวจดีไซน์ `design_critic.mjs` เช็ก WCAG 2.1 Contrast (รองรับโค้ดสี `&`/`§`), ปุ่มซ้อนทับ/ขนาดเล็กเกิน, ระยะห่างแถวไม่เท่ากัน, ลำดับชั้นฟอนต์ และ Safe Zone ของ HUD `480×270`
+  - แนบผล `designAudit` (`0..100`) กลับไปอัตโนมัติใน `gui_batch_elements` / `hud_batch_elements` พร้อมระบบ **Preview Gate** เตือนถ้า AI แก้งานแล้วข้ามการแคปภาพตรวจ
+  - เพิ่ม `art_generate_ui_kit`: คำสั่งเดียวสร้างชุด texture เข้าชุดกัน 8 ชิ้น (panel/header/card/ปุ่ม normal+hover/divider) + Design Tokens ใน 6 ธีมคุมโทนทุกหน้า
+  - เพิ่ม `overlay` ใน `studio_capture_preview` (`grid`, `hitboxes` ไฮไลต์สีแดงเมื่อปุ่มทับกัน, `safezones`, `all`) และโชว์ชื่อคำสั่งที่ AI เรียกสดๆ บนปุ่ม **MCP** มุมบนขวาของแอปพร้อมประวัติ 40 รายการ
+
 ## v1.1.1 (2026-12-01)
 
 ### English

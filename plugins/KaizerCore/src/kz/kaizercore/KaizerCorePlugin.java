@@ -70,8 +70,27 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     private final Map<UUID, Map<String, String>> dynamicTexts = new ConcurrentHashMap<>();
     private final Map<UUID, Map<String, org.bukkit.inventory.ItemStack>> dynamicItems = new ConcurrentHashMap<>();
     private final Map<UUID, String> bedrockOpenMenu = new ConcurrentHashMap<>();
+    private final Map<UUID, Boolean> bedrockCache = new ConcurrentHashMap<>();
     private NamespacedKey fovKey, speedKey, hintKey;
     private UUID packId;
+
+    // Cached config.yml hot-path values (refreshed in reloadAll)
+    private volatile boolean cfgFlipFacing;
+    private volatile boolean cfgItemFlip;
+    private volatile boolean cfgModels3d = true;
+    private volatile double cfgOffsetY;
+    private volatile String cfgLabelHoverColor = "#ffff55";
+    private volatile long cfgClickCooldownMs = 150L;
+    private volatile long cfgSneakExitHoldMs = 5000L;
+    private volatile double cfgFullscreenFill = 0.94;
+    private volatile double cfgDefaultFov = 70.0;
+    private volatile boolean cfgHorseVehicle = true;
+    private volatile boolean cfgLight3dModels = true;
+    private volatile boolean cfgAutoSensitivity = true;
+    private volatile boolean cfgPacketDisplays = true;
+    private volatile boolean cfgHideActionBar = true;
+    private volatile boolean cfgHideBossBars = true;
+    private volatile boolean cfgHideScoreboard = true;
 
     private static final Pattern MATH_EXPR = Pattern.compile("\\{([A-Za-z0-9_.\\-]+)\\s*([+\\-*/])\\s*([A-Za-z0-9_.\\-]+)\\}");
     private static final Pattern VAR_TOKEN = Pattern.compile("\\{([A-Za-z0-9_.\\-]+)\\}");
@@ -190,12 +209,35 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         dynamicTexts.clear();
         dynamicItems.clear();
         bedrockOpenMenu.clear();
+        bedrockCache.clear();
     }
 
     /** Reads config.yml, gui/studio.yml and gui/menus/*.yml. Returns the number of menus. */
+    private void refreshConfigCache() {
+        var c = getConfig();
+        cfgFlipFacing = c.getBoolean("java.flip-facing", false);
+        cfgItemFlip = c.getBoolean("java.item-flip", false);
+        cfgModels3d = c.getBoolean("java.models-3d", true);
+        cfgOffsetY = c.getDouble("java.offset-y", 0);
+        cfgLabelHoverColor = c.getString("java.label-hover-color", "#ffff55");
+        cfgClickCooldownMs = c.getLong("java.click-cooldown-ms", 150);
+        cfgSneakExitHoldMs = Math.max(0L, Math.round(c.getDouble("java.sneak-exit-hold-seconds", 5.0) * 1000.0));
+        cfgFullscreenFill = Math.max(0.5, Math.min(1.0, c.getDouble("java.fullscreen-fill", 0.94)));
+        cfgDefaultFov = c.getDouble("java.default-fov", 70);
+        cfgHorseVehicle = "horse".equalsIgnoreCase(c.getString("java.vehicle", "horse"));
+        cfgLight3dModels = c.getBoolean("java.light-3d-models", true);
+        cfgAutoSensitivity = c.getBoolean("java.auto-sensitivity", true);
+        cfgPacketDisplays = c.getBoolean("java.packet-displays", true);
+        cfgHideActionBar = c.getBoolean("java.hide-hud.action-bar", true);
+        cfgHideBossBars = c.getBoolean("java.hide-hud.boss-bars", true);
+        cfgHideScoreboard = c.getBoolean("java.hide-hud.scoreboard", true);
+    }
+
     int reloadAll() {
         ConfigUpdate.addMissing(this, Set.of());   // settings a newer jar brought, written into the old config.yml
         reloadConfig();
+        refreshConfigCache();
+        bedrockCache.clear();
         Texts.reset();
         Skins.clear();
         File studioFile = new File(getDataFolder(), STUDIO_FILE);
@@ -264,7 +306,15 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         channel.refreshAll();
     }
 
-    boolean isBedrock(Player p) { return bedrock != null && bedrock.isBedrock(p); }
+    boolean isBedrock(Player p) {
+        if (bedrock == null || p == null) return false;
+        UUID id = p.getUniqueId();
+        Boolean cached = bedrockCache.get(id);
+        if (cached != null) return cached;
+        boolean res = bedrock.isBedrock(p);
+        bedrockCache.put(id, res);
+        return res;
+    }
 
     /** Opens a menu for the player (any thread). */
     void open(Player p, MenuDef menu) {
@@ -418,55 +468,72 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
 
     String resolveText(Player p, String raw) {
         if (raw == null || raw.isEmpty()) return "";
-        String out = UseLimits.fill(this, p, raw);
         Map<String, String> ph = p == null ? null : customPlaceholders.get(p.getUniqueId());
+        boolean hasBrace = raw.indexOf('{') >= 0;
+        boolean hasPct = raw.indexOf('%') >= 0;
+        if (!hasBrace && !hasPct && (ph == null || ph.isEmpty())) return raw;
+
+        String out = hasBrace ? UseLimits.fill(this, p, raw) : raw;
         Map<String, String> vars = p == null ? null : sessionVars.get(p.getUniqueId());
         for (int pass = 0; pass < 2; pass++) {
+            String before = out;
             if (ph != null && !ph.isEmpty()) {
                 for (Map.Entry<String, String> en : ph.entrySet()) {
                     String k = en.getKey(), v = en.getValue();
                     if (k == null || v == null) continue;
-                    out = out.replace(k, v);
-                    if (!k.startsWith("%") && !k.endsWith("%")) out = out.replace("%" + k + "%", v);
-                    if (!k.startsWith("{") && !k.endsWith("}")) out = out.replace("{" + k + "}", v);
+                    if (out.contains(k)) out = out.replace(k, v);
+                    if (!k.startsWith("%") && !k.endsWith("%") && out.indexOf('%') >= 0) {
+                        String pk = "%" + k + "%";
+                        if (out.contains(pk)) out = out.replace(pk, v);
+                    }
+                    if (!k.startsWith("{") && !k.endsWith("}") && out.indexOf('{') >= 0) {
+                        String bk = "{" + k + "}";
+                        if (out.contains(bk)) out = out.replace(bk, v);
+                    }
                 }
             }
             if (vars != null && !vars.isEmpty() && out.indexOf('{') >= 0) {
                 Matcher vm = VAR_TOKEN.matcher(out);
-                StringBuilder sb = new StringBuilder();
-                while (vm.find()) {
-                    String key = vm.group(1);
-                    String val = vars.get(key);
-                    vm.appendReplacement(sb, val != null ? Matcher.quoteReplacement(val) : Matcher.quoteReplacement(vm.group(0)));
+                if (vm.find()) {
+                    StringBuilder sb = new StringBuilder(out.length() + 16);
+                    do {
+                        String key = vm.group(1);
+                        String val = vars.get(key);
+                        vm.appendReplacement(sb, val != null ? Matcher.quoteReplacement(val) : Matcher.quoteReplacement(vm.group(0)));
+                    } while (vm.find());
+                    vm.appendTail(sb);
+                    out = sb.toString();
                 }
-                vm.appendTail(sb);
-                out = sb.toString();
             }
             if (out.indexOf('{') >= 0) {
                 Matcher mm = MATH_EXPR.matcher(out);
-                StringBuilder sb = new StringBuilder();
-                while (mm.find()) {
-                    Double a = lookupNumber(mm.group(1), vars, ph);
-                    Double b = lookupNumber(mm.group(3), vars, ph);
-                    if (a != null && b != null) {
-                        double res = switch (mm.group(2)) {
-                            case "+" -> a + b;
-                            case "-" -> a - b;
-                            case "*" -> a * b;
-                            case "/" -> b == 0 ? 0 : a / b;
-                            default -> 0;
-                        };
-                        mm.appendReplacement(sb, Matcher.quoteReplacement(formatNumber(res)));
-                    } else {
-                        mm.appendReplacement(sb, Matcher.quoteReplacement(mm.group(0)));
-                    }
+                if (mm.find()) {
+                    StringBuilder sb = new StringBuilder(out.length() + 16);
+                    do {
+                        Double a = lookupNumber(mm.group(1), vars, ph);
+                        Double b = lookupNumber(mm.group(3), vars, ph);
+                        if (a != null && b != null) {
+                            double res = switch (mm.group(2)) {
+                                case "+" -> a + b;
+                                case "-" -> a - b;
+                                case "*" -> a * b;
+                                case "/" -> b == 0 ? 0 : a / b;
+                                default -> 0;
+                            };
+                            mm.appendReplacement(sb, Matcher.quoteReplacement(formatNumber(res)));
+                        } else {
+                            mm.appendReplacement(sb, Matcher.quoteReplacement(mm.group(0)));
+                        }
+                    } while (mm.find());
+                    mm.appendTail(sb);
+                    out = sb.toString();
                 }
-                mm.appendTail(sb);
-                out = sb.toString();
             }
+            if (out.equals(before)) break;
         }
-        if (p != null) out = Homes.tokens(p, out);   // {home_1}, {world_2} ... (after the page's own placeholders)
-        return TextTokens.apply(Texts.papi(p, out));
+        if (p != null && out.indexOf('{') >= 0) out = Homes.tokens(p, out);
+        if (out.indexOf('%') >= 0) out = Texts.papi(p, out);
+        return out.indexOf('{') >= 0 ? TextTokens.apply(out) : out;
     }
 
     String dynamicText(Player p, String elementId) {
@@ -534,7 +601,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
 
     double fovOf(Player p) {
         Double v = p.getPersistentDataContainer().get(fovKey, PersistentDataType.DOUBLE);
-        return v != null ? v : getConfig().getDouble("java.default-fov", 70);
+        return v != null ? v : cfgDefaultFov;
     }
 
     void setFov(Player p, double fov) { p.getPersistentDataContainer().set(fovKey, PersistentDataType.DOUBLE, fov); }
@@ -548,20 +615,22 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
 
     void setSpeed(Player p, double speed) { p.getPersistentDataContainer().set(speedKey, PersistentDataType.DOUBLE, speed); }
 
-    boolean flipFacing() { return getConfig().getBoolean("java.flip-facing", false); }
+    boolean flipFacing() { return cfgFlipFacing; }
     /** Items (ItemDisplay) seen from behind in game? turn them around */
-    boolean itemFlip() { return getConfig().getBoolean("java.item-flip", false); }
+    boolean itemFlip() { return cfgItemFlip; }
     /** Player Model: real 3D player (Mannequin, 1.21.9+) when the menu asks for it */
-    boolean models3d() { return getConfig().getBoolean("java.models-3d", true); }
+    boolean models3d() { return cfgModels3d; }
 
-    double offsetY() { return getConfig().getDouble("java.offset-y", 0); }
+    double offsetY() { return cfgOffsetY; }
 
-    String labelHoverColor() { return getConfig().getString("java.label-hover-color", "#ffff55"); }
+    String labelHoverColor() { return cfgLabelHoverColor; }
 
-    long clickCooldownMs() { return getConfig().getLong("java.click-cooldown-ms", 150); }
+    long clickCooldownMs() { return cfgClickCooldownMs; }
+
+    long sneakExitHoldMs() { return cfgSneakExitHoldMs; }
 
     /** Share of the screen height a full-screen menu uses */
-    double fullscreenFill() { return Math.max(0.5, Math.min(1.0, getConfig().getDouble("java.fullscreen-fill", 0.94))); }
+    double fullscreenFill() { return cfgFullscreenFill; }
 
     boolean hasOwnFov(Player p) { return p.getPersistentDataContainer().has(fovKey, PersistentDataType.DOUBLE); }
 
@@ -573,19 +642,19 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     }
 
     /** Ride an invisible horse (blocks the E key) instead of a display entity */
-    boolean horseVehicle() { return "horse".equalsIgnoreCase(getConfig().getString("java.vehicle", "horse")); }
+    boolean horseVehicle() { return cfgHorseVehicle; }
 
-    boolean light3dModels() { return getConfig().getBoolean("java.light-3d-models", true); }
+    boolean light3dModels() { return cfgLight3dModels; }
 
-    boolean autoSensitivity() { return getConfig().getBoolean("java.auto-sensitivity", true); }
+    boolean autoSensitivity() { return cfgAutoSensitivity; }
 
-    boolean packetDisplays() { return getConfig().getBoolean("java.packet-displays", true); }
+    boolean packetDisplays() { return cfgPacketDisplays; }
 
-    boolean hideActionBar() { return getConfig().getBoolean("java.hide-hud.action-bar", true); }
+    boolean hideActionBar() { return cfgHideActionBar; }
 
-    boolean hideBossBars() { return getConfig().getBoolean("java.hide-hud.boss-bars", true); }
+    boolean hideBossBars() { return cfgHideBossBars; }
 
-    boolean hideScoreboard() { return getConfig().getBoolean("java.hide-hud.scoreboard", true); }
+    boolean hideScoreboard() { return cfgHideScoreboard; }
 
     Component msg(String key, String... pairs) {
         String s = getConfig().getString("messages." + key, key);
@@ -637,6 +706,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         clearHistory(id);
         clearSessionVars(id);
         bedrockOpenMenu.remove(id);
+        bedrockCache.remove(id);
         clearPlayerOverrides(id);
         if (channel != null) channel.quit(id);
         Homes.forget(id);

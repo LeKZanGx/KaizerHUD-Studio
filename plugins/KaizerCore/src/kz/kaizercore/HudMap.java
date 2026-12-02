@@ -99,8 +99,34 @@ final class HudMap {
      * says so: minimap.enabled, with its place and size in the pack); else our own small pack (top-right corner)
      * when minimap.own-pack is true.
      */
+    private final Map<UUID, Boolean> onCache = new ConcurrentHashMap<>();
+    private volatile org.bukkit.configuration.file.YamlConfiguration cachedHudCfg;
+    private volatile boolean cachedInHud;
+    private volatile int cachedStep = 2;
+    private volatile int cachedCells = CELLS;
+    private volatile int cachedPins;
+    private volatile boolean cachedCircle;
+
+    private void syncHudCache() {
+        Hud h = plugin.hud();
+        org.bukkit.configuration.file.YamlConfiguration y = h != null ? h.config() : null;
+        if (y == cachedHudCfg && y != null) return;
+        boolean in = y != null && y.getBoolean("minimap.enabled", false);
+        int st = in ? y.getInt("minimap.blocks-per-cell", cfg.step()) : cfg.step();
+        int n = in ? y.getInt("minimap.cells", CELLS) : CELLS;
+        cachedInHud = in;
+        cachedStep = Math.max(1, Math.min(4, st));
+        cachedCells = n >= 48 ? 48 : n >= 40 ? 40 : 32;
+        cachedPins = in ? Math.max(0, Math.min(5, y.getInt("minimap.pins", 5))) : 0;
+        cachedCircle = in && "circle".equalsIgnoreCase(y.getString("minimap.shape", "square"));
+        cachedHudCfg = y;
+    }
+
     void reload() {
         cfg = Settings.read(plugin.getConfig().getConfigurationSection("minimap"));
+        cachedHudCfg = null;
+        onCache.clear();
+        syncHudCache();
         renderer.stop();
         GeyserPacks.forget("map");   // handed out only while it is used (from the next join on)
         if (!cfg.enabled()) return;
@@ -116,15 +142,14 @@ final class HudMap {
 
     /** the HUD from HUD Studio has a Minimap element: its pack draws the map */
     boolean inHud() {
-        Hud h = plugin.hud();
-        return h != null && h.config().getBoolean("minimap.enabled", false);
+        syncHudCache();
+        return cachedInHud;
     }
 
     /** blocks per map cell: the Minimap element's setting, else config.yml's */
     int step() {
-        Hud h = plugin.hud();
-        int s = inHud() ? h.config().getInt("minimap.blocks-per-cell", cfg.step()) : cfg.step();
-        return Math.max(1, Math.min(4, s));
+        syncHudCache();
+        return cachedStep;
     }
 
     void stop() { renderer.stop(); }
@@ -132,12 +157,18 @@ final class HudMap {
     /* ───────────── per player ───────────── */
 
     boolean isOn(Player p) {
+        UUID id = p.getUniqueId();
+        Boolean cached = onCache.get(id);
+        if (cached != null) return cached;
         Byte b = p.getPersistentDataContainer().get(KaizerCorePlugin.key("map"), PersistentDataType.BYTE);
-        return b == null ? cfg.defaultOn() : b != 0;
+        boolean on = b == null ? cfg.defaultOn() : b != 0;
+        onCache.put(id, on);
+        return on;
     }
 
     void setOn(Player p, boolean on) {
         p.getPersistentDataContainer().set(KaizerCorePlugin.key("map"), PersistentDataType.BYTE, (byte) (on ? 1 : 0));
+        onCache.put(p.getUniqueId(), on);
     }
 
     /** null when the player should see the map, else why not (for /kcore map status) */
@@ -164,11 +195,14 @@ final class HudMap {
         return renderer.pixel(w, x, z, band);
     }
 
+    MapRenderer renderer() { return renderer; }
+
+    long revision() { return renderer.revision(); }
+
     /** cells across for the HUD map: the Minimap element's Detail (hud.yml minimap.cells), else 32 */
     int cells() {
-        Hud h = plugin.hud();
-        int n = inHud() ? h.config().getInt("minimap.cells", CELLS) : CELLS;
-        return n >= 48 ? 48 : n >= 40 ? 40 : 32;
+        syncHudCache();
+        return cachedCells;
     }
 
     /** the cave band in a roofed world (the Nether), else the view from the sky */
@@ -195,13 +229,13 @@ final class HudMap {
 
     /** home pins the HUD's Minimap element draws (hud.yml minimap.pins; defaults to 5 when inHud so older hud.yml still gets pins) */
     int hudPins() {
-        Hud h = plugin.hud();
-        return inHud() ? Math.max(0, Math.min(5, h.config().getInt("minimap.pins", 5))) : 0;
+        syncHudCache();
+        return cachedPins;
     }
 
     boolean hudCircle() {
-        Hud h = plugin.hud();
-        return inHud() && "circle".equalsIgnoreCase(h.config().getString("minimap.shape", "square"));
+        syncHudCache();
+        return cachedCircle;
     }
 
     /** the player's homes, read at most every 2 s (the HUD asks several times a second) */
@@ -261,13 +295,15 @@ final class HudMap {
         int sx = Math.min(SLIDE - 1, (int) Math.floor((u - cellX) * SLIDE));
         int sz = Math.min(SLIDE - 1, (int) Math.floor((v - cellZ) * SLIDE));
         int half = n / 2, data = n + 1;
+        MapRenderer.Sampler sampler = renderer.sampler(w, band);
         StringBuilder sb = new StringBuilder(HEAD_LEN + data * data * 2)
                 .append(MARK).append((char) ('a' + sx)).append((char) ('a' + sz)).append(direction(yaw));
         for (int r = 0; r < data; r++) {
+            int bz = (cellZ + r - half) * step + step / 2;
             for (int c = 0; c < data; c++) {
                 // the block in the middle of world cell (cellX + c - n/2, cellZ + r - n/2)
-                int bx = (cellX + c - half) * step + step / 2, bz = (cellZ + r - half) * step + step / 2;
-                sb.append(code(renderer.pixel(w, bx, bz, band)));
+                int bx = (cellX + c - half) * step + step / 2;
+                sb.append(code(sampler.pixel(bx, bz)));
             }
         }
         return sb.toString();
@@ -275,7 +311,7 @@ final class HudMap {
 
     /**
      * A Map element of a menu (Bedrock form), when the page opens: the area around the player or a fixed point.
-     * The renderer runs from now on even when the HUD minimap is off; nearby chunks are read at once (up to 48),
+     * The renderer runs from now on even when the HUD minimap is off; nearby chunks are read at once (up to 16),
      * the rest fill in for the next opening.
      */
     String snapshot(Player p, MenuDef.Element e) {
@@ -292,7 +328,7 @@ final class HudMap {
             z = e.mapZ + 0.5;
         }
         int step = e.mapBlocksPerCell, band = band(w, y);
-        renderer.warm(w, (int) Math.floor(x), (int) Math.floor(z), (CELLS / 2 + 1) * step, 48, band);
+        renderer.warm(w, (int) Math.floor(x), (int) Math.floor(z), (CELLS / 2 + 1) * step, 16, band);
         return dataAt(w, x, z, step, CELLS, p.getLocation().getYaw(), band);
     }
 
@@ -342,7 +378,7 @@ final class HudMap {
         if (!keepViews.remove(p.getUniqueId())) bedrockViews.remove(p.getUniqueId());
     }
 
-    void forgetViews(UUID id) { bedrockViews.remove(id); keepViews.remove(id); }
+    void forgetViews(UUID id) { bedrockViews.remove(id); keepViews.remove(id); onCache.remove(id); }
 
     /** one map button on a view {pan x, pan z, blocks per cell}; move = cells per press */
     static void mapAction(int[] v, String what, int move) {
@@ -392,7 +428,7 @@ final class HudMap {
         if ("point".equalsIgnoreCase(e.mapCenter)) c = new org.bukkit.Location(w, e.mapX + 0.5, c.getY(), e.mapZ + 0.5);
         int band = band(w, c.getY());
         double x = c.getX() + (double) panX * step, z = c.getZ() + (double) panZ * step;
-        renderer.warm(w, (int) Math.floor(x), (int) Math.floor(z), (n / 2 + 1) * step, 96, band);
+        renderer.warm(w, (int) Math.floor(x), (int) Math.floor(z), (n / 2 + 1) * step, 16, band);
         String s = dataAt(w, x, z, step, n, c.getYaw(), band);
         char[] out = s.toCharArray();
         if (!here) out[6] = 'z';
@@ -400,8 +436,8 @@ final class HudMap {
         // homes as pins
         int cellX = Math.floorDiv((int) Math.floor(x), step), cellZ = Math.floorDiv((int) Math.floor(z), step);
         int half = n / 2, data = n + 1;
-        for (Homes.Home h : Homes.of(p)) {
-            if (!h.world().equals(w.getName())) continue;
+        for (Homes.Home h : homesOf(p)) {
+            if (!h.world().equalsIgnoreCase(w.getName())) continue;
             int hc = Math.floorDiv((int) Math.floor(h.x()), step) - cellX + half, hr = Math.floorDiv((int) Math.floor(h.z()), step) - cellZ + half;
             for (int dr = -1; dr <= 1; dr++) for (int dc = -1; dc <= 1; dc++) {
                 int r = hr + dr, col = hc + dc;
@@ -472,6 +508,10 @@ final class HudMap {
      * explored yet are empty (Java text has no see-through colours) unless the background is mostly solid.
      */
     JavaPic javaMap(Player p, MenuDef.Element e, int gw, int gh, int panX, int panZ, int step) {
+        return javaMap(p, e, gw, gh, panX, panZ, step, 12);
+    }
+
+    JavaPic javaMap(Player p, MenuDef.Element e, int gw, int gh, int panX, int panZ, int step, int warmCap) {
         int[][] g = new int[gh][gw];
         if (MapRenderer.folia()) return new JavaPic(g, -1, 0, 0);
         if (!renderer.running()) renderer.start(cfg.chunksPerTick(), cfg.refreshSeconds());
@@ -487,21 +527,23 @@ final class HudMap {
         if ("point".equalsIgnoreCase(e.mapCenter)) c = new org.bukkit.Location(w, e.mapX + 0.5, c.getY(), e.mapZ + 0.5);
         int band = band(w, c.getY());
         double x = c.getX() + (double) panX * step, z = c.getZ() + (double) panZ * step;
-        renderer.warm(w, (int) Math.floor(x), (int) Math.floor(z), (Math.max(gw, gh) / 2 + 1) * step, 96, band);
+        if (warmCap > 0) renderer.warm(w, (int) Math.floor(x), (int) Math.floor(z), (Math.max(gw, gh) / 2 + 1) * step, warmCap, band);
         int cellX = Math.floorDiv((int) Math.floor(x), step), cellZ = Math.floorDiv((int) Math.floor(z), step);
         int hx = gw / 2, hz = gh / 2;
         int bg = e.mapBgAlpha >= 0.5 ? 0xFF000000 | (0xFFFFFF & parseHex(e.mapBgColor)) : 0;
+        MapRenderer.Sampler sampler = renderer.sampler(w, band);
         for (int r = 0; r < gh; r++) {
             int bz = (cellZ + r - hz) * step + step / 2;
+            int[] row = g[r];
             for (int col = 0; col < gw; col++) {
                 int bx = (cellX + col - hx) * step + step / 2;
-                int rgb = rgbOf(renderer.pixel(w, bx, bz, band));
-                g[r][col] = rgb < 0 ? bg : 0xFF000000 | rgb;
+                int rgb = MapRenderer.paletteRgb(sampler.pixel(bx, bz));
+                row[col] = rgb < 0 ? bg : 0xFF000000 | rgb;
             }
         }
         if (big) {
-            for (Homes.Home h : Homes.of(p)) {
-                if (!h.world().equals(w.getName())) continue;
+            for (Homes.Home h : homesOf(p)) {
+                if (!h.world().equalsIgnoreCase(w.getName())) continue;
                 int hc = Math.floorDiv((int) Math.floor(h.x()), step) - cellX + hx, hr = Math.floorDiv((int) Math.floor(h.z()), step) - cellZ + hz;
                 for (int dr = -2; dr <= 2; dr++) for (int dc = -2; dc <= 2; dc++) {
                     int rr = hr + dr, cc = hc + dc;
@@ -512,16 +554,23 @@ final class HudMap {
         }
         boolean circle = gw == gh && "circle".equalsIgnoreCase(e.mapShape);
         int edge = 0xFF000000 | (0xFFFFFF & parseHex(e.mapBorderColor));
-        double half = gw / 2.0;
-        for (int r = 0; r < gh; r++) {
-            for (int col = 0; col < gw; col++) {
-                if (circle) {
-                    double dx = col + 0.5 - half, dy = r + 0.5 - half, d = Math.sqrt(dx * dx + dy * dy);
-                    if (d > half) g[r][col] = 0;
-                    else if (e.mapBorder && d > half - 1.1) g[r][col] = edge;
-                } else if (e.mapBorder && (r == 0 || col == 0 || r == gh - 1 || col == gw - 1)) {
-                    g[r][col] = edge;
+        if (circle) {
+            double half = gw / 2.0, halfSq = half * half, innerSq = (half - 1.1) * (half - 1.1);
+            for (int r = 0; r < gh; r++) {
+                double dy = r + 0.5 - half, dySq = dy * dy;
+                int[] row = g[r];
+                for (int col = 0; col < gw; col++) {
+                    double dx = col + 0.5 - half, dSq = dx * dx + dySq;
+                    if (dSq > halfSq) row[col] = 0;
+                    else if (e.mapBorder && dSq > innerSq) row[col] = edge;
                 }
+            }
+        } else if (e.mapBorder && gh > 0 && gw > 0) {
+            java.util.Arrays.fill(g[0], edge);
+            java.util.Arrays.fill(g[gh - 1], edge);
+            for (int r = 1; r < gh - 1; r++) {
+                g[r][0] = edge;
+                g[r][gw - 1] = edge;
             }
         }
         int pr = Math.floorDiv((int) Math.floor(c.getZ()), step) - cellZ + hz, pc = Math.floorDiv((int) Math.floor(c.getX()), step) - cellX + hx;
@@ -535,15 +584,17 @@ final class HudMap {
         return new JavaPic(g, dir, pr, pc);
     }
 
-    private static final int[] RGB_CACHE = new int[256];
-    static { java.util.Arrays.fill(RGB_CACHE, Integer.MIN_VALUE); }
-
     /** map colour index → RGB, -1 = nothing (cached) */
-    private static int rgbOf(int idx) {
-        idx &= 255;
-        int v = RGB_CACHE[idx];
-        if (v == Integer.MIN_VALUE) RGB_CACHE[idx] = v = MapRenderer.paletteRgb(idx);
-        return v;
+    static int rgbOf(int idx) {
+        return MapRenderer.paletteRgb(idx);
+    }
+
+    private static final String[] CODE_CACHE = new String[256];
+    static {
+        for (int i = 0; i < 256; i++) {
+            int k = (i >> 2) == 0 ? 0 : i;
+            CODE_CACHE[i] = "" + (char) ('a' + k / 26) + (char) ('a' + k % 26);
+        }
     }
 
     private static int parseHex(String hex) {
@@ -559,8 +610,7 @@ final class HudMap {
     /** Two letters per cell ("aa" = nothing) */
     private static String code(int idx) {
         if (idx < 0) return "zz";
-        if ((idx >> 2) == 0) idx = 0;
-        return "" + (char) ('a' + idx / 26) + (char) ('a' + idx % 26);
+        return CODE_CACHE[idx & 255];
     }
 
     /* ───────────── the pack ───────────── */

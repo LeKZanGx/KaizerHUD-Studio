@@ -148,18 +148,27 @@
     async function exportDialog() {
         const p = E.project;
         const problems = M.validate(p);
-        const errors = problems.filter(x => x.level === 'error');
-        const warns = problems.filter(x => x.level !== 'error');
+        let bedrockReport = null;
+        if (!problems.some(x => x.level === 'error') && GS.Export && GS.Export.inspectBedrockUi) {
+            try { bedrockReport = GS.Export.inspectBedrockUi(p); } catch (e) {
+                bedrockReport = { valid: false, errors: [{ level: 'error', msg: 'Bedrock server_form check failed: ' + e.message }], warnings: [], totalControls: 0 };
+            }
+        }
+        const errors = problems.filter(x => x.level === 'error').concat(bedrockReport ? bedrockReport.errors : []);
+        const warns = problems.filter(x => x.level !== 'error').concat(bedrockReport ? bedrockReport.warnings : []);
         const elCount = p.menus.reduce((n, m) => n + m.elements.length, 0);
         const gp = window.GeyserPlatforms;
         let geyserPlatform = gp ? gp.read() : (p.settings.geyserPlatform || 'spigot');
         const bedrockDestOf = (plat) => gp ? gp.packPath(plat, `KaizerUI_${p.namespace}.mcpack`) : `plugins/Geyser-Spigot/packs/KaizerUI_${p.namespace}.mcpack`;
         const geyserHintOf = (plat) => gp ? gp.get(plat).hint : "Drag this zip's plugins/ folder onto the server's plugins/ folder.";
+        const bedrockCtrlLabel = bedrockReport
+            ? `${bedrockReport.totalControls.toLocaleString()} ${bedrockReport.errors.length ? '✕' : bedrockReport.warnings.length ? '⚠' : '✓'}`
+            : '—';
         const body = `
             <div class="gs-summary">
               <div><span>Menus</span><b>${p.menus.length}</b></div>
               <div><span>Elements</span><b>${elCount}</b></div>
-              <div><span>Namespace</span><b>${esc(p.namespace)}</b></div>
+              <div><span>Bedrock UI</span><b title="Generated Bedrock server_form JSON UI controls">${esc(bedrockCtrlLabel)}</b></div>
               <div><span>Next pack version</span><b>${(M.int(p.packVersion, 0) || 0) + 1}</b></div>
             </div>
             <p class="gs-muted" id="gs-geyser-hint">${esc(geyserHintOf(geyserPlatform))}</p>

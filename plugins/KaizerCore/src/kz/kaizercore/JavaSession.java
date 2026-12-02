@@ -70,6 +70,9 @@ final class JavaSession {
     final Player player;
     final MenuDef.Studio studio;
     final boolean locked;
+    private final Key fontKey;
+    private final Key mapFontKey;
+    private final Key skinFontKey;
     MenuDef menu;
 
     private final World world;
@@ -94,6 +97,10 @@ final class JavaSession {
     private DisplayHandle camera;
     private Entity vehicle;
     private ScheduledTask rotationTask;
+    private ScheduledTask sneakHoldTask;
+    private long sneakHoldStartMs;
+    private long lastDismountPingMs;
+    private boolean sneakHoldComplete;
     boolean closing;
     private DisplayHandle cursor;
     private volatile int cursorEntityId = -1;
@@ -114,6 +121,8 @@ final class JavaSession {
     private final Map<String, Part> skinParts = new HashMap<>();
     /** Map elements (32 x 32 picture as text, like the flat player heads) */
     /** Map elements: their tile displays, the arrow, where the picture sits */
+    private record PendingTileDraw(int[][] g, Key font, int tc, int epoch) {}
+
     private static final class MapView {
         final Part[] tiles;
         final int[] keys;
@@ -121,8 +130,13 @@ final class JavaSession {
         int arrowKey = Integer.MIN_VALUE;
         final int tx, ty;
         double bx, by, p, fx, fy;
-        boolean drawn, moved;
+        volatile boolean drawn;
+        boolean moved;
         volatile boolean drawPending;
+        volatile int epoch;
+        long lastSig = Long.MIN_VALUE;
+        final java.util.concurrent.atomic.AtomicReference<PendingTileDraw> pendingTiles = new java.util.concurrent.atomic.AtomicReference<>();
+        final java.util.concurrent.atomic.AtomicBoolean tilesBusy = new java.util.concurrent.atomic.AtomicBoolean();
         MapView(int tx, int ty) { this.tx = tx; this.ty = ty; tiles = new Part[tx * ty]; keys = new int[tx * ty]; }
     }
     private final Map<String, MapView> maps = new java.util.concurrent.ConcurrentHashMap<>();
@@ -203,6 +217,9 @@ final class JavaSession {
         this.menu = menu;
         this.studio = studio;
         this.locked = locked;
+        this.fontKey = Key.key(studio.font);
+        this.mapFontKey = studio.mapFont.isEmpty() ? null : Key.key(studio.mapFont);
+        this.skinFontKey = studio.skinFont.isEmpty() ? null : Key.key(studio.skinFont);
         this.world = player.getWorld();
         this.lock = player.getLocation().clone();
         Location eye = player.getEyeLocation();
@@ -326,6 +343,7 @@ final class JavaSession {
     private void teardown(MenuCloseEvent.Reason reason, boolean clearSessionData) {
         closed = true;
         closing = true;
+        cancelSneakHold();
         if (rotationTask != null) { rotationTask.cancel(); rotationTask = null; }
         clearMenu();
         cursorEntityId = -1;
@@ -360,18 +378,81 @@ final class JavaSession {
             plugin.clearPlayerOverrides(player.getUniqueId());
         }
         if (vehicle != null) {
-            vehicle.removePassenger(player);
-            vehicle.remove();
+            Entity v = vehicle;
             vehicle = null;
-            if (player.isOnline()) {
+            boolean inside = v.getPassengers().contains(player);
+            if (reason == MenuCloseEvent.Reason.PLAYER_SNEAK && plugin.isEnabled() && player.isOnline()) {
+                // Let Paper finish ServerPlayer.stopRiding() before removing the vehicle / teleporting back,
+                // avoiding re-entrant Entity.removePassenger() and vehicle removal mid-dismount.
                 CameraHook.setSelfInvisible(player, false);
-                player.teleportAsync(lock);   // back to where the menu was opened, facing the same way
-                player.updateInventory();     // show the held items again
+                player.updateInventory();
+                Sched.entityLater(plugin, player, 1, () -> {
+                    if (v.isValid()) {
+                        if (player.isOnline() && v.getPassengers().contains(player)) v.removePassenger(player);
+                        v.remove();
+                    }
+                    if (player.isOnline()) player.teleportAsync(lock);
+                });
+            } else {
+                if (inside) v.removePassenger(player);
+                v.remove();
+                if (player.isOnline()) {
+                    CameraHook.setSelfInvisible(player, false);
+                    player.teleportAsync(lock);   // back to where the menu was opened, facing the same way
+                    player.updateInventory();     // show the held items again
+                }
             }
         }
     }
 
     Entity vehicle() { return vehicle; }
+
+    boolean sneakHoldReady() { return sneakHoldComplete; }
+
+    /** Called when Sneak / Dismount is pressed while hold-to-exit is enabled (silent — no countdown UI). */
+    void onSneakHoldPulse() {
+        if (closed || closing) return;
+        long now = System.currentTimeMillis();
+        lastDismountPingMs = now;
+        if (sneakHoldStartMs == 0L) sneakHoldStartMs = now;
+        if (sneakHoldTask == null) {
+            sneakHoldTask = Sched.entityRepeat(plugin, player, 2, this::tickSneakHold);
+        }
+    }
+
+    void cancelSneakHold() {
+        if (sneakHoldTask != null) {
+            sneakHoldTask.cancel();
+            sneakHoldTask = null;
+        }
+        sneakHoldStartMs = 0L;
+    }
+
+    private boolean isSneakInputActive(long now) {
+        try {
+            return player.getCurrentInput().isSneak();
+        } catch (NoSuchMethodError ignored) {
+            return player.isSneaking() || (now - lastDismountPingMs <= 220L);
+        }
+    }
+
+    private void tickSneakHold() {
+        if (closed || closing || !player.isOnline() || sneakHoldStartMs == 0L) {
+            cancelSneakHold();
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (!isSneakInputActive(now)) {
+            cancelSneakHold();
+            return;
+        }
+        long holdMs = plugin.sneakExitHoldMs();
+        if (now - sneakHoldStartMs >= holdMs) {
+            sneakHoldComplete = true;
+            cancelSneakHold();
+            plugin.java().close(player, MenuCloseEvent.Reason.PLAYER_SNEAK);
+        }
+    }
 
     /**
      * An untamed, invisible horse: while riding something with its own inventory screen the client
@@ -413,7 +494,7 @@ final class JavaSession {
         grabbed = null;
         panGrabbed = null;
         panPending.clear();
-        setCursorGrabbing(false);
+        if (!closing) setCursorGrabbing(false);
         models.clear();
         for (CustomModelPart cmp : customModels.values()) cmp.destroy();
         customModels.clear();
@@ -458,6 +539,10 @@ final class JavaSession {
         labels.clear();
         texts.clear();
         skinParts.clear();
+        for (MapView mv : maps.values()) {
+            mv.epoch++;
+            mv.pendingTiles.set(null);
+        }
         maps.clear();
         mapViews.clear();
         skinNames.clear();
@@ -661,7 +746,7 @@ final class JavaSession {
                         if (d.isValid()) d.setItemStack(dyn != null ? dyn : Items.resolve(plugin, player, e.item, e.glint));
                     }
                 } else if (e.type == MenuDef.Type.MAP && maps.containsKey(e.id)) {
-                    drawMap(e);
+                    drawMap(e, false, false);
                 } else if (e.isPlayer() && skinParts.containsKey(e.id)) {
                     // e.g. a leaderboard: the name behind the placeholder changed → show the new skin
                     String name = skinName(e);
@@ -773,7 +858,7 @@ final class JavaSession {
             mv.arrow = spawnPart(null, bx - (1 - MapText.ARROW_H / 2.0) * p, by + (4 - plugin.offsetY()) * p, depth + LAYER / 2, Component.empty(), k, false);
         }
         maps.put(e.id, mv);
-        drawMap(e);
+        drawMap(e, true, true);
     }
 
     private static boolean isBigMap(MenuDef.Element e) { return e.type == MenuDef.Type.MAP && "world".equalsIgnoreCase(e.mapMode); }
@@ -781,7 +866,9 @@ final class JavaSession {
     private int[] mapView(MenuDef.Element e) { return mapViews.computeIfAbsent(e.id, k -> new int[]{0, 0, javaStep(e)}); }
 
     /** draws the map again: only the tiles whose pixels changed are sent, the arrow glides to the player */
-    private void drawMap(MenuDef.Element e) {
+    private void drawMap(MenuDef.Element e) { drawMap(e, false, true); }
+
+    private void drawMap(MenuDef.Element e, boolean initialOpen, boolean force) {
         MapView mv = maps.get(e.id);
         if (mv == null) return;
         int[] v = isBigMap(e) ? mapView(e) : new int[]{0, 0, javaStep(e)};
@@ -790,29 +877,34 @@ final class JavaSession {
             if (part.d.isValid()) part.d.setText(Skins.text(plugin.hudMap().javaPicture(player, e, v[0], v[1], v[2]), Key.key(studio.skinFont)));
             return;
         }
-        Key font = Key.key(studio.mapFont);
+        int step = Math.max(1, v[2]);
+        org.bukkit.Location loc = player.getLocation();
+        int band = plugin.hudMap().band(player.getWorld(), loc.getY());
+        long sig = player.getWorld().getUID().getMostSignificantBits();
+        sig = sig * 31 + band;
+        sig = sig * 31 + Math.floorDiv(loc.getBlockX(), step);
+        sig = sig * 31 + Math.floorDiv(loc.getBlockZ(), step);
+        sig = sig * 31 + HudMap.direction(loc.getYaw());
+        sig = sig * 31 + v[0];
+        sig = sig * 31 + v[1];
+        sig = sig * 31 + step;
+        sig = sig * 31 + plugin.hudMap().revision();
+        if (!force && mv.drawn && sig == mv.lastSig) return;
+        mv.lastSig = sig;
+
+        Key font = mapFontKey != null ? mapFontKey : Key.key(studio.mapFont);
         int tc = tileCells(), gw = mv.tx * tc, gh = mv.ty * tc;
-        HudMap.JavaPic pic = plugin.hudMap().javaMap(player, e, gw, gh, v[0], v[1], v[2]);
-        PacketDisplays.beginBatch(player);
-        try {
-            for (int ty = 0; ty < mv.ty; ty++) {
-                for (int tx = 0; tx < mv.tx; tx++) {
-                    int[][] sub = new int[tc][tc];
-                    for (int r = 0; r < tc; r++) System.arraycopy(pic.g()[ty * tc + r], tx * tc, sub[r], 0, tc);
-                    int i = ty * mv.tx + tx, key = java.util.Arrays.deepHashCode(sub);
-                    Part part = mv.tiles[i];
-                    if ((mv.drawn && key == mv.keys[i]) || !part.d.isValid()) continue;
-                    mv.keys[i] = key;
-                    part.d.setText(MapText.text(new HudMap.JavaPic(sub, -1, 0, 0), font));
-                }
-            }
-            mv.drawn = true;
-            Part ar = mv.arrow;
-            if (ar != null && ar.d.isValid()) {
-                int top = pic.pr() - MapText.ARROW_H / 2, left = pic.pc() - MapText.ARROW_H / 2;
-                boolean show = pic.dir() >= 0 && top >= 0 && left >= 0 && top + MapText.ARROW_H <= gh && left + MapText.ARROW_H <= gw;
-                int key = show ? (pic.dir() << 20) ^ (top << 10) ^ left : -1;
-                if (key != mv.arrowKey) {
+        HudMap.JavaPic pic = plugin.hudMap().javaMap(player, e, gw, gh, v[0], v[1], v[2], initialOpen ? 12 : 0);
+
+        // Update the gliding player arrow immediately on the main thread (single tiny packet)
+        Part ar = mv.arrow;
+        if (ar != null && ar.d.isValid()) {
+            int top = pic.pr() - MapText.ARROW_H / 2, left = pic.pc() - MapText.ARROW_H / 2;
+            boolean show = pic.dir() >= 0 && top >= 0 && left >= 0 && top + MapText.ARROW_H <= gh && left + MapText.ARROW_H <= gw;
+            int key = show ? (pic.dir() << 20) ^ (top << 10) ^ left : -1;
+            if (key != mv.arrowKey) {
+                PacketDisplays.beginBatch(player);
+                try {
                     int oldDir = mv.arrowKey < 0 ? -1 : mv.arrowKey >>> 20;
                     if (!show) ar.d.setText(Component.empty());
                     else {
@@ -822,23 +914,121 @@ final class JavaSession {
                         ar.d.setTransformationAnimated(tf, 0, mv.arrowKey < 0 ? 0 : 3);
                     }
                     mv.arrowKey = key;
+                } finally {
+                    PacketDisplays.endBatch(player);
                 }
             }
+        }
+
+        // Offload heavy MapText Component construction off the main thread, while keeping all PacketDisplays
+        // packet writes strictly on the player's entity thread (prevents cross-thread Netty/PacketEvents races).
+        if (mv.tiles.length > 0 && PacketDisplays.isPacketDisplay(mv.tiles[0].d) && plugin.isEnabled()) {
+            mv.pendingTiles.set(new PendingTileDraw(pic.g(), font, tc, mv.epoch));
+            if (mv.tilesBusy.compareAndSet(false, true)) {
+                org.bukkit.Bukkit.getAsyncScheduler().runNow(plugin, task -> drainMapTiles(mv));
+            }
+            return;
+        }
+        pushMapTiles(mv, pic.g(), font, tc);
+    }
+
+    private void drainMapTiles(MapView mv) {
+        try {
+            while (!closed && player.isOnline()) {
+                PendingTileDraw job = mv.pendingTiles.getAndSet(null);
+                if (job == null) break;
+                if (job.epoch() != mv.epoch) continue;
+                int n = mv.tx * mv.ty;
+                int[] hashes = new int[n];
+                Component[] comps = new Component[n];
+                boolean any = false;
+                int tc = job.tc();
+                int[][] g = job.g();
+                for (int ty = 0; ty < mv.ty; ty++) {
+                    int r0 = ty * tc;
+                    for (int tx = 0; tx < mv.tx; tx++) {
+                        if (closed || job.epoch() != mv.epoch) break;
+                        int c0 = tx * tc;
+                        int hash = 1;
+                        for (int r = 0; r < tc; r++) {
+                            int[] row = g[r0 + r];
+                            for (int c = 0; c < tc; c++) hash = 31 * hash + row[c0 + c];
+                        }
+                        int i = ty * mv.tx + tx;
+                        hashes[i] = hash;
+                        if (!mv.drawn || hash != mv.keys[i]) {
+                            comps[i] = MapText.textTile(g, r0, c0, tc, job.font());
+                            any = true;
+                        }
+                    }
+                }
+                if (any && !closed && job.epoch() == mv.epoch && plugin.isEnabled()) {
+                    Sched.entity(plugin, player, () -> applyMapTiles(mv, job.epoch(), hashes, comps));
+                }
+            }
+        } finally {
+            mv.tilesBusy.set(false);
+            if (!closed && player.isOnline() && mv.pendingTiles.get() != null && mv.tilesBusy.compareAndSet(false, true)) {
+                org.bukkit.Bukkit.getAsyncScheduler().runNow(plugin, task -> drainMapTiles(mv));
+            }
+        }
+    }
+
+    private void applyMapTiles(MapView mv, int epoch, int[] hashes, Component[] comps) {
+        if (closed || !player.isOnline() || epoch != mv.epoch) return;
+        PacketDisplays.beginBatch(player);
+        try {
+            for (int i = 0; i < comps.length; i++) {
+                Component c = comps[i];
+                if (c == null) continue;
+                Part part = mv.tiles[i];
+                if (!part.d.isValid()) continue;
+                mv.keys[i] = hashes[i];
+                part.d.setText(c);
+            }
+            mv.drawn = true;
         } finally {
             PacketDisplays.endBatch(player);
         }
     }
 
-    private void redrawMap(MenuDef.Element e) { drawMap(e); }
+    private void pushMapTiles(MapView mv, int[][] g, Key font, int tc) {
+        if (closed || !player.isOnline()) return;
+        PacketDisplays.beginBatch(player);
+        try {
+            for (int ty = 0; ty < mv.ty; ty++) {
+                int r0 = ty * tc;
+                for (int tx = 0; tx < mv.tx; tx++) {
+                    if (closed || !player.isOnline()) return;
+                    int c0 = tx * tc;
+                    int hash = 1;
+                    for (int r = 0; r < tc; r++) {
+                        int[] row = g[r0 + r];
+                        for (int c = 0; c < tc; c++) hash = 31 * hash + row[c0 + c];
+                    }
+                    int i = ty * mv.tx + tx;
+                    Part part = mv.tiles[i];
+                    if ((mv.drawn && hash == mv.keys[i]) || !part.d.isValid()) continue;
+                    mv.keys[i] = hash;
+                    part.d.setText(MapText.textTile(g, r0, c0, tc, font));
+                }
+            }
+            mv.drawn = true;
+        } finally {
+            PacketDisplays.endBatch(player);
+        }
+    }
 
-    /** at most one map draw every 2 ticks while it is dragged */
+    private void redrawMap(MenuDef.Element e) { drawMap(e, false, true); }
+
+    /** at most one map draw every 3 ticks while it is dragged */
     private void scheduleMapDraw(MenuDef.Element e) {
         MapView mv = maps.get(e.id);
         if (mv == null || mv.drawPending) return;
         mv.drawPending = true;
-        Sched.entityLater(plugin, player, 2, () -> {
+        Sched.entityLater(plugin, player, 3, () -> {
             mv.drawPending = false;
-            if (!closed) drawMap(e);
+            if (!closed) drawMap(e, false, true);
         });
     }
 
@@ -1423,7 +1613,7 @@ final class JavaSession {
     }
 
     private Component glyphComponent(String glyph) {
-        return Component.text(glyph).font(Key.key(studio.font)).color(NamedTextColor.WHITE);
+        return Component.text(glyph).font(fontKey).color(NamedTextColor.WHITE);
     }
 
     private Location toLocation(Vector v) {
@@ -1473,7 +1663,13 @@ final class JavaSession {
         long tick = animTick++;
         if (tick < ANIM_LEAD) return;
         double t = (tick - ANIM_LEAD) / 20.0;
-        double[] ms = openClip != null ? openClip.sample(t) : Motion.rest();
+        double[] ms;
+        if (openClip != null) {
+            ms = openClip.sample(t);
+            if (openClip.finished(t)) openClip = null;
+        } else {
+            ms = Motion.rest();
+        }
         PacketDisplays.beginBatch(player);
         try {
             if (!visualsShown && !deferredVisuals.isEmpty() && (ms[Motion.ALPHA] >= 25.0 || tick >= ANIM_LEAD + 2)) {

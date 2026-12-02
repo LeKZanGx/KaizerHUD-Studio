@@ -49,6 +49,12 @@ for (const file of fs.readdirSync(SETS).filter((f) => f.endsWith('.json')).sort(
   const again = exportSet(file).out;
   if (again.signature !== out.signature) fail(`${set}: pack signature differs between two exports`);
 
+  // Bedrock server_form.json + _ui_defs.json + menu UI schema & control budget check
+  checked++;
+  const br = GS.Export.inspectBedrockUi(p);
+  if (!br.valid) fail(`${set}: Bedrock server_form validation errors: ${br.errors.map((e) => e.msg).join('; ')}`);
+  if (br.totalControls <= 0) fail(`${set}: Bedrock server_form produced 0 controls`);
+
   const files = { 'studio.yml': out.studio };
   out.menus.forEach((m) => { files[`menus/${m.id}.yml`] = m.yml; });
   if (out.menus.length !== p.menus.length) fail(`${set}: ${p.menus.length} pages but ${out.menus.length} menu files`);
@@ -219,6 +225,35 @@ for (const file of fs.readdirSync(SETS).filter((f) => f.endsWith('.json')).sort(
   if (!/bedrock-slot: \d+\n\s*bedrock-texture: "?textures\/kaizerui\/vanilla\/red_bed"?/.test(block('icon_a'))) fail('slot item with a packed picture has no bedrock-texture in its menu file:\n' + block('icon_a'));
   checked++;
   if (!/bedrock-slot:/.test(block('icon_b')) || /bedrock-texture/.test(block('icon_b'))) fail('slot item without a packed picture should have a slot and leave the picture to the plugin:\n' + block('icon_b'));
+}
+
+/* Bedrock server_form validator catches schema bugs, broken refs, unbalanced bindings, and budget limits */
+{
+  const badUi = {
+    defsJson: JSON.stringify({ ui_defs: ['ui/t/common.json', 'ui/t/missing.json'] }),
+    serverFormJson: JSON.stringify({
+      namespace: 'server_form',
+      main_screen_content: {
+        type: 'panel',
+        controls: [{ server_form_factory: { type: 'factory', control_ids: { long_form: '@server_form.t_long_form', custom_form: '@server_form.broken_custom' } } }]
+      },
+      t_long_form: {
+        type: 'panel',
+        controls: [{ 'bad@kz_t_common.does_not_exist': { type: 'not_a_type', anchor_from: 'nowhere', bindings: [{ binding_type: 'view', source_property_name: '((#title_text = 1)', target_property_name: '#visible' }] } }]
+      }
+    }),
+    files: [{ path: 'ui/t/common.json', text: JSON.stringify({ namespace: 'kz_t_common', solid: { type: 'image' } }) }]
+  };
+  const r = GS.Export.validateBedrockUi(badUi, { ns: 't' });
+  const msgs = r.errors.map((e) => e.msg).join('\n');
+  checked++;
+  if (r.valid) fail('validateBedrockUi should fail on broken server_form');
+  if (!msgs.includes('missing.json')) fail('validateBedrockUi should catch missing _ui_defs entry');
+  if (!msgs.includes('custom_form')) fail('validateBedrockUi should catch overwritten custom_form');
+  if (!msgs.includes('does_not_exist')) fail('validateBedrockUi should catch undefined @ns.control reference');
+  if (!msgs.includes('not_a_type')) fail('validateBedrockUi should catch invalid control type');
+  if (!msgs.includes('nowhere')) fail('validateBedrockUi should catch invalid anchor_from');
+  if (!msgs.includes('unbalanced parentheses')) fail('validateBedrockUi should catch unbalanced binding parens');
 }
 
 if (UPDATE) console.log(`\nwrote ${written} snapshot file(s)`);

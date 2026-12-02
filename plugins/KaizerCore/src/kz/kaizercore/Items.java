@@ -23,6 +23,19 @@ import java.util.Map;
 final class Items {
     private Items() {}
 
+    // Cached reflection handles (avoids Class.forName + getMethod scans on every item resolve)
+    private static volatile Method setItemModelM;
+    private static volatile boolean setItemModelChecked;
+    private static volatile Method iaGetInstance, iaGetStack;
+    private static volatile boolean iaChecked;
+    private static volatile Method nexoFromId;
+    private static volatile boolean nexoChecked;
+    private static volatile Method oraxenById;
+    private static volatile boolean oraxenChecked;
+    private static volatile Method ceKeyOf2, ceKeyFrom, ceKeyOf1, ceById;
+    private static volatile boolean ceChecked;
+    private static final Map<Class<?>, Method> BUILD_METHODS = new java.util.concurrent.ConcurrentHashMap<>();
+
     /** The item, or null when there is none (unknown id, empty slot) */
     static ItemStack resolve(Player p, String rawId, boolean glint) {
         return resolve(null, p, rawId, glint);
@@ -91,8 +104,16 @@ final class Items {
             ItemMeta meta = stack.getItemMeta();
             if (meta != null) {
                 try {
-                    meta.getClass().getMethod("setItemModel", NamespacedKey.class).invoke(meta, nk);
-                    stack.setItemMeta(meta);
+                    Method sm = setItemModelM;
+                    if (!setItemModelChecked) {
+                        setItemModelChecked = true;
+                        try { setItemModelM = sm = ItemMeta.class.getMethod("setItemModel", NamespacedKey.class); }
+                        catch (NoSuchMethodException e) { setItemModelM = sm = meta.getClass().getMethod("setItemModel", NamespacedKey.class); }
+                    }
+                    if (sm != null) {
+                        sm.invoke(meta, nk);
+                        stack.setItemMeta(meta);
+                    }
                 } catch (Throwable ignored) {}
             }
         }
@@ -115,62 +136,90 @@ final class Items {
 
     /** dev.lone.itemsadder.api.CustomStack.getInstance(id).getItemStack() */
     private static ItemStack itemsAdder(String id) throws Exception {
-        Class<?> c = Class.forName("dev.lone.itemsadder.api.CustomStack");
-        Object cs = c.getMethod("getInstance", String.class).invoke(null, id);
-        return cs == null ? null : (ItemStack) c.getMethod("getItemStack").invoke(cs);
+        if (!iaChecked) {
+            iaChecked = true;
+            try {
+                Class<?> c = Class.forName("dev.lone.itemsadder.api.CustomStack");
+                iaGetInstance = c.getMethod("getInstance", String.class);
+                iaGetStack = c.getMethod("getItemStack");
+            } catch (Throwable ignored) {}
+        }
+        if (iaGetInstance == null || iaGetStack == null) return null;
+        Object cs = iaGetInstance.invoke(null, id);
+        return cs == null ? null : (ItemStack) iaGetStack.invoke(cs);
     }
 
     /** com.nexomc.nexo.api.NexoItems.itemFromId(id).build() */
     private static ItemStack nexo(String id) throws Exception {
-        Class<?> c = Class.forName("com.nexomc.nexo.api.NexoItems");
-        Object b = c.getMethod("itemFromId", String.class).invoke(null, id);
+        if (!nexoChecked) {
+            nexoChecked = true;
+            try {
+                Class<?> c = Class.forName("com.nexomc.nexo.api.NexoItems");
+                nexoFromId = c.getMethod("itemFromId", String.class);
+            } catch (Throwable ignored) {}
+        }
+        if (nexoFromId == null) return null;
+        Object b = nexoFromId.invoke(null, id);
         return b == null ? null : build(b);
     }
 
     /** io.th0rgal.oraxen.api.OraxenItems.getItemById(id).build() */
     private static ItemStack oraxen(String id) throws Exception {
-        Class<?> c = Class.forName("io.th0rgal.oraxen.api.OraxenItems");
-        Object b = c.getMethod("getItemById", String.class).invoke(null, id);
+        if (!oraxenChecked) {
+            oraxenChecked = true;
+            try {
+                Class<?> c = Class.forName("io.th0rgal.oraxen.api.OraxenItems");
+                oraxenById = c.getMethod("getItemById", String.class);
+            } catch (Throwable ignored) {}
+        }
+        if (oraxenById == null) return null;
+        Object b = oraxenById.invoke(null, id);
         return b == null ? null : build(b);
     }
 
     /** net.momirealms.craftengine.bukkit.api.CraftEngineItems.byId(Key) */
     private static ItemStack craftEngine(String id) throws Exception {
-        Class<?> keyCls = Class.forName("net.momirealms.craftengine.core.util.Key");
-        Class<?> ceItems = Class.forName("net.momirealms.craftengine.bukkit.api.CraftEngineItems");
+        if (!ceChecked) {
+            ceChecked = true;
+            try {
+                Class<?> keyCls = Class.forName("net.momirealms.craftengine.core.util.Key");
+                Class<?> ceItems = Class.forName("net.momirealms.craftengine.bukkit.api.CraftEngineItems");
+                try { ceKeyOf2 = keyCls.getMethod("of", String.class, String.class); } catch (NoSuchMethodException ignored) {}
+                try { ceKeyFrom = keyCls.getMethod("from", String.class); } catch (NoSuchMethodException ignored) {}
+                try { ceKeyOf1 = keyCls.getMethod("of", String.class); } catch (NoSuchMethodException ignored) {}
+                ceById = ceItems.getMethod("byId", keyCls);
+            } catch (Throwable ignored) {}
+        }
+        if (ceById == null) return null;
         int col = id.indexOf(':');
         String ns = col > 0 ? id.substring(0, col).trim() : "craftengine";
         String val = col > 0 ? id.substring(col + 1).trim() : id.trim();
         Object key = null;
-        try {
-            key = keyCls.getMethod("of", String.class, String.class).invoke(null, ns, val);
-        } catch (NoSuchMethodException ignored) {}
-        if (key == null) {
-            try { key = keyCls.getMethod("from", String.class).invoke(null, ns + ":" + val); } catch (NoSuchMethodException ignored) {}
-        }
-        if (key == null) {
-            try { key = keyCls.getMethod("of", String.class).invoke(null, ns + ":" + val); } catch (NoSuchMethodException ignored) {}
-        }
+        if (ceKeyOf2 != null) key = ceKeyOf2.invoke(null, ns, val);
+        else if (ceKeyFrom != null) key = ceKeyFrom.invoke(null, ns + ":" + val);
+        else if (ceKeyOf1 != null) key = ceKeyOf1.invoke(null, ns + ":" + val);
         if (key == null) return null;
-        Object customItem = ceItems.getMethod("byId", keyCls).invoke(null, key);
+        Object customItem = ceById.invoke(null, key);
         if (customItem == null) return null;
-        for (String mName : new String[]{"buildItemStack", "buildBukkitItem"}) {
-            try {
-                Object res = customItem.getClass().getMethod(mName).invoke(customItem);
-                if (res instanceof ItemStack st) return st;
-            } catch (NoSuchMethodException ignored) {}
-        }
-        for (Method m : customItem.getClass().getMethods()) {
-            if ("buildItemStack".equals(m.getName()) && m.getParameterCount() == 1) {
-                Object res = m.invoke(customItem, new Object[]{null});
-                if (res instanceof ItemStack st) return st;
+        Method bm = BUILD_METHODS.computeIfAbsent(customItem.getClass(), cls -> {
+            for (String mName : new String[]{"buildItemStack", "buildBukkitItem"}) {
+                try { return cls.getMethod(mName); } catch (NoSuchMethodException ignored) {}
             }
-        }
-        return null;
+            for (Method m : cls.getMethods()) {
+                if ("buildItemStack".equals(m.getName()) && m.getParameterCount() == 1) return m;
+            }
+            return null;
+        });
+        if (bm == null) return null;
+        Object res = bm.getParameterCount() == 0 ? bm.invoke(customItem) : bm.invoke(customItem, new Object[]{null});
+        return res instanceof ItemStack st ? st : null;
     }
 
     private static ItemStack build(Object builder) throws Exception {
-        Method m = builder.getClass().getMethod("build");
+        Method m = BUILD_METHODS.computeIfAbsent(builder.getClass(), cls -> {
+            try { return cls.getMethod("build"); } catch (NoSuchMethodException e) { return null; }
+        });
+        if (m == null) return null;
         Object o = m.invoke(builder);
         return o instanceof ItemStack s ? s : null;
     }

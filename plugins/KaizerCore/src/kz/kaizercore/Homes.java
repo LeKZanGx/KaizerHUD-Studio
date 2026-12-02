@@ -24,8 +24,17 @@ final class Homes {
 
     record Home(String name, String world, double x, double y, double z) {}
 
+    private static final long CACHE_MS = 2000L;
+    private record Cached(long at, List<Home> homes) {}
+
+    private static final Map<UUID, Cached> CACHE = new ConcurrentHashMap<>();
     private static final Map<UUID, List<Home>> HUSK_CACHE = new ConcurrentHashMap<>();
     private static final Map<UUID, Long> HUSK_ASKED = new ConcurrentHashMap<>();
+
+    // Cached reflection handles (avoids getMethod() scans on every call)
+    private static volatile Method essGetUser, essGetHomes, essGetHome;
+    private static volatile Method cmiGetInstance, cmiGetPm, cmiGetUser, cmiGetHomes;
+    private static volatile Method huskGetInstance, huskAdaptUser, huskGetUserHomes;
 
     /** which plugin(s) give the homes, or "" */
     static String source() {
@@ -36,8 +45,19 @@ final class Homes {
         return String.join(", ", found);
     }
 
-    /** the player's homes, trying every enabled homes plugin until one returns homes (empty when none) */
+    /** the player's homes (cached 2s per player), trying every enabled homes plugin until one returns homes */
     static List<Home> of(Player p) {
+        if (p == null) return List.of();
+        UUID id = p.getUniqueId();
+        long now = System.currentTimeMillis();
+        Cached cached = CACHE.get(id);
+        if (cached != null && now - cached.at < CACHE_MS) return cached.homes;
+        List<Home> list = fetch(p);
+        CACHE.put(id, new Cached(now, list));
+        return list;
+    }
+
+    private static List<Home> fetch(Player p) {
         if (Bukkit.getPluginManager().isPluginEnabled("Essentials")) {
             try {
                 List<Home> list = essentials(p);
@@ -72,16 +92,26 @@ final class Homes {
     /** EssentialsX: Essentials#getUser(Player) -> User#getHomes() / getHome(name) */
     private static List<Home> essentials(Player p) throws Exception {
         Object ess = Bukkit.getPluginManager().getPlugin("Essentials");
-        Object user = ess.getClass().getMethod("getUser", Player.class).invoke(ess, p);
+        if (ess == null) return List.of();
+        Method gu = essGetUser;
+        if (gu == null || !gu.getDeclaringClass().isInstance(ess)) {
+            essGetUser = gu = ess.getClass().getMethod("getUser", Player.class);
+        }
+        Object user = gu.invoke(ess, p);
         if (user == null) return List.of();
-        Object raw = user.getClass().getMethod("getHomes").invoke(user);
-        if (!(raw instanceof Collection<?> names)) return List.of();
-        Method get = user.getClass().getMethod("getHome", String.class);
-        List<Home> out = new ArrayList<>();
+        Method ghs = essGetHomes;
+        Method gh = essGetHome;
+        if (ghs == null || gh == null || !ghs.getDeclaringClass().isInstance(user)) {
+            essGetHomes = ghs = user.getClass().getMethod("getHomes");
+            essGetHome = gh = user.getClass().getMethod("getHome", String.class);
+        }
+        Object raw = ghs.invoke(user);
+        if (!(raw instanceof Collection<?> names) || names.isEmpty()) return List.of();
+        List<Home> out = new ArrayList<>(names.size());
         for (Object item : names) {
             String n = String.valueOf(item);
             try {
-                Home h = home(n, (Location) get.invoke(user, n));
+                Home h = home(n, (Location) gh.invoke(user, n));
                 if (h != null) out.add(h);
             } catch (Exception ignored) {
                 // a home in a world that is not loaded
@@ -92,12 +122,24 @@ final class Homes {
 
     /** CMI: CMI.getInstance().getPlayerManager().getUser(Player).getHomes() -> name -> CmiHome#getLoc() */
     private static List<Home> cmi(Player p) throws Exception {
-        Class<?> cmiCls = Class.forName("com.Zrips.CMI.CMI");
-        Object cmi = cmiCls.getMethod("getInstance").invoke(null);
-        Object pm = cmi.getClass().getMethod("getPlayerManager").invoke(cmi);
-        Object user = pm.getClass().getMethod("getUser", Player.class).invoke(pm, p);
+        Method gi = cmiGetInstance;
+        if (gi == null) {
+            Class<?> cmiCls = Class.forName("com.Zrips.CMI.CMI");
+            cmiGetInstance = gi = cmiCls.getMethod("getInstance");
+        }
+        Object cmi = gi.invoke(null);
+        if (cmi == null) return List.of();
+        Method gpm = cmiGetPm;
+        if (gpm == null) cmiGetPm = gpm = cmi.getClass().getMethod("getPlayerManager");
+        Object pm = gpm.invoke(cmi);
+        if (pm == null) return List.of();
+        Method gu = cmiGetUser;
+        if (gu == null) cmiGetUser = gu = pm.getClass().getMethod("getUser", Player.class);
+        Object user = gu.invoke(pm, p);
         if (user == null) return List.of();
-        Object homes = user.getClass().getMethod("getHomes").invoke(user);
+        Method ghs = cmiGetHomes;
+        if (ghs == null) cmiGetHomes = ghs = user.getClass().getMethod("getHomes");
+        Object homes = ghs.invoke(user);
         List<Home> out = new ArrayList<>();
         if (homes instanceof Map<?, ?> map) {
             for (Map.Entry<?, ?> e : map.entrySet()) {
@@ -154,15 +196,19 @@ final class Homes {
         Long asked = HUSK_ASKED.get(id);
         if (asked == null || now - asked > 10_000) {
             HUSK_ASKED.put(id, now);
-            Class<?> apiCls = Class.forName("net.william278.huskhomes.api.HuskHomesAPI");
-            Object api = apiCls.getMethod("getInstance").invoke(null);
-            Object user = apiCls.getMethod("adaptUser", Player.class).invoke(api, p);
-            Method getHomes = null;
-            for (Method m : apiCls.getMethods()) {
-                if (m.getName().equals("getUserHomes") && m.getParameterCount() == 1) { getHomes = m; break; }
+            Method gi = huskGetInstance, au = huskAdaptUser, gh = huskGetUserHomes;
+            if (gi == null || au == null || gh == null) {
+                Class<?> apiCls = Class.forName("net.william278.huskhomes.api.HuskHomesAPI");
+                huskGetInstance = gi = apiCls.getMethod("getInstance");
+                huskAdaptUser = au = apiCls.getMethod("adaptUser", Player.class);
+                for (Method m : apiCls.getMethods()) {
+                    if (m.getName().equals("getUserHomes") && m.getParameterCount() == 1) { huskGetUserHomes = gh = m; break; }
+                }
             }
-            if (getHomes != null) {
-                Object future = getHomes.invoke(api, user);
+            Object api = gi.invoke(null);
+            Object user = au.invoke(api, p);
+            if (gh != null) {
+                Object future = gh.invoke(api, user);
                 if (future instanceof java.util.concurrent.CompletableFuture<?> f) {
                     f.thenAccept(list -> {
                         List<Home> out = new ArrayList<>();
@@ -190,6 +236,7 @@ final class Homes {
     }
 
     static void forget(UUID id) {
+        CACHE.remove(id);
         HUSK_CACHE.remove(id);
         HUSK_ASKED.remove(id);
     }

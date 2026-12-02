@@ -886,3 +886,394 @@ export function importImageFile(filePath) {
     dataUrl: `data:${mime};base64,${buf.toString('base64')}`,
   };
 }
+
+const UI_KIT_PRESETS = {
+  dark_fantasy: {
+    bgTop: '#161124f2',
+    bgBottom: '#0b0814f6',
+    surfaceTop: '#201934ee',
+    surfaceBottom: '#140f24f2',
+    border: '#5e4b7a',
+    accent: '#e2b959',
+    accentDeep: '#9c6e22',
+    hoverTop: '#2e244af2',
+    hoverBottom: '#1d1633f6',
+    borderStyle: 'ornate_corners',
+    cardBorder: 'double',
+    cut: 6,
+    radius: 0,
+    noise: 'metal',
+    scanlines: false,
+    tokens: {
+      textPrimary: '#f7f3e8',
+      textMuted: '#a99ec2',
+      textAccent: '#f5d27a',
+      danger: '#f87171',
+      success: '#4ade80',
+      bgHex: '#0f0b1a',
+      surfaceHex: '#1b152c',
+      borderHex: '#5e4b7a',
+      accentHex: '#e2b959',
+      gridGap: 8,
+      outerMargin: 12,
+      titleScale: 1.6,
+      bodyScale: 1.0,
+    },
+  },
+  cyberpunk: {
+    bgTop: '#0b1424f0',
+    bgBottom: '#070b14f6',
+    surfaceTop: '#112138eb',
+    surfaceBottom: '#0b1628f0',
+    border: '#1d6f8a',
+    accent: '#22d3ee',
+    accentDeep: '#0e7490',
+    hoverTop: '#163454f2',
+    hoverBottom: '#0f233cf6',
+    borderStyle: 'cyber_brackets',
+    cardBorder: 'cyber_brackets',
+    cut: 8,
+    radius: 0,
+    noise: null,
+    scanlines: true,
+    tokens: {
+      textPrimary: '#ecfeff',
+      textMuted: '#7dd3fc',
+      textAccent: '#22d3ee',
+      danger: '#fb7185',
+      success: '#34d399',
+      bgHex: '#09101d',
+      surfaceHex: '#102036',
+      borderHex: '#1d6f8a',
+      accentHex: '#22d3ee',
+      gridGap: 8,
+      outerMargin: 12,
+      titleScale: 1.6,
+      bodyScale: 1.0,
+    },
+  },
+  anime_glass: {
+    bgTop: '#162038d9',
+    bgBottom: '#0e1528e6',
+    surfaceTop: '#243456cc',
+    surfaceBottom: '#18243fd9',
+    border: '#93c5fd88',
+    accent: '#f472b6',
+    accentDeep: '#be185d',
+    hoverTop: '#334873e0',
+    hoverBottom: '#223254eb',
+    borderStyle: 'solid',
+    cardBorder: 'solid',
+    cut: 0,
+    radius: 8,
+    noise: null,
+    scanlines: false,
+    tokens: {
+      textPrimary: '#ffffff',
+      textMuted: '#cbd5e1',
+      textAccent: '#f9a8d4',
+      danger: '#fda4af',
+      success: '#6ee7b7',
+      bgHex: '#121b30',
+      surfaceHex: '#1e2c4a',
+      borderHex: '#93c5fd',
+      accentHex: '#f472b6',
+      gridGap: 10,
+      outerMargin: 14,
+      titleScale: 1.6,
+      bodyScale: 1.0,
+    },
+  },
+  cozy_pixel: {
+    bgTop: '#2d2119f5',
+    bgBottom: '#1e1510fa',
+    surfaceTop: '#3e2e23f2',
+    surfaceBottom: '#2c2017f5',
+    border: '#8c6947',
+    accent: '#f5b841',
+    accentDeep: '#b37619',
+    hoverTop: '#523d2df5',
+    hoverBottom: '#3c2b1ff8',
+    borderStyle: 'bevel',
+    cardBorder: 'bevel',
+    cut: 0,
+    radius: 0,
+    noise: 'wood',
+    scanlines: false,
+    tokens: {
+      textPrimary: '#fff8e7',
+      textMuted: '#d6bfa3',
+      textAccent: '#ffd166',
+      danger: '#f87171',
+      success: '#86efac',
+      bgHex: '#251b14',
+      surfaceHex: '#35271d',
+      borderHex: '#8c6947',
+      accentHex: '#f5b841',
+      gridGap: 8,
+      outerMargin: 12,
+      titleScale: 1.5,
+      bodyScale: 1.0,
+    },
+  },
+  esports_minimal: {
+    bgTop: '#14171ef2',
+    bgBottom: '#0c0e13f8',
+    surfaceTop: '#1d222df0',
+    surfaceBottom: '#151922f5',
+    border: '#333c4f',
+    accent: '#38bdf8',
+    accentDeep: '#0284c7',
+    hoverTop: '#273042f5',
+    hoverBottom: '#1d2433f8',
+    borderStyle: 'solid',
+    cardBorder: 'solid',
+    cut: 0,
+    radius: 4,
+    noise: null,
+    scanlines: false,
+    tokens: {
+      textPrimary: '#f8fafc',
+      textMuted: '#94a3b8',
+      textAccent: '#38bdf8',
+      danger: '#ef4444',
+      success: '#22c55e',
+      bgHex: '#101319',
+      surfaceHex: '#1a1f29',
+      borderHex: '#333c4f',
+      accentHex: '#38bdf8',
+      gridGap: 8,
+      outerMargin: 12,
+      titleScale: 1.5,
+      bodyScale: 1.0,
+    },
+  },
+  parchment_rpg: {
+    bgTop: '#33271ef5',
+    bgBottom: '#211812fa',
+    surfaceTop: '#473628f2',
+    surfaceBottom: '#33251af5',
+    border: '#a6824e',
+    accent: '#f0c46c',
+    accentDeep: '#a67628',
+    hoverTop: '#594432f5',
+    hoverBottom: '#423123f8',
+    borderStyle: 'ornate_corners',
+    cardBorder: 'bevel',
+    cut: 4,
+    radius: 0,
+    noise: 'parchment',
+    scanlines: false,
+    tokens: {
+      textPrimary: '#fff6e0',
+      textMuted: '#d9c39e',
+      textAccent: '#f5d27a',
+      danger: '#fca5a5',
+      success: '#86efac',
+      bgHex: '#2a2018',
+      surfaceHex: '#3d2e22',
+      borderHex: '#a6824e',
+      accentHex: '#f0c46c',
+      gridGap: 8,
+      outerMargin: 12,
+      titleScale: 1.6,
+      bodyScale: 1.0,
+    },
+  },
+};
+
+/**
+ * Generate a cohesive multi-piece GUI/HUD texture kit + matching Design Tokens in one call.
+ * Pieces: panel, header, card, button_normal, button_hover, button_accent_normal, button_accent_hover, divider.
+ */
+export function generateUiKit({
+  theme = 'dark_fantasy',
+  bg_color = null,
+  surface_color = null,
+  border_color = null,
+  accent_color = null,
+  panel_width = 320,
+  panel_height = 200,
+  card_width = 88,
+  card_height = 76,
+  button_width = 96,
+  button_height = 24,
+  detail = 2,
+} = {}) {
+  const base = UI_KIT_PRESETS[theme] || UI_KIT_PRESETS.dark_fantasy;
+  const sc = [1, 2, 4].includes(Number(detail)) ? Number(detail) : 2;
+  const bgTop = bg_color || base.bgTop;
+  const bgBottom = bg_color ? bg_color : base.bgBottom;
+  const surfTop = surface_color || base.surfaceTop;
+  const surfBottom = surface_color ? surface_color : base.surfaceBottom;
+  const border = border_color || base.border;
+  const accent = accent_color || base.accent;
+  const cut = base.cut * sc;
+  const radius = base.radius * sc;
+
+  const makeBox = (w, h, from, to, borderStyle, opts = {}) => {
+    const W = Math.max(8, Math.round(w * sc));
+    const H = Math.max(4, Math.round(h * sc));
+    const layers = [];
+    if (opts.shadow) {
+      layers.push({ type: 'drop_shadow', x: sc * 2, y: sc * 2, w: W - sc * 4, h: H - sc * 4, blur: sc * 3, color: '#00000088' });
+    }
+    const pad = opts.shadow ? sc * 2 : 0;
+    const iw = W - pad * 2;
+    const ih = H - pad * 2;
+    layers.push({
+      type: 'linear_gradient',
+      x: pad,
+      y: pad,
+      w: iw,
+      h: ih,
+      from,
+      to,
+      direction: 'vertical',
+      cut: opts.cut != null ? opts.cut : cut,
+      radius: opts.radius != null ? opts.radius : radius,
+    });
+    if (opts.glow) {
+      layers.push({
+        type: 'radial_glow',
+        cx: W * 0.5,
+        cy: opts.glowTop ? pad + ih * 0.15 : H * 0.5,
+        r: Math.max(iw, ih) * 0.55,
+        color: accent,
+        intensity: opts.glowIntensity || 0.22,
+      });
+    }
+    if (base.noise && !opts.noNoise) {
+      layers.push({ type: 'texture_noise', x: pad, y: pad, w: iw, h: ih, style: base.noise, strength: 0.05 });
+    }
+    if (base.scanlines && !opts.noScanlines) {
+      layers.push({ type: 'scanlines', x: pad, y: pad, w: iw, h: ih, spacing: Math.max(2, sc * 2), alpha: 0.06 });
+    }
+    // Crisp top specular highlight line
+    layers.push({
+      type: 'line',
+      x1: pad + Math.max(cut, radius, sc * 2),
+      y1: pad + sc,
+      x2: W - pad - Math.max(cut, radius, sc * 2),
+      y2: pad + sc,
+      color: opts.highlight || '#ffffff30',
+      thickness: Math.max(1, sc * 0.6),
+    });
+    if (opts.leftStripe) {
+      layers.push({ type: 'rect', x: pad + sc, y: pad + sc * 2, w: Math.max(2, sc * 2), h: ih - sc * 4, color: accent });
+    }
+    layers.push({
+      type: 'border',
+      x: pad,
+      y: pad,
+      w: iw,
+      h: ih,
+      style: borderStyle,
+      color: opts.borderColor || border,
+      accent,
+      thickness: Math.max(1, Math.round(sc * (opts.borderMult || 1))),
+    });
+    if (opts.cornerGems) {
+      const g = pad + sc * 4;
+      layers.push({
+        type: 'gems',
+        color: accent,
+        radius: Math.max(1.5, sc * 1.4),
+        positions: [[g, g], [W - g, g], [g, H - g], [W - g, H - g]],
+      });
+    }
+    const png = composeLayers({ width: W, height: H, layers });
+    return { w: Math.round(w), h: Math.round(h), texW: W, texH: H, detail: sc, dataUrl: png.dataUrl };
+  };
+
+  const pW = clamp(Number(panel_width) || 320, 64, 512);
+  const pH = clamp(Number(panel_height) || 200, 48, 360);
+  const cW = clamp(Number(card_width) || 88, 32, 240);
+  const cH = clamp(Number(card_height) || 76, 32, 240);
+  const bW = clamp(Number(button_width) || 96, 32, 240);
+  const bH = clamp(Number(button_height) || 24, 14, 64);
+
+  const pieces = {
+    panel: makeBox(pW, pH, bgTop, bgBottom, base.borderStyle, {
+      shadow: true,
+      glow: true,
+      glowTop: true,
+      glowIntensity: 0.16,
+      cornerGems: theme === 'dark_fantasy' || theme === 'parchment_rpg',
+    }),
+    header: makeBox(Math.max(80, pW - 24), 28, surfTop, bgBottom, base.cardBorder, {
+      glow: true,
+      glowTop: true,
+      glowIntensity: 0.24,
+      cut: Math.round(cut * 0.6),
+      radius: Math.round(radius * 0.7),
+      leftStripe: theme === 'esports_minimal' || theme === 'cyberpunk',
+    }),
+    card: makeBox(cW, cH, surfTop, surfBottom, base.cardBorder, {
+      cut: Math.round(cut * 0.5),
+      radius: Math.round(radius * 0.75),
+      glow: false,
+    }),
+    button_normal: makeBox(bW, bH, surfTop, surfBottom, 'bevel', {
+      cut: Math.round(cut * 0.4),
+      radius: Math.round(radius * 0.6),
+      leftStripe: theme === 'esports_minimal',
+      noScanlines: true,
+    }),
+    button_hover: makeBox(bW, bH, base.hoverTop, base.hoverBottom, 'solid', {
+      cut: Math.round(cut * 0.4),
+      radius: Math.round(radius * 0.6),
+      borderColor: accent,
+      glow: true,
+      glowIntensity: 0.28,
+      highlight: '#ffffff55',
+      leftStripe: theme === 'esports_minimal',
+      noScanlines: true,
+    }),
+    button_accent_normal: makeBox(bW, bH, accent, base.accentDeep, 'bevel', {
+      cut: Math.round(cut * 0.4),
+      radius: Math.round(radius * 0.6),
+      borderColor: '#ffffff66',
+      highlight: '#ffffff77',
+      noNoise: true,
+      noScanlines: true,
+    }),
+    button_accent_hover: makeBox(bW, bH, '#ffffff55', accent, 'solid', {
+      cut: Math.round(cut * 0.4),
+      radius: Math.round(radius * 0.6),
+      borderColor: '#ffffffcc',
+      glow: true,
+      glowIntensity: 0.35,
+      highlight: '#ffffffaa',
+      noNoise: true,
+      noScanlines: true,
+    }),
+    divider: (() => {
+      const dW = Math.max(64, Math.round((pW - 32) * sc));
+      const dH = Math.max(4, Math.round(4 * sc));
+      const png = composeLayers({
+        width: dW,
+        height: dH,
+        layers: [
+          { type: 'line', x1: 0, y1: dH * 0.5, x2: dW, y2: dH * 0.5, color: border, thickness: Math.max(1, sc * 0.6) },
+          { type: 'line', x1: dW * 0.25, y1: dH * 0.5, x2: dW * 0.75, y2: dH * 0.5, color: accent, thickness: Math.max(1, sc) },
+          { type: 'gems', color: accent, radius: Math.max(1.5, sc * 1.2), positions: [[dW * 0.5, dH * 0.5]] },
+        ],
+      });
+      return { w: Math.max(64, pW - 32), h: 4, texW: dW, texH: dH, detail: sc, dataUrl: png.dataUrl };
+    })(),
+  };
+
+  return {
+    theme: UI_KIT_PRESETS[theme] ? theme : 'dark_fantasy',
+    availableThemes: Object.keys(UI_KIT_PRESETS),
+    detail: sc,
+    tokens: {
+      ...base.tokens,
+      ...(accent_color ? { accentHex: accent_color, textAccent: accent_color } : {}),
+      ...(border_color ? { borderHex: border_color } : {}),
+      recommendedMenuSize: [pW, pH],
+    },
+    pieces,
+  };
+}

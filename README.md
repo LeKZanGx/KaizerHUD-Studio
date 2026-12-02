@@ -34,7 +34,7 @@ Visual HUD & GUI Studio for **Minecraft Bedrock JSON UI** (via GeyserMC) and **M
 
 1. **Download** the Windows Installer (`KaizerHUD Studio_*_x64-setup.exe`) or Portable (`kaizerhud-portable.exe`), plus the companion plugin `.jar` files from **[GitHub Releases](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)**.
 2. **Design** your HUD (or switch to **GUI Studio**), choose your **Geyser server** type, and click **Export** (`KaizerHUD_<namespace>.zip` / `KaizerUI_<namespace>.zip`).
-3. **Install** `KaizerCore-1.0.1.jar` into `plugins/`, then drop the exported folders into your server (and proxy/standalone Geyser if separate).
+3. **Install** `KaizerCore-1.0.2.jar` into `plugins/`, then drop the exported folders into your server (and proxy/standalone Geyser if separate).
 
 👉 Full step-by-step instructions (English & Thai): **[docs/USER_GUIDE.md](docs/USER_GUIDE.md)**
 

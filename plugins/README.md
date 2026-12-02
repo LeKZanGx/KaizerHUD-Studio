@@ -13,7 +13,7 @@
 
 | Plugin | Version | Used with | Put in |
 |---|---|---|---|
-| `KaizerCore-1.0.1.jar` | `1.0.1` | **HUD Studio + GUI Studio** *(Bedrock HUD, minimap, menus)* | `plugins/` on Paper / Purpur / Folia `1.21.x–26.x` |
+| `KaizerCore-1.0.2.jar` | `1.0.2` | **HUD Studio + GUI Studio** *(Bedrock HUD, minimap, menus)* | `plugins/` on Paper / Purpur / Folia `1.21.x–26.x` |
 
 **KaizerCore** is the one plugin for everything KaizerHUD Studio makes: GUI Studio menus (TextDisplay holograms + a mouse cursor for Java, server forms for Bedrock), the Bedrock HUD from HUD Studio (sent as a hidden title, Multi-Bank up to ~2,000 bytes), and the Bedrock minimap. It replaces **KaizerUI** and **KaizerMultiBar** (Studio 1.1.0+).
 
@@ -91,7 +91,7 @@ A cooldown or limit counts only when every action of the button went through (a 
 
 | ปลั๊กอิน | เวอร์ชัน | ใช้คู่กับ | นำไปวางที่ |
 |---|---|---|---|
-| `KaizerCore-1.0.1.jar` | `1.0.1` | **HUD Studio + GUI Studio** *(HUD Bedrock, มินิแมพ, เมนู)* | โฟลเดอร์ `plugins/` บน Paper / Purpur / Folia `1.21.x–26.x` |
+| `KaizerCore-1.0.2.jar` | `1.0.2` | **HUD Studio + GUI Studio** *(HUD Bedrock, มินิแมพ, เมนู)* | โฟลเดอร์ `plugins/` บน Paper / Purpur / Folia `1.21.x–26.x` |
 
 **KaizerCore** คือปลั๊กอินตัวเดียวสำหรับทุกอย่างที่ KaizerHUD Studio สร้าง: เมนูจาก GUI Studio (Java เป็น TextDisplay hologram + เคอร์เซอร์เมาส์, Bedrock เป็น server form), HUD ฝั่ง Bedrock จาก HUD Studio (ส่งผ่าน hidden title แบบ Multi-Bank สูงสุด ~2,000 ไบต์) และมินิแมพฝั่ง Bedrock ใช้แทน **KaizerUI** และ **KaizerMultiBar** (Studio 1.1.0 ขึ้นไป)
 

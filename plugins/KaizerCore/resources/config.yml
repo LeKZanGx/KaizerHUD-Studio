@@ -29,6 +29,8 @@ java:
   label-hover-color: "#ffff55"
   # Ignore a second click this soon after the first (milliseconds).
   click-cooldown-ms: 150
+  # How long a Java player must hold Sneak (Shift) to close a menu (seconds; 0 = instant close).
+  sneak-exit-hold-seconds: 5.0
   # With camera lock the player sits on an invisible entity (so the mouse can move the cursor).
   # horse   = an invisible untamed horse: the E key (inventory) does nothing while a menu is open
   # display = an invisible display entity: E still opens the inventory (use if horses can't spawn)

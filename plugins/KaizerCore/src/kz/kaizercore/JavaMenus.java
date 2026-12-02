@@ -170,14 +170,19 @@ final class JavaMenus implements Listener {
         s.click();
     }
 
-    /** Sneaking makes a riding player get off: that leaves the menu (or is stopped when sneak-exit is off) */
+    /** Sneaking makes a riding player get off: hold Sneak for java.sneak-exit-hold-seconds to leave the menu */
     @EventHandler(priority = EventPriority.LOWEST)
     public void onDismount(EntityDismountEvent e) {
         if (!(e.getEntity() instanceof Player p)) return;
         JavaSession s = session(p);
         if (s == null || s.closing || e.getDismounted() != s.vehicle()) return;
-        if (!s.studio.exitOnSneak && e.isCancellable()) {
-            e.setCancelled(true);
+        if (!s.studio.exitOnSneak) {
+            if (e.isCancellable()) e.setCancelled(true);
+            return;
+        }
+        if (plugin.sneakExitHoldMs() > 0 && !s.sneakHoldReady()) {
+            if (e.isCancellable()) e.setCancelled(true);
+            s.onSneakHoldPulse();
             return;
         }
         close(p, MenuCloseEvent.Reason.PLAYER_SNEAK);
@@ -185,9 +190,17 @@ final class JavaMenus implements Listener {
 
     @EventHandler(priority = EventPriority.LOWEST)
     public void onSneak(PlayerToggleSneakEvent e) {
-        if (!e.isSneaking()) return;
         JavaSession s = session(e.getPlayer());
-        if (s != null && s.studio.exitOnSneak) close(e.getPlayer(), MenuCloseEvent.Reason.PLAYER_SNEAK);
+        if (s == null || s.closing || !s.studio.exitOnSneak) return;
+        if (!e.isSneaking()) {
+            s.cancelSneakHold();
+            return;
+        }
+        if (plugin.sneakExitHoldMs() > 0 && !s.sneakHoldReady()) {
+            s.onSneakHoldPulse();
+            return;
+        }
+        close(e.getPlayer(), MenuCloseEvent.Reason.PLAYER_SNEAK);
     }
 
     /* ───────────── keep the player safe and still while a menu is open ───────────── */

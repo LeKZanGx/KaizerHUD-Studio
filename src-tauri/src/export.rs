@@ -288,7 +288,7 @@ fn hud_readme(ns: &str, platform: Option<&str>, bedrock_path: &str, has_java: bo
                                             Bedrock resource pack (Geyser sends it to Bedrock players)\r\n\r\n\
          Install\r\n\
          -------\r\n\
-         1. Put KaizerCore-1.0.1.jar in plugins/ (replaces KaizerUI and KaizerMultiBar).\r\n\
+         1. Put KaizerCore-1.0.2.jar in plugins/ (replaces KaizerUI and KaizerMultiBar).\r\n\
          {drop_line}\r\n\
          3. Restart the server, or run /kcore hud reload after updating hud.yml.\r\n\
             (Bedrock players re-download the pack automatically whenever the pack version changes.)\r\n\

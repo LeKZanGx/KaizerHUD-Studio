@@ -16,6 +16,7 @@ import org.bukkit.event.world.ChunkUnloadEvent;
 import org.bukkit.event.world.WorldUnloadEvent;
 import org.bukkit.scheduler.BukkitTask;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
@@ -41,15 +42,18 @@ final class MapRenderer implements Listener {
     /** the layer seen from the sky */
     static final int SURFACE = Integer.MIN_VALUE;
 
+    private static final boolean IS_FOLIA = detectFolia();
+
     private final KaizerCorePlugin plugin;
     private BukkitTask task;
     private int chunksPerTick = 8;
     private long refreshMs = 30_000L;
+    private long revision;
 
     private record Layer(UUID world, int band) {}
 
-    /* chunk colour cache, per world and layer: chunk key -> 16x16 columns */
-    private final Map<Layer, Map<Long, Cols>> cache = new HashMap<>();
+    /* chunk colour cache, per world and layer: primitive long chunk key -> 16x16 columns (no Long boxing / hash collision) */
+    private final Map<Layer, LongColsMap> cache = new HashMap<>();
     private final LinkedHashSet<Pending> queue = new LinkedHashSet<>();
     private final Map<Integer, Integer> baseOfRgb = new HashMap<>();
     private int waterBase = -1;
@@ -64,7 +68,12 @@ final class MapRenderer implements Listener {
     private static final long SAVE_EVERY_TICKS = 20L * 60 * 5;
     private static final long FORGET_AFTER_MS = 10L * 60 * 1000;
 
-    private record Pending(Layer layer, long chunk) {}
+    private record Pending(Layer layer, long chunk) {
+        @Override
+        public int hashCode() {
+            return LongColsMap.mix(chunk) * 31 + layer.hashCode();
+        }
+    }
 
     /** 256 columns of a chunk: map base colour (0 = nothing) and height / water depth */
     private static final class Cols {
@@ -74,11 +83,232 @@ final class MapRenderer implements Listener {
         long time;
     }
 
+    /**
+     * Open-addressing primitive {@code long -> Cols} map with 64-bit Fibonacci mixing.
+     * Avoids {@code Long} boxing and fixes severe {@code HashMap} bucket treeification caused by
+     * {@code Long.hashCode(Chunk.getChunkKey(x, z)) == x ^ z} around spawn.
+     */
+    private static final class LongColsMap {
+        private long[] keys;
+        private Cols[] vals;
+        private boolean hasZero;
+        private Cols zeroVal;
+        private int size;
+        private int mask;
+        private int threshold;
+
+        LongColsMap(int initialCapacity) {
+            int cap = 16;
+            while (cap < initialCapacity) cap <<= 1;
+            keys = new long[cap];
+            vals = new Cols[cap];
+            mask = cap - 1;
+            threshold = (cap * 2) / 3;
+        }
+
+        private static int mix(long k) {
+            k ^= k >>> 33;
+            k *= 0xff51afd7ed558ccdL;
+            k ^= k >>> 33;
+            k *= 0xc4ceb9fe1a85ec53L;
+            return (int) (k ^ (k >>> 33));
+        }
+
+        int size() { return size + (hasZero ? 1 : 0); }
+
+        Cols get(long key) {
+            if (key == 0L) return hasZero ? zeroVal : null;
+            int idx = mix(key) & mask;
+            while (true) {
+                long k = keys[idx];
+                if (k == key) return vals[idx];
+                if (k == 0L) return null;
+                idx = (idx + 1) & mask;
+            }
+        }
+
+        void put(long key, Cols val) {
+            if (key == 0L) {
+                hasZero = true;
+                zeroVal = val;
+                return;
+            }
+            if (size >= threshold) rehash();
+            int idx = mix(key) & mask;
+            while (true) {
+                long k = keys[idx];
+                if (k == 0L) {
+                    keys[idx] = key;
+                    vals[idx] = val;
+                    size++;
+                    return;
+                }
+                if (k == key) {
+                    vals[idx] = val;
+                    return;
+                }
+                idx = (idx + 1) & mask;
+            }
+        }
+
+        void putIfAbsent(long key, Cols val) {
+            if (get(key) == null) put(key, val);
+        }
+
+        void remove(long key) {
+            if (key == 0L) {
+                hasZero = false;
+                zeroVal = null;
+                return;
+            }
+            int idx = mix(key) & mask;
+            while (true) {
+                long k = keys[idx];
+                if (k == 0L) return;
+                if (k == key) {
+                    keys[idx] = 0L;
+                    vals[idx] = null;
+                    size--;
+                    // shift back entries in the same cluster
+                    int next = (idx + 1) & mask;
+                    while (keys[next] != 0L) {
+                        long rk = keys[next];
+                        Cols rv = vals[next];
+                        keys[next] = 0L;
+                        vals[next] = null;
+                        int slot = mix(rk) & mask;
+                        while (keys[slot] != 0L) slot = (slot + 1) & mask;
+                        keys[slot] = rk;
+                        vals[slot] = rv;
+                        next = (next + 1) & mask;
+                    }
+                    return;
+                }
+                idx = (idx + 1) & mask;
+            }
+        }
+
+        private void rehash() {
+            long[] oldK = keys;
+            Cols[] oldV = vals;
+            int newCap = oldK.length << 1;
+            keys = new long[newCap];
+            vals = new Cols[newCap];
+            mask = newCap - 1;
+            threshold = (newCap * 2) / 3;
+            for (int i = 0; i < oldK.length; i++) {
+                long k = oldK[i];
+                if (k != 0L) {
+                    int idx = mix(k) & mask;
+                    while (keys[idx] != 0L) idx = (idx + 1) & mask;
+                    keys[idx] = k;
+                    vals[idx] = oldV[i];
+                }
+            }
+        }
+    }
+
+    /**
+     * Reusable per-frame pixel sampler bound to one world + layer. Caches the layer table, timestamp, last chunk,
+     * north chunk, and last 32x32 region so rendering a full minimap or World Map does zero per-pixel allocations
+     * and skips redundant north-chunk lookups on 15 of every 16 rows.
+     */
+    final class Sampler {
+        private final World w;
+        private final Layer layer;
+        private final LongColsMap wc;
+        private final long now;
+        private int lastChx = Integer.MIN_VALUE, lastChz = Integer.MIN_VALUE;
+        private Cols lastCols;
+        private int lastNChx = Integer.MIN_VALUE, lastNChz = Integer.MIN_VALUE;
+        private Cols lastNCols;
+        private int lastRx = Integer.MIN_VALUE, lastRz = Integer.MIN_VALUE;
+
+        Sampler(World w, Layer layer, LongColsMap wc, long now) {
+            this.w = w;
+            this.layer = layer;
+            this.wc = wc;
+            this.now = now;
+        }
+
+        private Cols fetchChunk(int chx, int chz) {
+            int rx = chx >> 5, rz = chz >> 5;
+            long key = Chunk.getChunkKey(chx, chz);
+            Cols c = wc.get(key);
+            if (rx != lastRx || rz != lastRz) {
+                lastRx = rx;
+                lastRz = rz;
+                Region rg = new Region(layer, rx, rz);
+                lastUse.put(rg, now);
+                if (c == null && saveExplored && loaded.add(rg)) {
+                    loadRegion(rg, wc);
+                    c = wc.get(key);
+                }
+            } else if (c == null && saveExplored) {
+                Region rg = new Region(layer, rx, rz);
+                if (loaded.add(rg)) {
+                    loadRegion(rg, wc);
+                    c = wc.get(key);
+                }
+            }
+            if ((c == null || now - c.time > refreshMs) && (c == null || c.time > 0 || w.isChunkLoaded(chx, chz))) {
+                queue.add(new Pending(layer, key));
+            }
+            return c;
+        }
+
+        int pixel(int bx, int bz) {
+            int chx = bx >> 4, chz = bz >> 4;
+            Cols c;
+            if (chx == lastChx && chz == lastChz) {
+                c = lastCols;
+            } else {
+                c = fetchChunk(chx, chz);
+                lastChx = chx;
+                lastChz = chz;
+                lastCols = c;
+            }
+            if (c == null) return 0;
+            int lx = bx & 15, lz = bz & 15;
+            int i = (lz << 4) | lx;
+            int base = c.base[i] & 0xFF;
+            if (base == 0) return 0;
+            int shade;
+            if (base == waterBase) {
+                double v = c.depth[i] * 0.1 + ((bx + bz) & 1) * 0.2;
+                shade = v < 0.5 ? 2 : v > 0.9 ? 0 : 1;
+            } else {
+                Cols n;
+                if (lz != 0) {
+                    n = c;
+                } else {
+                    int nchz = chz - 1;
+                    if (chx == lastNChx && nchz == lastNChz) {
+                        n = lastNCols;
+                    } else {
+                        n = fetchChunk(chx, nchz);
+                        lastNChx = chx;
+                        lastNChz = nchz;
+                        lastNCols = n;
+                    }
+                }
+                if (n == null) {
+                    shade = 1;
+                } else {
+                    int j = (((bz - 1) & 15) << 4) | lx;
+                    double v = (c.height[i] - n.height[j]) * 4.0 / 5 + (((bx + bz) & 1) - 0.5) * 0.4;
+                    shade = v > 0.6 ? 2 : v < -0.6 ? 0 : 1;
+                }
+            }
+            return (base << 2) + shade;
+        }
+    }
+
     MapRenderer(KaizerCorePlugin plugin) {
         this.plugin = plugin;
     }
 
-    static boolean folia() {
+    private static boolean detectFolia() {
         try {
             Class.forName("io.papermc.paper.threadedregions.RegionizedServer");
             return true;
@@ -86,6 +316,13 @@ final class MapRenderer implements Listener {
             return false;
         }
     }
+
+    static boolean folia() {
+        return IS_FOLIA;
+    }
+
+    /** Increments whenever cached chunk colours change (new chunk computed or block modified). */
+    long revision() { return revision; }
 
     /** the cave band for a player's Y in a roofed world */
     static int band(double y) {
@@ -116,13 +353,21 @@ final class MapRenderer implements Listener {
         loaded.clear();
         dirty.clear();
         lastUse.clear();
+        revision++;
     }
 
     /** chunks read so far in this world (all layers), and chunks waiting (for /kcore minimap status) */
     int[] counts(World w) {
         int n = 0;
-        for (Map.Entry<Layer, Map<Long, Cols>> e : cache.entrySet()) if (e.getKey().world().equals(w.getUID())) n += e.getValue().size();
+        for (Map.Entry<Layer, LongColsMap> e : cache.entrySet()) if (e.getKey().world().equals(w.getUID())) n += e.getValue().size();
         return new int[]{n, queue.size()};
+    }
+
+    /** Fast per-map pixel sampler for bulk map rendering (main thread). */
+    Sampler sampler(World w, int band) {
+        Layer layer = new Layer(w.getUID(), band);
+        LongColsMap wc = cache.computeIfAbsent(layer, k -> new LongColsMap(256));
+        return new Sampler(w, layer, wc, System.currentTimeMillis());
     }
 
     /**
@@ -130,44 +375,7 @@ final class MapRenderer implements Listener {
      * is not read yet (it is then asked for). Shade compares the height with the block to the north.
      */
     int pixel(World w, int bx, int bz, int band) {
-        Layer layer = new Layer(w.getUID(), band);
-        Map<Long, Cols> wc = cache.computeIfAbsent(layer, k -> new HashMap<>());
-        long now = System.currentTimeMillis();
-        Cols c = cols(w, wc, layer, bx, bz, now);
-        if (c == null) return 0;
-        int i = ((bz & 15) << 4) | (bx & 15);
-        int base = c.base[i] & 0xFF;
-        if (base == 0) return 0;
-        int shade;
-        if (base == waterBase) {
-            double v = c.depth[i] * 0.1 + ((bx + bz) & 1) * 0.2;
-            shade = v < 0.5 ? 2 : v > 0.9 ? 0 : 1;
-        } else {
-            Cols n = cols(w, wc, layer, bx, bz - 1, now);
-            if (n == null) {
-                shade = 1;
-            } else {
-                int j = (((bz - 1) & 15) << 4) | (bx & 15);
-                double v = (c.height[i] - n.height[j]) * 4.0 / 5 + (((bx + bz) & 1) - 0.5) * 0.4;
-                shade = v > 0.6 ? 2 : v < -0.6 ? 0 : 1;
-            }
-        }
-        return base * 4 + shade;
-    }
-
-    private Cols cols(World w, Map<Long, Cols> wc, Layer layer, int bx, int bz, long now) {
-        int chx = bx >> 4, chz = bz >> 4;
-        long key = Chunk.getChunkKey(chx, chz);
-        Region rg = new Region(layer, chx >> 5, chz >> 5);
-        lastUse.put(rg, now);
-        Cols c = wc.get(key);
-        if (c == null && saveExplored && loaded.add(rg)) {
-            loadRegion(rg, wc);   // explored before: read back from disk
-            c = wc.get(key);
-        }
-        // read (again) only what is loaded: an explored chunk far away stays as it was saved
-        if ((c == null || now - c.time > refreshMs) && (c == null || c.time > 0 || w.isChunkLoaded(chx, chz))) queue.add(new Pending(layer, key));
-        return c;
+        return sampler(w, band).pixel(bx, bz);
     }
 
     /* ───────────── explored map on disk ───────────── */
@@ -179,7 +387,7 @@ final class MapRenderer implements Listener {
         return new java.io.File(plugin.getDataFolder(), "maps/" + world + "/" + layer + "/" + rg.rx() + "_" + rg.rz() + ".bin");
     }
 
-    private void loadRegion(Region rg, Map<Long, Cols> wc) {
+    private void loadRegion(Region rg, LongColsMap wc) {
         java.io.File f = regionFile(rg);
         if (!f.isFile()) return;
         try (java.io.DataInputStream in = new java.io.DataInputStream(new java.util.zip.GZIPInputStream(
@@ -196,6 +404,7 @@ final class MapRenderer implements Listener {
                 int chx = (rg.rx() << 5) | (idx & 31), chz = (rg.rz() << 5) | ((idx >> 5) & 31);
                 wc.putIfAbsent(Chunk.getChunkKey(chx, chz), c);
             }
+            revision++;
         } catch (Exception e) {
             plugin.getLogger().warning("Map: could not read " + f + ": " + e);
         }
@@ -206,7 +415,7 @@ final class MapRenderer implements Listener {
         if (!saveExplored || dirty.isEmpty()) return;
         Map<java.io.File, byte[]> out = new HashMap<>();
         for (Region rg : dirty) {
-            Map<Long, Cols> wc = cache.get(rg.layer());
+            LongColsMap wc = cache.get(rg.layer());
             if (wc == null) continue;
             try {
                 java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
@@ -254,7 +463,7 @@ final class MapRenderer implements Listener {
         if (old.isEmpty()) return;
         saveDirty(true);
         for (Region rg : old) {
-            Map<Long, Cols> wc = cache.get(rg.layer());
+            LongColsMap wc = cache.get(rg.layer());
             if (wc != null) {
                 for (int lz = 0; lz < 32; lz++) for (int lx = 0; lx < 32; lx++) {
                     wc.remove(Chunk.getChunkKey((rg.rx() << 5) | lx, (rg.rz() << 5) | lz));
@@ -267,10 +476,12 @@ final class MapRenderer implements Listener {
 
     /** Reads the loaded chunks around (cx, cz) that are missing now, at most {@code cap} (a menu map opening) */
     void warm(World w, int cx, int cz, int radius, int cap, int band) {
+        if (cap <= 0) return;
         Layer layer = new Layer(w.getUID(), band);
-        Map<Long, Cols> wc = cache.computeIfAbsent(layer, k -> new HashMap<>());
+        LongColsMap wc = cache.computeIfAbsent(layer, k -> new LongColsMap(256));
         int r = Math.max(0, radius >> 4);
         int chx0 = cx >> 4, chz0 = cz >> 4;
+        boolean changed = false;
         for (int d = 0; d <= r && cap > 0; d++) {   // nearest rings first
             for (int dx = -d; dx <= d && cap > 0; dx++) {
                 for (int dz = -d; dz <= d && cap > 0; dz++) {
@@ -281,10 +492,12 @@ final class MapRenderer implements Listener {
                     if ((have != null && have.time > 0) || !w.isChunkLoaded(chx, chz)) continue;
                     wc.put(key, compute(w, w.getChunkAt(chx, chz), band));
                     dirty.add(new Region(layer, chx >> 5, chz >> 5));
+                    changed = true;
                     cap--;
                 }
             }
         }
+        if (changed) revision++;
     }
 
     /** computes a few chunks a tick (chunks-per-tick), in the order the maps asked for them */
@@ -293,6 +506,7 @@ final class MapRenderer implements Listener {
         if (ticks % SAVE_EVERY_TICKS == 0) saveDirty(true);
         if (ticks % 2400 == 0) forgetOld();
         int budget = chunksPerTick;
+        boolean changed = false;
         Iterator<Pending> it = queue.iterator();
         while (budget > 0 && it.hasNext()) {
             Pending pd = it.next();
@@ -301,10 +515,13 @@ final class MapRenderer implements Listener {
             if (w == null) continue;
             int chx = (int) pd.chunk(), chz = (int) (pd.chunk() >> 32);
             if (!w.isChunkLoaded(chx, chz)) continue;   // never load chunks for the map
-            cache.computeIfAbsent(pd.layer(), k -> new HashMap<>()).put(pd.chunk(), compute(w, w.getChunkAt(chx, chz), pd.layer().band()));
+            cache.computeIfAbsent(pd.layer(), k -> new LongColsMap(256))
+                    .put(pd.chunk(), compute(w, w.getChunkAt(chx, chz), pd.layer().band()));
             dirty.add(new Region(pd.layer(), chx >> 5, chz >> 5));
+            changed = true;
             budget--;
         }
+        if (changed) revision++;
         if (queue.size() > 4096) queue.clear();   // players moved on; what is still needed is asked again
     }
 
@@ -353,22 +570,33 @@ final class MapRenderer implements Listener {
     private int baseOf(BlockData data) {
         int rgb = data.getMapColor().asRGB();
         if (rgb == 0) return 0;   // MapColor.NONE: air, glass, plants the map looks through
-        return baseOfRgb.computeIfAbsent(rgb, k -> {
-            int idx = org.bukkit.map.MapPalette.matchColor((k >> 16) & 0xFF, (k >> 8) & 0xFF, k & 0xFF) & 0xFF;
-            return idx >> 2;
-        });
+        Integer cached = baseOfRgb.get(rgb);
+        if (cached != null) return cached;
+        int idx = org.bukkit.map.MapPalette.matchColor((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF) & 0xFF;
+        int base = idx >> 2;
+        baseOfRgb.put(rgb, base);
+        return base;
     }
 
-    /** RGB of a map palette index, -1 for none */
+    /** RGB of a map palette index, -1 for none (cached per palette index 0..255). */
+    private static final int[] PALETTE_RGB = new int[256];
+    static { Arrays.fill(PALETTE_RGB, Integer.MIN_VALUE); }
+
     @SuppressWarnings("deprecation")
     static int paletteRgb(int idx) {
         if ((idx >> 2) == 0) return -1;
+        int k = idx & 255;
+        int cached = PALETTE_RGB[k];
+        if (cached != Integer.MIN_VALUE) return cached;
+        int rgb;
         try {
-            java.awt.Color c = org.bukkit.map.MapPalette.getColor((byte) idx);
-            return c.getAlpha() < 128 ? -1 : (c.getRGB() & 0xFFFFFF);
+            java.awt.Color c = org.bukkit.map.MapPalette.getColor((byte) k);
+            rgb = c.getAlpha() < 128 ? -1 : (c.getRGB() & 0xFFFFFF);
         } catch (Throwable t) {
-            return -1;
+            rgb = -1;
         }
+        PALETTE_RGB[k] = rgb;
+        return rgb;
     }
 
     /* ───────────── cache upkeep ───────────── */
@@ -376,10 +604,13 @@ final class MapRenderer implements Listener {
     private void stale(org.bukkit.block.Block b) {
         long key = Chunk.getChunkKey(b.getX() >> 4, b.getZ() >> 4);
         UUID w = b.getWorld().getUID();
-        for (Map.Entry<Layer, Map<Long, Cols>> e : cache.entrySet()) {
+        for (Map.Entry<Layer, LongColsMap> e : cache.entrySet()) {
             if (!e.getKey().world().equals(w)) continue;
             Cols c = e.getValue().get(key);
-            if (c != null) c.time = 0;
+            if (c != null) {
+                c.time = 0;
+                revision++;
+            }
         }
     }
 
@@ -394,7 +625,7 @@ final class MapRenderer implements Listener {
         if (saveExplored) return;   // explored chunks stay known (saved with their region)
         long key = e.getChunk().getChunkKey();
         UUID w = e.getWorld().getUID();
-        for (Map.Entry<Layer, Map<Long, Cols>> en : cache.entrySet()) {
+        for (Map.Entry<Layer, LongColsMap> en : cache.entrySet()) {
             if (en.getKey().world().equals(w)) en.getValue().remove(key);
         }
     }

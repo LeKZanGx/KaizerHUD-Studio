@@ -17,7 +17,7 @@ Download ready-to-use files directly from **[GitHub Releases](https://github.com
 |---|---|---|
 | `KaizerHUD Studio_*_x64-setup.exe` | Windows Installer *(recommended)* | Run to install with Start Menu / Desktop shortcut |
 | `kaizerhud-portable.exe` | Portable edition *(no install needed)* | Double-click and run directly anywhere (`kaizerhud.exe` in `v1.0.0`) |
-| `KaizerCore-1.0.1.jar` | **HUD Studio + GUI Studio** (required on server; replaces KaizerMultiBar + KaizerUI — remove those) | Server `plugins/` folder (Paper / Purpur / Folia 1.21+) |
+| `KaizerCore-1.0.2.jar` | **HUD Studio + GUI Studio** (required on server; replaces KaizerMultiBar + KaizerUI — remove those) | Server `plugins/` folder (Paper / Purpur / Folia 1.21+) |
 
 > **Why does the portable `.exe` work without installing?** KaizerHUD Studio is built with Tauri and bundles the entire app UI into one standalone ~5 MB binary using Windows' built-in WebView2 runtime. Choose `*-setup.exe` if you prefer a classic installer, or `kaizerhud-portable.exe` if you want zero setup.
 >
@@ -51,7 +51,7 @@ Download ready-to-use files directly from **[GitHub Releases](https://github.com
 2. Build menu pages using **Images**, **Buttons**, **Texts**, **Shapes (`S`)**, **Icons (`O`)**, **Player Heads / 3D Models**, **Map / World Map**, **Motion animations**, or press **`M`** for **Menu from Template**.
 3. Click **File → Export (`Ctrl+E`)**, choose your **Geyser server** type (shared with HUD Studio), and choose your Java resource pack plugin (`ItemsAdder`, `Nexo`, `Oraxen`, `CraftEngine`, or standalone zip).
 4. Follow the generated `README_KaizerCore.txt` inside the exported zip:
-   - Put `KaizerCore-1.0.1.jar` in `plugins/`.
+   - Put `KaizerCore-1.0.2.jar` in `plugins/`.
    - Copy `plugins/KaizerCore/gui/` (`menus/*.yml` and `studio.yml`), the `.mcpack` for Geyser, and the Java resource pack to their folders.
    - Restart the server or run `/kcore reload`.
 
@@ -75,7 +75,7 @@ Download ready-to-use files directly from **[GitHub Releases](https://github.com
 |---|---|---|
 | `KaizerHUD Studio_*_x64-setup.exe` | ตัวติดตั้งโปรแกรมบน Windows *(แนะนำ)* | ดับเบิลคลิกเพื่อติดตั้งลงเครื่อง พร้อมสร้างไอคอนหน้า Desktop / Start Menu |
 | `kaizerhud-portable.exe` | ตัวโปรแกรมแบบพกพา *(ไม่ต้องติดตั้ง)* | ดับเบิลคลิกเปิดใช้งานได้ทันที (ใน `v1.0.0` จะชื่อ `kaizerhud.exe`) |
-| `KaizerCore-1.0.1.jar` | **สำหรับ HUD Studio + GUI Studio** *(จำเป็น ใช้แทน KaizerMultiBar + KaizerUI ให้ถอดสองตัวนั้นออก)* | โฟลเดอร์ `plugins/` ของเซิร์ฟเวอร์ (Paper / Purpur / Folia 1.21+) |
+| `KaizerCore-1.0.2.jar` | **สำหรับ HUD Studio + GUI Studio** *(จำเป็น ใช้แทน KaizerMultiBar + KaizerUI ให้ถอดสองตัวนั้นออก)* | โฟลเดอร์ `plugins/` ของเซิร์ฟเวอร์ (Paper / Purpur / Folia 1.21+) |
 
 > **ทำไมโหลดแค่ไฟล์ `.exe` เดียวก็เปิดใช้ได้เลย?** เพราะตัวโปรแกรมพัฒนาด้วย Tauri ซึ่งรวมหน้าจอ UI และโค้ดทั้งหมดเข้าไปในไฟล์เดียว (ประมาณ 5 MB) และเรียกใช้ WebView2 ที่มีมาให้แล้วใน Windows 10/11 จึงใช้งานได้ทันทีแบบ Portable ครับ ส่วนใครชอบแบบติดตั้งผ่าน Wizard ก็เลือกโหลดไฟล์ `*-setup.exe` ได้เลยครับ
 >
@@ -109,7 +109,7 @@ Download ready-to-use files directly from **[GitHub Releases](https://github.com
 2. ออกแบบหน้าเมนูด้วย **Image**, **Button**, **Text**, **Shapes (`S`)**, **Icons (`O`)**, **Player Head / 3D Model**, **Map / World Map**, **Motion animation** หรือกด **`M`** เพื่อใช้ **Menu from Template**
 3. กด **File → Export (`Ctrl+E`)** เลือกประเภท **Geyser server** (ใช้ค่าร่วมกับ HUD Studio) และเลือกปลั๊กอิน Resource Pack ฝั่ง Java ที่เซิร์ฟเวอร์ใช้อยู่ (`ItemsAdder`, `Nexo`, `Oraxen`, `CraftEngine`, หรือ zip แยก)
 4. ทำตามขั้นตอนในไฟล์ `README_KaizerCore.txt` ที่อยู่ใน zip:
-   - ใส่ `KaizerCore-1.0.1.jar` ลงใน `plugins/`
+   - ใส่ `KaizerCore-1.0.2.jar` ลงใน `plugins/`
    - นำโฟลเดอร์ `plugins/KaizerCore/gui/` (`menus/*.yml` และ `studio.yml`), ไฟล์ `.mcpack` สำหรับ Geyser, และ Resource Pack ฝั่ง Java ไปวางให้ตรงตำแหน่ง แล้วรีสตาร์ตหรือพิมพ์ `/kcore reload`
 
 ---

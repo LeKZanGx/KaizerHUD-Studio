@@ -13,7 +13,10 @@ import org.joml.AxisAngle4f;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
@@ -44,7 +47,27 @@ final class RoulettePart {
     static final MenuDef.Reward MISS_CARD = new MenuDef.Reward(
             "miss", "&c&lMISS!", "minecraft:barrier", "#ef4444", 1, List.of());
 
-    private record SlotView(DisplayHandle cardBg, DisplayHandle item, DisplayHandle label) {}
+    private static final Transformation ZERO_TF = new Transformation(
+            new Vector3f(), new AxisAngle4f(), new Vector3f(0.0001f, 0.0001f, 0.0001f), new AxisAngle4f());
+    private static final Color CLEAR_BG = Color.fromARGB(0, 0, 0, 0);
+    private static final Component MYSTERY_LIT = Texts.component("&l?", "#fde047");
+    private static final Component MYSTERY_DIM = Texts.component("&l?", "#f6c453");
+    private static final Map<String, Integer> RGB_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private final Map<MenuDef.Reward, ItemStack> rewardItems = new IdentityHashMap<>();
+    private final Map<MenuDef.Reward, Component> rewardLabels = new IdentityHashMap<>();
+
+    private static final class SlotView {
+        final DisplayHandle cardBg, item, label;
+        MenuDef.Reward lastReward;
+        int mysteryState; // 0 = card, 1 = dim mystery, 2 = lit mystery
+        boolean hidden;
+        SlotView(DisplayHandle cardBg, DisplayHandle item, DisplayHandle label) {
+            this.cardBg = cardBg;
+            this.item = item;
+            this.label = label;
+        }
+    }
 
     RoulettePart(JavaSession session, MenuDef.Element el, double depth) {
         this.session = session;
@@ -436,7 +459,20 @@ final class RoulettePart {
         }
     }
 
+    private ItemStack cachedRewardItem(MenuDef.Reward rw) {
+        if (Items.dynamic(rw.item())) return Items.resolve(session.plugin, session.player, rw.item(), false);
+        if (rewardItems.containsKey(rw)) return rewardItems.get(rw);
+        ItemStack st = Items.resolve(session.plugin, session.player, rw.item(), false);
+        rewardItems.put(rw, st);
+        return st;
+    }
+
+    private Component cachedRewardLabel(MenuDef.Reward rw) {
+        return rewardLabels.computeIfAbsent(rw, r -> Texts.component(r.name(), "#f1f5f9"));
+    }
+
     private void drawCard(SlotView sv, MenuDef.Reward rw, double cx, double cy, double cardW, double cardH, int alpha, double labelScaleMul) {
+        sv.hidden = false;
         double dCard = depth + 0.00012;
         double dItem = depth + 0.00024;
         double dLab = depth + 0.00036;
@@ -457,8 +493,13 @@ final class RoulettePart {
 
         float itemScale = (float) (Math.min(cardW, cardH) * 0.56 * sItem);
         Vector iPos = session.worldCenter(cx, cy - Math.max(1.5, cardH * 0.07), dItem);
-        ItemStack st = Items.resolve(session.plugin, session.player, rw.item(), false);
-        sv.item.setItemStack(st);
+        boolean switched = sv.lastReward != rw || sv.mysteryState != 0;
+        if (switched) {
+            sv.item.setItemStack(cachedRewardItem(rw));
+            sv.label.setText(cachedRewardLabel(rw));
+            sv.lastReward = rw;
+            sv.mysteryState = 0;
+        }
         sv.item.setTransformation(new Transformation(new Vector3f(), new AxisAngle4f(), new Vector3f(itemScale, itemScale, Math.max(0.005f, itemScale * 0.05f)), new AxisAngle4f()));
         Location iLoc = session.itemFacingLoc(iPos);
         sv.item.teleport(iLoc.getX(), iLoc.getY(), iLoc.getZ(), iLoc.getYaw(), iLoc.getPitch());
@@ -466,7 +507,6 @@ final class RoulettePart {
         double kLab = 0.52 * labelScaleMul;
         float lScale = (float) (sLab * kLab / TEXT_PX);
         Vector lPos = session.worldCenter(cx, cy + cardH * 0.34 + 4.5 * kLab, dLab);
-        sv.label.setText(Texts.component(rw.name(), "#f1f5f9"));
         sv.label.setTextOpacity(alpha < 100 ? (byte) 140 : (byte) -1);
         sv.label.setTransformation(new Transformation(new Vector3f(), new AxisAngle4f(), new Vector3f(lScale, lScale, lScale), new AxisAngle4f()));
         Location lLoc = session.facingLoc(lPos);
@@ -474,6 +514,7 @@ final class RoulettePart {
     }
 
     private void drawMysteryCard(SlotView sv, double cx, double cy, double cardW, double cardH, int alpha, boolean lit) {
+        sv.hidden = false;
         double dCard = depth + 0.00012;
         double dLab = depth + 0.00036;
         double sCard = session.guiScaleAt(dCard);
@@ -490,12 +531,17 @@ final class RoulettePart {
         Location cLoc = session.facingLoc(cPos);
         sv.cardBg.teleport(cLoc.getX(), cLoc.getY(), cLoc.getZ(), cLoc.getYaw(), cLoc.getPitch());
 
-        sv.item.setTransformation(new Transformation(new Vector3f(), new AxisAngle4f(), new Vector3f(0.0001f, 0.0001f, 0.0001f), new AxisAngle4f()));
+        sv.item.setTransformation(ZERO_TF);
 
         double kQ = 1.45 * Math.min(1.0, cardW / 40.0);
         float qScale = (float) (sLab * kQ / TEXT_PX);
         Vector qPos = session.worldCenter(cx, cy + 5.0 * kQ, dLab);
-        sv.label.setText(Texts.component("&l?", lit ? "#fde047" : "#f6c453"));
+        int wantState = lit ? 2 : 1;
+        if (sv.mysteryState != wantState) {
+            sv.label.setText(lit ? MYSTERY_LIT : MYSTERY_DIM);
+            sv.mysteryState = wantState;
+            sv.lastReward = null;
+        }
         sv.label.setTextOpacity(alpha < 100 ? (byte) 150 : (byte) -1);
         sv.label.setTransformation(new Transformation(new Vector3f(), new AxisAngle4f(), new Vector3f(qScale, qScale, qScale), new AxisAngle4f()));
         Location qLoc = session.facingLoc(qPos);
@@ -639,10 +685,11 @@ final class RoulettePart {
     }
 
     private void hideSlot(SlotView sv) {
-        Transformation zero = new Transformation(new Vector3f(), new AxisAngle4f(), new Vector3f(0.0001f, 0.0001f, 0.0001f), new AxisAngle4f());
-        sv.cardBg.setBackgroundColor(Color.fromARGB(0, 0, 0, 0));
-        sv.cardBg.setTransformation(zero);
-        sv.item.setTransformation(zero);
+        if (sv.hidden) return;
+        sv.hidden = true;
+        sv.cardBg.setBackgroundColor(CLEAR_BG);
+        sv.cardBg.setTransformation(ZERO_TF);
+        sv.item.setTransformation(ZERO_TF);
         sv.label.setTextOpacity((byte) 8);
     }
 
@@ -705,11 +752,14 @@ final class RoulettePart {
     }
 
     private static Color parseArgb(String hex, int alpha) {
-        try {
-            int rgb = Integer.parseInt(String.valueOf(hex).replace("#", "").trim(), 16);
-            return Color.fromARGB(alpha, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
-        } catch (NumberFormatException ex) {
-            return Color.fromARGB(alpha, 16, 20, 32);
-        }
+        String key = hex == null ? "" : hex;
+        int rgb = RGB_CACHE.computeIfAbsent(key, k -> {
+            try {
+                return Integer.parseInt(k.replace("#", "").trim(), 16);
+            } catch (NumberFormatException ex) {
+                return (16 << 16) | (20 << 8) | 32;
+            }
+        });
+        return Color.fromARGB(alpha, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
     }
 }

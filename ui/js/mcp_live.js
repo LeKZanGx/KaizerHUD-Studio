@@ -27,6 +27,27 @@
 
   let bridgeInfo = null;
   let flashTimer = null;
+  let pillLabelTimer = null;
+  const sessionActions = [];
+
+  function recordSessionAction(method, ok, summary) {
+    const now = new Date();
+    const ts = now.toTimeString().slice(0, 8);
+    sessionActions.unshift({ time: ts, method, ok: !!ok, summary: summary || '' });
+    if (sessionActions.length > 40) sessionActions.length = 40;
+  }
+
+  function shortMethodLabel(method, params) {
+    const clean = String(method || '').replace(/^(studio|gui|hud|art|rust)\./, '');
+    if (method === 'studio.capture_preview' && params && params.overlay && params.overlay !== 'none') {
+      return `preview:${params.overlay}`;
+    }
+    if (method === 'gui.batch_elements' || method === 'hud.batch_elements') {
+      const n = Array.isArray(params && params.operations) ? params.operations.length : 0;
+      return `batch(${n})`;
+    }
+    return clean;
+  }
 
   function tauriInvoke(cmd, args) {
     if (!TAURI || !TAURI.core || typeof TAURI.core.invoke !== 'function') {
@@ -76,16 +97,25 @@
     pill.className = 'tb-mcp-pill';
     pill.type = 'button';
     pill.title = 'AI MCP Live Bridge — click to view config or recent AI actions';
-    pill.innerHTML = '<span class="kz-mcp-dot"></span><span>MCP</span>';
+    pill.innerHTML = '<span class="kz-mcp-dot"></span><span id="kz-mcp-pill-label">MCP</span>';
     pill.addEventListener('mousedown', (e) => e.stopPropagation());
     pill.addEventListener('click', () => openConnectDialog());
     controls.parentNode.insertBefore(pill, controls);
   }
 
-  function pulsePill() {
+  function pulsePill(label) {
     const pill = document.getElementById('kz-mcp-pill');
     if (!pill) return;
     pill.classList.add('busy');
+    const lbl = document.getElementById('kz-mcp-pill-label');
+    if (lbl && label) {
+      lbl.textContent = `MCP · ${label}`;
+      clearTimeout(pillLabelTimer);
+      pillLabelTimer = setTimeout(() => {
+        const cur = document.getElementById('kz-mcp-pill-label');
+        if (cur) cur.textContent = 'MCP';
+      }, 2600);
+    }
     setTimeout(() => pill.classList.remove('busy'), 700);
   }
 
@@ -107,9 +137,11 @@
       },
     }, null, 2);
 
-    const recent = Array.isArray(info.recentActions) ? info.recentActions.slice(0, 10) : [];
+    const recent = sessionActions.length
+      ? sessionActions.slice(0, 20)
+      : (Array.isArray(info.recentActions) ? info.recentActions.slice(0, 15) : []);
     const recentHtml = recent.length
-      ? recent.map((a) => `<div class="kz-mcp-log-row ${a.ok ? 'ok' : 'err'}"><code>${escHtml(a.method)}</code><span>${escHtml(a.summary || '')}</span></div>`).join('')
+      ? recent.map((a) => `<div class="kz-mcp-log-row ${a.ok ? 'ok' : 'err'}"><code>${escHtml(a.time ? `[${a.time}] ${a.method}` : a.method)}</code><span>${escHtml(a.summary || '')}</span></div>`).join('')
       : '<p class="kz-upd-msg muted">No MCP calls in this session yet.</p>';
 
     document.querySelectorAll('.kz-mcp-back').forEach((n) => n.remove());
@@ -246,8 +278,9 @@
     return `rgba(${Math.round(col[0] * mult)},${Math.round(col[1] * mult)},${Math.round(col[2] * mult)},${alpha})`;
   }
 
-  async function captureHudPreview(scale = 2) {
+  async function captureHudPreview(scale = 2, overlay = 'none') {
     const sc = Math.max(1, Math.min(3, Math.round(Number(scale) || 2)));
+    const ov = String(overlay || 'none');
     const W = (window.App && App.BEDROCK_WIDTH) || 480;
     const H = (window.App && App.BEDROCK_HEIGHT) || 270;
     const canvas = document.createElement('canvas');
@@ -364,20 +397,93 @@
       } catch { /* ignore */ }
     }
 
+    // Optional visual audit overlays for AI inspection
+    if (ov === 'grid' || ov === 'all') {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+      ctx.lineWidth = 0.5;
+      for (let gx = 16; gx < W; gx += 16) {
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke();
+      }
+      for (let gy = 16; gy < H; gy += 16) {
+        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+      ctx.beginPath(); ctx.moveTo(W * 0.5, 0); ctx.lineTo(W * 0.5, H); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, H * 0.5); ctx.lineTo(W, H * 0.5); ctx.stroke();
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.75)';
+      ctx.font = '6px monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      for (let gx = 0; gx < W; gx += 64) ctx.fillText(String(gx), gx + 1, 1);
+      for (let gy = 32; gy < H; gy += 64) ctx.fillText(String(gy), 1, gy + 1);
+      ctx.restore();
+    }
+
+    if (ov === 'safezones' || ov === 'all') {
+      ctx.save();
+      // Vanilla Hotbar + EXP zone (140..340, 220..270)
+      ctx.fillStyle = 'rgba(244, 63, 94, 0.22)';
+      ctx.fillRect(140, 220, 200, 50);
+      ctx.strokeStyle = 'rgba(244, 63, 94, 0.85)';
+      ctx.setLineDash([3, 2]);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(140, 220, 200, 50);
+      ctx.fillStyle = '#fecdd3';
+      ctx.font = 'bold 6px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText('HOTBAR / EXP ZONE (140..340, 220..270)', 240, 223);
+
+      // Mobile touch top-center zone (180..300, 0..24)
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.22)';
+      ctx.fillRect(180, 0, 120, 24);
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.85)';
+      ctx.strokeRect(180, 0, 120, 24);
+      ctx.fillStyle = '#fde68a';
+      ctx.fillText('MOBILE TOUCH (y<24)', 240, 8);
+      ctx.restore();
+    }
+
+    if (ov === 'hitboxes' || ov === 'all') {
+      ctx.save();
+      ctx.font = '5.5px monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      for (const el of visible) {
+        const sz = Array.isArray(el.size) ? el.size : [32, 16];
+        const off = Array.isArray(el.offset) ? el.offset : [0, 0];
+        const af = ANCHORS[el.anchor_from] || ANCHORS.top_left;
+        const at = ANCHORS[el.anchor_to || el.anchor_from] || ANCHORS.top_left;
+        const x = af.x * W - at.x * sz[0] + (Number(off[0]) || 0);
+        const y = af.y * H - at.y * sz[1] + (Number(off[1]) || 0);
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.85)';
+        ctx.lineWidth = 0.75;
+        ctx.strokeRect(x, y, sz[0], sz[1]);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+        ctx.fillRect(x, Math.max(0, y - 7), 34, 7);
+        ctx.fillStyle = '#67e8f9';
+        ctx.fillText(`#${el.id} L${el.layer || 100}`, x + 1, Math.max(0, y - 6.5));
+      }
+      ctx.restore();
+    }
+
     return {
       workspace: 'hud',
       width: canvas.width,
       height: canvas.height,
       group: curGroup,
       elementCount: visible.length,
+      overlay: ov,
       dataUrl: canvas.toDataURL('image/png'),
     };
   }
 
-  async function captureGuiPreview(scale = 2) {
+  async function captureGuiPreview(scale = 2, overlay = 'none') {
     const E = GS.Editor;
     const m = E.menu();
     const sc = Math.max(1, Math.min(3, Math.round(Number(scale) || 2)));
+    const ov = String(overlay || 'none');
     const canvas = document.createElement('canvas');
     canvas.width = m.width * sc;
     canvas.height = m.height * sc;
@@ -509,12 +615,101 @@
       ctx.restore();
     }
 
+    let overlapsDetected = 0;
+    const visEls = m.elements.filter((e) => !e.hidden);
+
+    if (ov === 'grid' || ov === 'all') {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+      ctx.lineWidth = 0.5;
+      for (let gx = 16; gx < m.width; gx += 16) {
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, m.height); ctx.stroke();
+      }
+      for (let gy = 16; gy < m.height; gy += 16) {
+        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(m.width, gy); ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.5)';
+      ctx.beginPath(); ctx.moveTo(m.width * 0.5, 0); ctx.lineTo(m.width * 0.5, m.height); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, m.height * 0.5); ctx.lineTo(m.width, m.height * 0.5); ctx.stroke();
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.75)';
+      ctx.font = '6px monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      for (let gx = 0; gx < m.width; gx += 48) ctx.fillText(String(gx), gx + 1, 1);
+      for (let gy = 32; gy < m.height; gy += 48) ctx.fillText(String(gy), 1, gy + 1);
+      ctx.restore();
+    }
+
+    if (ov === 'safezones' || ov === 'all') {
+      ctx.save();
+      const pad = 12;
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.8)';
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(pad, pad, Math.max(1, m.width - pad * 2), Math.max(1, m.height - pad * 2));
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#fde68a';
+      ctx.font = 'bold 6px monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText('12px SAFE MARGIN', pad + 3, pad + 2);
+      for (const el of visEls) {
+        if (el.x < 0 || el.y < 0 || el.x + el.w > m.width || el.y + el.h > m.height) {
+          ctx.strokeStyle = '#ff3b30';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(Math.max(0, el.x), Math.max(0, el.y), Math.min(el.w, m.width), Math.min(el.h, m.height));
+        }
+      }
+      ctx.restore();
+    }
+
+    if (ov === 'hitboxes' || ov === 'all') {
+      ctx.save();
+      const interactives = visEls.filter((e) => e.type === 'button' || e.type === 'input');
+      const overlapped = new Set();
+      for (let i = 0; i < interactives.length; i++) {
+        for (let j = i + 1; j < interactives.length; j++) {
+          const a = interactives[i];
+          const b = interactives[j];
+          if (a.group && b.group && a.group !== b.group) continue;
+          const ix = Math.max(a.x, b.x);
+          const iy = Math.max(a.y, b.y);
+          const iw = Math.min(a.x + a.w, b.x + b.w) - ix;
+          const ih = Math.min(a.y + a.h, b.y + b.h) - iy;
+          if (iw > 1 && ih > 1) {
+            overlapsDetected++;
+            overlapped.add(a.id);
+            overlapped.add(b.id);
+            ctx.fillStyle = 'rgba(255, 59, 48, 0.45)';
+            ctx.fillRect(ix, iy, iw, ih);
+          }
+        }
+      }
+      ctx.font = 'bold 6px monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      for (const el of interactives) {
+        const isBad = overlapped.has(el.id);
+        ctx.strokeStyle = isBad ? '#ff3b30' : '#34d399';
+        ctx.lineWidth = isBad ? 1.5 : 1;
+        ctx.strokeRect(el.x, el.y, el.w, el.h);
+        const tag = isBad ? `OVERLAP:${el.id}` : el.id;
+        ctx.fillStyle = isBad ? 'rgba(220, 38, 38, 0.88)' : 'rgba(15, 23, 42, 0.8)';
+        ctx.fillRect(el.x, Math.max(0, el.y - 8), Math.min(el.w + 18, tag.length * 4 + 4), 8);
+        ctx.fillStyle = isBad ? '#ffffff' : '#6ee7b7';
+        ctx.fillText(tag, el.x + 2, Math.max(0, el.y - 7));
+      }
+      ctx.restore();
+    }
+
     return {
       workspace: 'gui',
       width: canvas.width,
       height: canvas.height,
       menuId: m.id,
       elementCount: m.elements.length,
+      overlay: ov,
+      overlapsDetected,
       dataUrl: canvas.toDataURL('image/png'),
     };
   }
@@ -683,7 +878,10 @@
     }
 
     if (method === 'studio.capture_preview') {
-      return isGui ? await captureGuiPreview(params.scale) : await captureHudPreview(params.scale);
+      const ov = params && params.overlay ? String(params.overlay) : 'none';
+      const shot = isGui ? await captureGuiPreview(params.scale, ov) : await captureHudPreview(params.scale, ov);
+      notify(ov !== 'none' ? `Captured preview (${ov})` : 'Captured preview');
+      return shot;
     }
 
     if (method === 'studio.undo') {
@@ -1127,12 +1325,15 @@
       const payload = event && event.payload ? event.payload : {};
       const { reqId, method, params } = payload;
       if (!reqId) return;
-      pulsePill();
+      const label = shortMethodLabel(method, params);
+      pulsePill(label);
       try {
         const result = await dispatchRpc(method, params || {});
+        recordSessionAction(method, true, label);
         await tauriInvoke('mcp_bridge_reply', { reqId, ok: true, result, error: null });
       } catch (err) {
         const msg = err && err.message ? err.message : String(err);
+        recordSessionAction(method, false, msg);
         notify(msg, 'error');
         await tauriInvoke('mcp_bridge_reply', { reqId, ok: false, result: null, error: msg }).catch(() => {});
       }

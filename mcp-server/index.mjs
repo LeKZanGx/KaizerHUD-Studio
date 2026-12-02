@@ -10,8 +10,14 @@ import {
   generateBarSet,
   generateAnimation,
   generateWidgetsHotbar,
+  generateUiKit,
   importImageFile,
 } from './art_engine.mjs';
+import {
+  auditGuiMenu,
+  compactGuiAudit,
+  auditHudDesign,
+} from './design_critic.mjs';
 import { getLiveStatus, callLive } from './live_client.mjs';
 import {
   HUD_TYPES,
@@ -41,11 +47,43 @@ import {
 } from './studio_bridge.mjs';
 import { studioPluginYaml, loadStudio } from './studio_export.mjs';
 
-const SERVER_INFO = { name: 'kaizer-studio-mcp', version: '2.0.0' };
+const SERVER_INFO = { name: 'kaizer-studio-mcp', version: '2.1.0' };
 const SUPPORTED_PROTOCOLS = ['2025-03-26', '2024-11-05'];
 
 const guiStorage = new ProjectStorage(resolveProjectsDir());
 const hudStorage = new ProjectStorage(resolveHudProjectsDir());
+
+// Tracks whether the AI visually inspected the workspace after its latest edit.
+const previewGate = {
+  gui: { lastMutatedAt: 0, lastPreviewAt: 0, mutationsSincePreview: 0 },
+  hud: { lastMutatedAt: 0, lastPreviewAt: 0, mutationsSincePreview: 0 },
+};
+
+function markMutated(ws) {
+  const bucket = previewGate[ws === 'hud' ? 'hud' : 'gui'];
+  bucket.lastMutatedAt = Date.now();
+  bucket.mutationsSincePreview += 1;
+}
+
+function markPreviewed(ws) {
+  const bucket = previewGate[ws === 'hud' ? 'hud' : 'gui'];
+  bucket.lastPreviewAt = Date.now();
+  bucket.mutationsSincePreview = 0;
+}
+
+function previewGateStatus(ws, isLive) {
+  const bucket = previewGate[ws === 'hud' ? 'hud' : 'gui'];
+  const needsVisualCheck = bucket.lastMutatedAt > bucket.lastPreviewAt;
+  return {
+    verified: !needsVisualCheck,
+    mutationsSincePreview: bucket.mutationsSincePreview,
+    ...(needsVisualCheck && isLive
+      ? {
+          warning: `Visual check skipped: ${bucket.mutationsSincePreview} edit(s) made since last studio_capture_preview. Call studio_capture_preview (try overlay: "hitboxes" or "safezones") to inspect visually before finishing.`,
+        }
+      : {}),
+  };
+}
 
 const LAYOUT_OPS = [
   'align_left', 'align_center', 'align_right',
@@ -76,11 +114,16 @@ const TOOLS = [
   },
   {
     name: 'studio_capture_preview',
-    description: 'Capture a real-time PNG screenshot of the currently open HUD or GUI canvas so AI can visually inspect alignment, contrast, and spacing.',
+    description: 'Capture a real-time PNG screenshot of the currently open HUD or GUI canvas so AI can visually inspect alignment, contrast, and spacing. Supports optional debug overlays (grid, hitboxes with red overlap highlights, safezones for hotbar/mobile/margins, or all).',
     inputSchema: {
       type: 'object',
       properties: {
         scale: { type: 'number', description: 'Render scale multiplier (1..3, default 2)' },
+        overlay: {
+          type: 'string',
+          enum: ['none', 'grid', 'hitboxes', 'safezones', 'all'],
+          description: 'Optional visual audit overlay drawn on top of the preview (default "none")',
+        },
       },
       additionalProperties: false,
     },
@@ -232,6 +275,34 @@ const TOOLS = [
         corner_style: { type: 'string', enum: ['chamfer', 'square'] },
         apply_to_hud: { type: 'boolean', description: 'If true, set widgetsImageData on the active HUD (or project_id)' },
         project_id: { type: 'string' },
+      },
+    },
+  },
+  {
+    name: 'art_generate_ui_kit',
+    description: 'Generate a cohesive multi-piece GUI texture kit (panel, header, card, button_normal, button_hover, button_accent_normal, button_accent_hover, divider) plus matching Design Tokens in ONE call so every page in a project shares one consistent professional art direction. Set attach_to_project: true to register all 8 images directly in the GUI project (live or offline) and get their image_ids immediately.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        theme: {
+          type: 'string',
+          enum: ['dark_fantasy', 'cyberpunk', 'anime_glass', 'cozy_pixel', 'esports_minimal', 'parchment_rpg'],
+          description: 'Curated art-direction preset (default "dark_fantasy")',
+        },
+        name_prefix: { type: 'string', description: 'Optional filename prefix for attached images (default = theme)' },
+        bg_color: { type: 'string', description: 'Optional panel background hex override' },
+        surface_color: { type: 'string', description: 'Optional card/button surface hex override' },
+        border_color: { type: 'string', description: 'Optional border hex override' },
+        accent_color: { type: 'string', description: 'Optional primary accent hex override' },
+        panel_width: { type: 'number', description: 'Logical panel width (default 320)' },
+        panel_height: { type: 'number', description: 'Logical panel height (default 200)' },
+        card_width: { type: 'number', description: 'Logical card width (default 88)' },
+        card_height: { type: 'number', description: 'Logical card height (default 76)' },
+        button_width: { type: 'number', description: 'Logical button width (default 96)' },
+        button_height: { type: 'number', description: 'Logical button height (default 24)' },
+        detail: { type: 'number', enum: [1, 2, 4], description: 'Texture crispness multiplier (default 2)' },
+        attach_to_project: { type: 'boolean', description: 'If true, add all 8 textures into the active (or project_id) GUI project and return image_ids' },
+        project_id: { type: 'string', description: 'GUI project_id when offline (or targeting a specific saved project)' },
       },
     },
   },
@@ -753,36 +824,52 @@ const TOOLS = [
   },
 ];
 
-const SERVER_INSTRUCTIONS = `KaizerHUD Studio MCP: build Minecraft menus (GUI Studio: Java hologram + Bedrock form from one design) and HUDs.
+const SERVER_INSTRUCTIONS = `KaizerHUD Studio MCP v2.1: build professional Minecraft menus (GUI Studio: Java 3D hologram + Bedrock form from one design) and HUDs.
 
-How to work on a GUI menu:
-1. studio_status first. When GUI Studio is open, every change shows live (Ctrl+Z undoes it); otherwise project files are edited.
-2. Build with upsert_menu / add_element / gui_batch_elements. Read kaizer://docs/design_system for layout and style.
-3. After each page: gui_review_menu, fix what it lists, then studio_capture_preview to look at it. Repeat until it reads well.
-4. validate_project before export_plugin_yaml (same YAML GUI Studio exports).
+Standard Workflow (GUI Menu):
+1. studio_status first. When Studio is open, every edit shows live on canvas (with Undo).
+2. Establish ONE cohesive art direction before placing elements: call art_generate_ui_kit (attach_to_project: true) for a matching panel/header/card/normal+hover button kit + color tokens, or author custom SVGs with art_render_svg. Never ship plain untextured fallback button boxes.
+3. Build pages with upsert_menu + gui_batch_elements. Every batch response includes an automatic inline designAudit (score 0..100 + topIssues) — iterate until score >= 85 and zero errors.
+4. Call gui_review_menu, fix all issues, then ALWAYS call studio_capture_preview (try overlay: "hitboxes" or "safezones" on first pass, then overlay: "none" for final look) before finishing.
+5. Call validate_project before export_plugin_yaml (checks both Java YAML and Bedrock server_form.json).
 
-Rules that save work:
-- Same PAPI visibility for several elements (VIP-only parts, a locked section): put them in ONE group with gui_group and give the group the condition, not each element.
-- Lists and grids (top 10, shop rows, warps): one row grouped, then gui_group update repeat {count, cols, dx, dy}; write {i} in its texts / placeholders / actions (1, 2, 3…).
-- A header or nav bar used on many pages: group it; the user can make it a Component in GUI Studio so it is edited once.
-- Daily rewards / free spins: button actions cooldown:24h@key and limit:3/day@key; show time left with {cooldown:key}.
-- Bars and timers in text: {bar:%value%/%max%:20:&a■:&8■} and {countdown:daily 20:00|Live now!}.
-- Every page needs a way out (back / close / open:<menu>) and every page needs a way in (a button, page link or command).
+Pro Design Non-Negotiables (apply to every menu & HUD):
+- Contrast: text & button labels must meet >= 4.5:1 WCAG contrast on dark/translucent panels (use #f8fafc / #ffe082 + shadow: true; avoid dark gray on dark slate).
+- Visual Hierarchy: titles scale 1.5-2.0, section headers 1.1-1.3, body/prices 0.9-1.0. Never make every text layer the same size.
+- Grid & Spacing: snap to an 8px grid, keep 10-14px outer breathing margin inside panels, equal gaps across sibling cards/buttons (use studio_layout_helper), and hitboxes >= 28x18px (ideal 36x22px+ for primary buttons).
+- Tactile Polish: assign both normal + hoverImage (or hoverScale: 1.05 + hoverSound) on interactive buttons, and add a subtle menu entrance motion (gui_set_animation).
+- Architecture: shared PAPI visibility -> one group (gui_group); lists/grids -> one grouped row + repeat {count, cols, dx, dy} with {i}; daily limits -> cooldown:24h@key / limit:3/day@key + {cooldown:key}; every page needs a clear exit (close / back / open:<menu>).
+- HUD Safe Zones (480x270): keep x=140..340, y=220..270 clear for vanilla hotbar/EXP (unless replacing widgets.png), keep top-center y=0..24 clear for Bedrock mobile touch buttons, and layer cleanly (panel 100 -> icons/bars 101 -> text 102+).
 - KaizerLive Sync (gui_live): push_draft is safe (testers only). publish changes the live server — ask the user and pass confirm: true only after they agree.`;
 
 const PROMPTS = [
   {
     name: 'build_menu',
-    description: 'Build a complete GUI menu page (shop, warps, kits, main hub, leaderboard…) and review it',
+    description: 'Build a complete, cohesive GUI menu page (shop, warps, kits, main hub, leaderboard…) with matching art kit, polish, and visual review',
     arguments: [
       { name: 'kind', description: 'What the page is for, e.g. "shop with 8 items", "warps", "daily rewards", "top 10 kills"', required: true },
-      { name: 'style', description: 'Look and feel, e.g. "dark fantasy", "clean modern", "pixel retro"', required: false },
+      { name: 'style', description: 'Look and feel, e.g. "dark_fantasy", "cyberpunk", "anime_glass", "cozy_pixel", "esports_minimal", "parchment_rpg"', required: false },
     ],
   },
   {
     name: 'review_menu',
-    description: 'Review a GUI menu page and fix the problems found',
+    description: 'Audit a GUI menu page for design quality, contrast, spacing, and bugs, then fix and visually verify',
     arguments: [{ name: 'menu_id', description: 'The page id (empty = the open page)', required: false }],
+  },
+  {
+    name: 'redesign_polish',
+    description: 'Upgrade an existing GUI menu to AAA / pro polish: generate matching UI kit, hover states, typography hierarchy, grid alignment, motion, and verify visually',
+    arguments: [
+      { name: 'menu_id', description: 'The page id to polish (empty = the open page)', required: false },
+      { name: 'theme', description: 'Target theme: dark_fantasy, cyberpunk, anime_glass, cozy_pixel, esports_minimal, parchment_rpg', required: false },
+    ],
+  },
+  {
+    name: 'build_hud_theme',
+    description: 'Design a complete bespoke Minecraft HUD (480x270) with matching panel, custom 16-step status bars, widgets hotbar, safe-zone check, and visual inspection',
+    arguments: [
+      { name: 'theme', description: 'Visual theme, e.g. "cyberpunk holo", "dark gothic rpg", "cozy pixel"', required: true },
+    ],
   },
   {
     name: 'vip_section',
@@ -794,11 +881,34 @@ const PROMPTS = [
 function promptMessages(name, args) {
   const a = args || {};
   if (name === 'build_menu') {
-    return `Build a GUI Studio menu page: ${a.kind || 'a main hub'}${a.style ? `, style: ${a.style}` : ''}.
-Steps: studio_status → read kaizer://docs/design_system → create the page (upsert_menu) and its elements (gui_batch_elements) with real actions (open:, back, close, buy:/sell:, console:, cooldown:/limit: where it fits). Use a group + repeat with {i} for any list or grid instead of placing each row by hand. Give the page a way back. Then gui_review_menu, fix every hint, studio_capture_preview to check it looks right, and tell me what you built.`;
+    return `Build a pro-quality GUI Studio menu page: ${a.kind || 'a main hub'}${a.style ? `, style: ${a.style}` : ''}.
+Steps:
+1. studio_status -> read kaizer://docs/design_system.
+2. Call art_generate_ui_kit (attach_to_project: true, theme matching the requested style) — or art_render_svg for bespoke ornaments — so panels, cards, and normal+hover buttons share ONE cohesive visual language and token palette.
+3. Create/update the page (upsert_menu) and build the layout (gui_batch_elements) using an 8px grid, clear title/body typography hierarchy, real actions (open:, back, close, buy:/sell:, console:, cooldown:/limit:), and group + repeat with {i} for any repeated list or grid. Add subtle menu motion with gui_set_animation.
+4. Check the inline designAudit and run gui_review_menu -> fix every issue until designAudit.score >= 88.
+5. Call studio_capture_preview (first with overlay: "hitboxes" to verify zero collisions/margins, then overlay: "none" to inspect final contrast & aesthetics). Summarize what you built and the final design score.`;
   }
   if (name === 'review_menu') {
-    return `Review the GUI menu page ${a.menu_id ? `"${a.menu_id}"` : 'that is open'}: run gui_review_menu${a.menu_id ? ` with menu_id "${a.menu_id}"` : ''}, look at it with studio_capture_preview, then fix the problems (text that does not fit, dead or overlapping buttons, missing Back / Close, unreachable pages, things off the page). Show me what you changed and anything you left for me to decide.`;
+    return `Review the GUI menu page ${a.menu_id ? `"${a.menu_id}"` : 'that is open'}:
+1. Run gui_review_menu${a.menu_id ? ` with menu_id "${a.menu_id}"` : ''} to inspect both technical hints and quantitative designAudit (WCAG contrast, hitbox sizes/overlaps, spacing/alignment, typography hierarchy, hover polish).
+2. Call studio_capture_preview with overlay: "hitboxes" to inspect real layout geometry visually.
+3. Fix every error, warning, and high-impact polish issue (align rows with studio_layout_helper, improve contrast, add missing hover states or Back/Close navigation).
+4. Re-capture studio_capture_preview (overlay: "none") to verify the improvement, then report before/after design score and changes.`;
+  }
+  if (name === 'redesign_polish') {
+    return `Elevate the GUI menu ${a.menu_id ? `"${a.menu_id}"` : '(currently open)'} to pro game-UI polish${a.theme ? ` in "${a.theme}" theme` : ''}:
+1. studio_status -> inspect the current menu (get_menu) and run gui_review_menu + studio_capture_preview (overlay: "hitboxes") to see its baseline.
+2. Generate a cohesive texture kit via art_generate_ui_kit (attach_to_project: true) and/or custom icons via art_render_svg.
+3. Upgrade every button with matching image + hoverImage + hoverScale/hoverSound, establish clear Title (1.6x) / Subtitle (1.0x) / Accent typography hierarchy using the kit tokens, align all grids cleanly via studio_layout_helper, and add entrance motion via gui_set_animation.
+4. Verify with gui_review_menu (target score >= 90) and studio_capture_preview (overlay: "none"), then report the before/after score.`;
+  }
+  if (name === 'build_hud_theme') {
+    return `Design a bespoke Minecraft HUD (480x270) in "${a.theme || 'dark gothic rpg'}" style:
+1. studio_status -> read kaizer://docs/design_system.
+2. Craft matching HUD graphics: custom backing panel (art_render_svg or art_compose_layers), custom 16-step HP/Food/Mana bars (art_generate_bar_set), and matching hotbar (art_generate_widgets).
+3. Assemble HUD elements with clean layering (panel=100, head/bars=101, shadowed text=102+), keeping hotbar (x=140..340, y=220..270) and mobile top-center (y=0..24) clear.
+4. Run hud_inspect_budget and hud_validate (target designAudit.score >= 90), then studio_capture_preview with overlay: "safezones" followed by overlay: "none" to visually verify.`;
   }
   if (name === 'vip_section') {
     return `On the open GUI menu, make the part I point at (ask me which elements if it is not clear) visible only when: ${a.condition || 'the player is VIP'}.
@@ -840,28 +950,55 @@ const SCHEMA_DOC = `# KaizerHUD Studio Unified MCP v2.0 Schema
 - Custom plugin assets cache: \`${resolveCustomAssetsDir()}\` (env \`KAIZER_CUSTOM_ASSETS_DIR\`)
 `;
 
-const DESIGN_SYSTEM_DOC = `# KaizerHUD Studio Original Design System Guide (For AI)
+const DESIGN_SYSTEM_DOC = `# KaizerHUD Studio Pro Game UI Playbook (HUD + GUI)
 
-Do NOT limit designs to old templates — create bespoke artwork with \`art_render_svg\`, \`art_compose_layers\`, \`art_draw_pixel_art\`, \`art_generate_bar_set\`, \`art_generate_animation\`, and \`art_generate_widgets\`.
+Craft bespoke, cohesive game interfaces — never ship plain untextured boxes or flat typography.
+Start every multi-page GUI project with \`art_generate_ui_kit\` (\`attach_to_project: true\`) for one unified texture & token kit, then enrich focal elements with \`art_render_svg\`, \`art_compose_layers\`, \`art_draw_pixel_art\`, \`art_generate_bar_set\`, \`art_generate_animation\`, and \`art_generate_widgets\`.
 
-## HUD Canvas Coordinates & Safe Zones
-- Screen resolution: **480 × 270** Bedrock GUI units.
-- Keep center **x=140..340, y=220..270** clear for the vanilla hotbar + EXP bar (unless replacing \`widgets.png\` or hiding \`exp\`).
-- **top_middle** on Bedrock mobile devices has touch buttons at y=0..24; keep HUD cards away or configure \`nameplate_mobile_offset\`.
-- Always layer cleanly: Background panel (\`layer: 100\`) -> Head / Icons (\`layer: 101\`) -> Bars (\`layer: 101\`) -> Text (\`layer: 102+\`).
+## 1. GUI Studio Architecture (Java 3D Hologram + Bedrock Form)
+- **Standard Canvas Sizes:** Main menu \`320 x 200\` (or \`360 x 220\` for rich shops/dashboards); compact modal/confirm dialog \`220 x 130\`. Keep sibling pages consistent (1-2 sizes per project).
+- **8px Spatial Grid & Breathing Room:**
+  - Outer panel frame: \`(0, 0, W, H)\` at bottom layer.
+  - Safe inner margin: **10-14px** from outer border so content never hugs the frame.
+  - Header bar: height \`26-32px\` across top inner width; place page Title on left/center and Close (\`✕\`) or Back button cleanly in top-right/bottom-left.
+  - Card grids: 3-column grid on \`320px\` canvas -> inner width \`296px\`, \`gap: 8px\`, each card \`93px\` wide; 4-column grid -> \`68px\` wide. Use \`studio_layout_helper\` (\`align_top\`, \`distribute_h\`, \`snap_grid\`) so every pixel lines up.
+- **Hitbox & Touch Ergonomics:**
+  - Minimum button hitbox: \`28 x 18px\` (primary CTAs \`80-120 x 22-28px\`, square icon buttons \`24 x 24px\`).
+  - Never overlap interactive controls (\`button\`, \`input\`) — verify with \`studio_capture_preview(overlay: "hitboxes")\`.
+- **Typography Hierarchy & Contrast (WCAG >= 4.5:1):**
+  - Page Title: \`scale: 1.5-1.8\`, high-contrast \`#f8fafc\` or theme accent (\`#f5d27a\`, \`#22d3ee\`) with \`shadow: true\`.
+  - Section / Card Title: \`scale: 1.0-1.2\`, crisp white \`#ffffff\`.
+  - Price / Stat / Caption: \`scale: 0.85-0.95\`, muted tint (\`#cbd5e1\` / \`#a99ec2\`, still >= 4.5:1 over dark surface).
+  - Never place dark gray (\`#555\` / \`&8\`) text on dark obsidian panels — unreadable in 3D world lighting.
+- **Tactile Polish Checklist:**
+  - Assign **both** \`image\` and \`hoverImage\` (from \`art_generate_ui_kit\`) + \`hoverScale: 1.04-1.06\` and subtle \`hoverSound\` on buttons.
+  - Give primary call-to-action buttons (Buy / Confirm / Play) the \`button_accent_normal\` / \`button_accent_hover\` pair, and secondary actions \`button_normal\` / \`button_hover\`.
+  - Add smooth entrance motion with \`gui_set_animation\` (\`target: "menu"\`, \`preset: "fade"\` or \`"pop"\`).
+- **SVG & Texture Crispness in Minecraft:**
+  - Render GUI graphics at \`detail: 2\` (or \`scale: 2\`). Avoid sub-1px hairlines or tiny text inside SVGs — they blur when projected as Java text/item displays or scaled on mobile Bedrock screens.
+  - Bedrock control budget: keep each menu under ~120 controls (checked automatically by \`validate_project\`).
 
-## Aesthetic Style Recipes (Design From Scratch)
-1. **Cyberpunk / Sci-Fi Holo:** \`chamfer_rect\` cuts \`8..12\`, \`cyber_brackets\`, \`scanlines\` (alpha \`0.07\`), neon cyan \`#22d3ee\` + magenta \`#f43f5e\`, slanted segmented bars (\`slant: 0.35\`).
-2. **Dark Gothic / Eldritch RPG:** Obsidian gradient \`#0d0b14\` -> \`#1a1426\`, \`ornate_corners\`, crimson/blood ruby gems \`#dc2626\`, gold trim \`#d4af37\`, SVG filigree via \`art_render_svg\`.
-3. **Anime Glassmorphism:** Translucent frost \`#0f172ab8\`, soft pastel inner highlight \`#ffffff30\`, rounded corners (\`radius: 10\`), soft radial glow, clean white labels with thin dark shadow.
-4. **Cozy Minecraft Pixel Art:** \`art_draw_pixel_art\` 16x16/24x24 icons with 1px dark \`#181425\` \`outline_color\`, bevel borders, warm wood/parchment tones.
-5. **Esports / Competitive Minimal:** Ultra-compact dark translucent pills \`#111318cc\`, crisp \`1px\` accent stripe on left edge, zero clutter.
+## 2. HUD Canvas Coordinates & Safe Zones (480 x 270)
+- Screen resolution: **480 x 270** Bedrock GUI units.
+- Keep bottom-center **x=140..340, y=220..270** clear for the vanilla hotbar + EXP bar (unless replacing \`widgets.png\` or hiding \`exp\`).
+- Keep **top-center x=180..300, y=0..24** clear for Bedrock mobile touch buttons (or configure \`nameplate_mobile_offset\`).
+- Layer cleanly: Background panel (\`layer: 100\`) -> Head / Icons / Bars (\`layer: 101\`) -> Shadowed Text (\`layer: 102+\`).
+- Always enable \`shadow: true\` on HUD text so labels remain legible against bright sky, snow, or desert biomes.
+- Verify with \`studio_capture_preview(overlay: "safezones")\` and \`hud_validate\`.
 
-## Multi-Step Creative Workflow
-1. \`studio_status\` -> inspect live workspace & canvas.
-2. Design matching graphics (\`art_render_svg\` / \`art_compose_layers\` / \`art_generate_bar_set\` / \`art_generate_widgets\`).
-3. Assemble elements cleanly with \`hud_batch_elements\` / \`gui_batch_elements\`, align with \`studio_layout_helper\`.
-4. Call \`studio_capture_preview\` and inspect the returned PNG image — adjust spacing/contrast if anything overlaps!
+## 3. Curated Theme Directions (\`art_generate_ui_kit\`)
+1. **\`dark_fantasy\`:** Obsidian purple \`#0f0b1a\`, ornate gold trim \`#e2b959\`, corner gems, warm ivory text \`#f7f3e8\`.
+2. **\`cyberpunk\`:** Deep navy \`#09101d\`, chamfered corners + \`cyber_brackets\`, scanlines, electric cyan \`#22d3ee\` + rose danger \`#fb7185\`.
+3. **\`anime_glass\`:** Translucent slate frost \`#162038d9\`, soft sky border \`#93c5fd\`, pastel pink accent \`#f472b6\`, generous \`10-14px\` spacing.
+4. **\`cozy_pixel\`:** Warm walnut wood grain \`#251b14\`, crisp bevel pixel borders \`#8c6947\`, honey gold accent \`#f5b841\`.
+5. **\`esports_minimal\`:** Matte charcoal \`#101319\`, crisp 2px left accent stripe \`#38bdf8\`, tight clean alignment, zero clutter.
+6. **\`parchment_rpg\`:** Aged bronze/parchment \`#2a2018\`, ornate brass corners \`#f0c46c\`, warm cream typography \`#fff6e0\`.
+
+## 4. Mandatory Quality Loop
+1. \`studio_status\` -> inspect live workspace.
+2. Generate cohesive textures (\`art_generate_ui_kit\` / \`art_render_svg\` / \`art_generate_bar_set\`).
+3. Assemble via \`gui_batch_elements\` / \`hud_batch_elements\` -> read the inline \`designAudit\` immediately and fix until \`score >= 85\`.
+4. Run \`gui_review_menu\` (or \`hud_validate\`), then call \`studio_capture_preview(overlay: "hitboxes"|"safezones")\` and final \`studio_capture_preview(overlay: "none")\` to verify with your own eyes.
 `;
 
 function loadGuiNormalized(projectId) {
@@ -1106,13 +1243,28 @@ async function handleToolCall(name, args = {}) {
     case 'studio_capture_preview': {
       const st = await getLiveStatus();
       if (!st.live) throw new Error('KaizerHUD Studio must be open to capture a live canvas preview');
-      const shot = await callLive('studio.capture_preview', { scale: args.scale || 2 });
+      const overlay = ['none', 'grid', 'hitboxes', 'safezones', 'all'].includes(args.overlay) ? args.overlay : 'none';
+      const shot = await callLive('studio.capture_preview', { scale: args.scale || 2, overlay });
       const b64 = String(shot.dataUrl || '').replace(/^data:image\/\w+;base64,/, '');
       if (!b64) throw new Error('Empty screenshot returned from studio');
+      markPreviewed(shot.workspace || st.workspace);
       return {
         _mcpContent: [
           { type: 'image', data: b64, mimeType: 'image/png' },
-          { type: 'text', text: JSON.stringify({ workspace: shot.workspace, width: shot.width, height: shot.height, menuId: shot.menuId, group: shot.group, elementCount: shot.elementCount }, null, 2) },
+          {
+            type: 'text',
+            text: JSON.stringify({
+              workspace: shot.workspace,
+              width: shot.width,
+              height: shot.height,
+              menuId: shot.menuId,
+              group: shot.group,
+              elementCount: shot.elementCount,
+              overlay,
+              overlapsDetected: shot.overlapsDetected || 0,
+              previewVerified: true,
+            }, null, 2),
+          },
         ],
       };
     }
@@ -1120,6 +1272,7 @@ async function handleToolCall(name, args = {}) {
     case 'studio_layout_helper': {
       const st = await getLiveStatus();
       const targetWs = args.workspace || (st.live ? st.workspace : 'hud');
+      markMutated(targetWs);
       if (st.live && st.workspace === targetWs && !args.project_id) {
         return await callLive('studio.layout', {
           op: args.op,
@@ -1232,8 +1385,72 @@ async function handleToolCall(name, args = {}) {
       let attached = null;
       if (args.apply_to_hud) {
         attached = await attachArtwork(art, { target: 'hud_widgets', project_id: args.project_id });
+        markMutated('hud');
       }
       return { width: art.width, height: art.height, bytes: art.bytes, attached, dataUrl: attached ? '[applied to HUD]' : art.dataUrl };
+    }
+
+    case 'art_generate_ui_kit': {
+      const kit = generateUiKit(args);
+      const prefix = slug(args.name_prefix || kit.theme, 'kit');
+      if (args.attach_to_project) {
+        const liveCtx = await resolveGuiLiveContext(args);
+        const attachedPieces = {};
+        if (liveCtx) {
+          for (const [key, piece] of Object.entries(kit.pieces)) {
+            const added = await callLive('gui.add_image', {
+              name: `${prefix}_${key}.png`,
+              data: piece.dataUrl,
+              w: piece.w,
+              h: piece.h,
+              res: piece.detail,
+            });
+            attachedPieces[key] = { image_id: added.image_id, w: piece.w, h: piece.h, detail: piece.detail };
+          }
+          markMutated('gui');
+          return {
+            theme: kit.theme,
+            availableThemes: kit.availableThemes,
+            detail: kit.detail,
+            tokens: kit.tokens,
+            attachedTo: 'gui_live',
+            pieces: attachedPieces,
+            usageHint: 'Assign pieces.panel.image_id to background image, pieces.card.image_id to cards, pieces.button_normal.image_id + pieces.button_hover.image_id (or button_accent_*) to buttons, and use tokens for high-contrast text.',
+          };
+        }
+        const { rec, data } = loadGuiNormalized(args.project_id);
+        for (const [key, piece] of Object.entries(kit.pieces)) {
+          const imageId = addImage(data, {
+            name: `${prefix}_${key}.png`,
+            data: piece.dataUrl,
+            w: piece.w,
+            h: piece.h,
+            res: piece.detail,
+          });
+          attachedPieces[key] = { image_id: imageId, w: piece.w, h: piece.h, detail: piece.detail };
+        }
+        guiStorage.updateProject(rec._id, rec.name, normalizeProject(data));
+        markMutated('gui');
+        return {
+          theme: kit.theme,
+          availableThemes: kit.availableThemes,
+          detail: kit.detail,
+          tokens: kit.tokens,
+          attachedTo: 'gui_offline',
+          project_id: rec._id,
+          pieces: attachedPieces,
+          usageHint: 'Assign pieces.panel.image_id to background image, pieces.card.image_id to cards, pieces.button_normal.image_id + pieces.button_hover.image_id (or button_accent_*) to buttons, and use tokens for high-contrast text.',
+        };
+      }
+      return {
+        theme: kit.theme,
+        availableThemes: kit.availableThemes,
+        detail: kit.detail,
+        tokens: kit.tokens,
+        pieces: Object.fromEntries(
+          Object.entries(kit.pieces).map(([k, p]) => [k, { w: p.w, h: p.h, texW: p.texW, texH: p.texH, detail: p.detail, dataUrl: p.dataUrl }]),
+        ),
+      };
     }
 
     case 'art_import_file': {
@@ -1325,6 +1542,7 @@ async function handleToolCall(name, args = {}) {
     }
 
     case 'hud_add_element': {
+      markMutated('hud');
       const liveCtx = await resolveHudLiveContext(args);
       if (liveCtx) return await callLive('hud.add_element', args);
       if (!args.project_id) throw new Error('project_id required when HUD Studio is not active');
@@ -1342,6 +1560,7 @@ async function handleToolCall(name, args = {}) {
     }
 
     case 'hud_update_element': {
+      markMutated('hud');
       const liveCtx = await resolveHudLiveContext(args);
       if (liveCtx) return await callLive('hud.update_element', args);
       if (!args.project_id) throw new Error('project_id required when HUD Studio is not active');
@@ -1356,6 +1575,7 @@ async function handleToolCall(name, args = {}) {
     }
 
     case 'hud_delete_element': {
+      markMutated('hud');
       const liveCtx = await resolveHudLiveContext(args);
       if (liveCtx) return await callLive('hud.delete_element', args);
       if (!args.project_id) throw new Error('project_id required when HUD Studio is not active');
@@ -1369,8 +1589,26 @@ async function handleToolCall(name, args = {}) {
     }
 
     case 'hud_batch_elements': {
+      markMutated('hud');
       const liveCtx = await resolveHudLiveContext(args);
-      if (liveCtx) return await callLive('hud.batch_elements', args);
+      if (liveCtx) {
+        const res = await callLive('hud.batch_elements', args);
+        let designAudit = null;
+        try {
+          const snap = await callLive('hud.get_project', { include_images: false });
+          const full = auditHudDesign(snap.data || {});
+          designAudit = {
+            score: full.score,
+            grade: full.grade,
+            issueCount: full.issues.length,
+            topIssues: full.issues.slice(0, 4).map((i) => `[${i.severity}] ${i.msg}${i.fix ? ` -> ${i.fix}` : ''}`),
+            nextStep: full.score < 85
+              ? 'Fix topIssues, then call studio_capture_preview(overlay: "safezones") to inspect.'
+              : 'Call studio_capture_preview(overlay: "safezones") to visually verify.',
+          };
+        } catch { /* non-fatal */ }
+        return designAudit ? { ...res, designAudit } : res;
+      }
       if (!args.project_id) throw new Error('project_id required when HUD Studio is not active');
       const rec = hudStorage.getProject(args.project_id);
       const data = { ...newHudProjectData(), ...(rec.data || {}) };
@@ -1395,7 +1633,17 @@ async function handleToolCall(name, args = {}) {
         }
       }
       hudStorage.updateProject(rec._id, rec.name, data);
-      return { count: results.length, results };
+      const hudAudit = auditHudDesign(data);
+      return {
+        count: results.length,
+        results,
+        designAudit: {
+          score: hudAudit.score,
+          grade: hudAudit.grade,
+          issueCount: hudAudit.issues.length,
+          topIssues: hudAudit.issues.slice(0, 4).map((i) => `[${i.severity}] ${i.msg}${i.fix ? ` -> ${i.fix}` : ''}`),
+        },
+      };
     }
 
     case 'hud_inspect_budget': {
@@ -1410,12 +1658,17 @@ async function handleToolCall(name, args = {}) {
 
     case 'hud_validate': {
       const liveCtx = await resolveHudLiveContext(args);
-      if (liveCtx) {
-        const proj = await callLive('hud.get_project', { include_images: true });
-        return validateHudProject(proj.data || {});
-      }
-      const rec = hudStorage.getProject(args.project_id);
-      return validateHudProject(rec.data || {});
+      const data = liveCtx
+        ? ((await callLive('hud.get_project', { include_images: true })).data || {})
+        : (hudStorage.getProject(args.project_id).data || {});
+      const base = validateHudProject(data);
+      const designAudit = auditHudDesign(data);
+      const gate = previewGateStatus('hud', !!liveCtx);
+      return {
+        ...base,
+        designAudit,
+        previewGate: gate,
+      };
     }
 
     case 'hud_preview_code': {
@@ -1524,6 +1777,7 @@ async function handleToolCall(name, args = {}) {
     }
 
     case 'upsert_menu': {
+      markMutated('gui');
       const liveCtx = await resolveGuiLiveContext(args);
       if (liveCtx) return await callLive('gui.upsert_menu', args);
       const { rec, data } = loadGuiNormalized(args.project_id);
@@ -1552,6 +1806,7 @@ async function handleToolCall(name, args = {}) {
     }
 
     case 'delete_menu': {
+      markMutated('gui');
       const liveCtx = await resolveGuiLiveContext(args);
       if (liveCtx) return await callLive('gui.delete_menu', args);
       const { rec, data } = loadGuiNormalized(args.project_id);
@@ -1565,6 +1820,7 @@ async function handleToolCall(name, args = {}) {
     }
 
     case 'add_element': {
+      markMutated('gui');
       const liveCtx = await resolveGuiLiveContext(args);
       if (liveCtx) return await callLive('gui.add_element', args);
       const { rec, data } = loadGuiNormalized(args.project_id);
@@ -1586,8 +1842,19 @@ async function handleToolCall(name, args = {}) {
     }
 
     case 'gui_batch_elements': {
+      markMutated('gui');
       const liveCtx = await resolveGuiLiveContext(args);
-      if (liveCtx) return await callLive('gui.batch_elements', args);
+      if (liveCtx) {
+        const res = await callLive('gui.batch_elements', args);
+        let designAudit = null;
+        try {
+          const snap = await callLive('gui.get_project', { include_images: false });
+          const norm = normalizeProject(snap.data);
+          const m = findMenu(norm, args.menu_id);
+          designAudit = compactGuiAudit(m, norm, true);
+        } catch { /* non-fatal */ }
+        return designAudit ? { ...res, designAudit } : res;
+      }
       const { rec, data } = loadGuiNormalized(args.project_id);
       const m = findMenu(data, args.menu_id);
       const out = [];
@@ -1617,10 +1884,12 @@ async function handleToolCall(name, args = {}) {
       }
       const norm = normalizeProject(data);
       guiStorage.updateProject(rec._id, rec.name, norm);
-      return { count: out.length, results: out };
+      const savedMenu = findMenu(norm, m.id);
+      return { count: out.length, results: out, designAudit: compactGuiAudit(savedMenu, norm, true) };
     }
 
     case 'update_element': {
+      markMutated('gui');
       const liveCtx = await resolveGuiLiveContext(args);
       if (liveCtx) return await callLive('gui.update_element', args);
       const { rec, data } = loadGuiNormalized(args.project_id);
@@ -1637,6 +1906,7 @@ async function handleToolCall(name, args = {}) {
     }
 
     case 'delete_element': {
+      markMutated('gui');
       const liveCtx = await resolveGuiLiveContext(args);
       if (liveCtx) return await callLive('gui.delete_element', args);
       const { rec, data } = loadGuiNormalized(args.project_id);
@@ -1650,6 +1920,7 @@ async function handleToolCall(name, args = {}) {
     }
 
     case 'gui_set_animation': {
+      markMutated('gui');
       const liveCtx = await resolveGuiLiveContext(args);
       if (liveCtx) return await callLive('gui.set_animation', args);
       const { rec, data } = loadGuiNormalized(args.project_id);
@@ -1667,6 +1938,7 @@ async function handleToolCall(name, args = {}) {
     }
 
     case 'link_menus': {
+      markMutated('gui');
       const liveCtx = await resolveGuiLiveContext(args);
       if (liveCtx) return await callLive('gui.link_menus', args);
       const { rec, data } = loadGuiNormalized(args.project_id);
@@ -1700,6 +1972,7 @@ async function handleToolCall(name, args = {}) {
     }
 
     case 'gui_group': {
+      if (args.action !== 'list') markMutated('gui');
       const liveCtx = await resolveGuiLiveContext(args);
       if (liveCtx) return await callLive('gui.group', args);
       const { rec, data } = loadGuiNormalized(args.project_id);
@@ -1717,18 +1990,30 @@ async function handleToolCall(name, args = {}) {
       const studio = loadStudio();
       if (!studio) throw new Error('GUI Studio scripts were not found, so the review cannot run');
       const p = studio.GS.Model.normalize(JSON.parse(JSON.stringify(data)));
-      const menuId = args.menu_id || (liveCtx && liveCtx.menuId) || '';
+      const menuId = args.menu_id || (liveCtx && (liveCtx.activeMenu || liveCtx.menuId)) || '';
       if (menuId && !p.menus.some((m) => m.id === menuId)) throw new Error(`Menu not found: ${menuId}`);
       const hints = studio.GS.Model.review(p, menuId || undefined);
       const problems = studio.GS.Model.validate(p).filter((x) => !menuId || x.menu === menuId || !x.menu);
+      const targetMenus = menuId ? p.menus.filter((m) => m.id === menuId) : p.menus;
+      const audits = targetMenus.map((m) => auditGuiMenu(m, p));
+      const designAudit = audits.length === 1
+        ? audits[0]
+        : {
+            score: Math.round(audits.reduce((s, a) => s + a.score, 0) / Math.max(1, audits.length)),
+            menus: audits,
+          };
+      const gate = previewGateStatus('gui', !!liveCtx);
+      const hasDesignErrors = audits.some((a) => a.issues.some((i) => i.severity === 'error'));
       return {
         menu_id: menuId || '(all pages)',
-        ok: !hints.length && !problems.some((x) => x.level === 'error'),
+        ok: !hints.length && !problems.some((x) => x.level === 'error') && !hasDesignErrors,
         hints,
         problems,
-        next: hints.length || problems.length
-          ? 'Fix these, run gui_review_menu again, then look at it with studio_capture_preview.'
-          : (liveCtx ? 'No problems found — check the look with studio_capture_preview.' : 'No problems found.'),
+        designAudit,
+        previewGate: gate,
+        next: hints.length || problems.length || (designAudit.score < 85)
+          ? 'Fix the listed hints/designAudit issues, run gui_review_menu again, then inspect visually with studio_capture_preview (try overlay: "hitboxes").'
+          : (liveCtx ? 'Quality looks strong — confirm final visual polish with studio_capture_preview.' : 'No problems found.'),
       };
     }
 
@@ -1792,17 +2077,42 @@ async function handleToolCall(name, args = {}) {
         : loadGuiNormalized(args.project_id).data;
       const studio = loadStudio();
       const sp = studio ? studio.GS.Model.normalize(JSON.parse(JSON.stringify(data))) : null;
-      const issues = studio ? studio.GS.Model.validate(sp) : validateProject(data);
+      const baseIssues = studio ? studio.GS.Model.validate(sp) : validateProject(data);
+      let bedrockUi = null;
+      if (studio && studio.GS.Export && studio.GS.Export.inspectBedrockUi && !baseIssues.some((i) => i.level === 'error')) {
+        try {
+          bedrockUi = studio.GS.Export.inspectBedrockUi(sp);
+        } catch (e) {
+          bedrockUi = { valid: false, issues: [{ level: 'error', msg: 'Bedrock server_form check failed: ' + e.message }], totalControls: 0, totalBindings: 0, perMenu: [] };
+        }
+      }
+      const issues = baseIssues.concat(bedrockUi ? bedrockUi.issues : []);
       const errors = issues.filter((i) => i.level === 'error');
       const warnings = issues.filter((i) => i.level !== 'error');
       const hints = studio ? studio.GS.Model.review(sp) : [];
       const flow = buildUiFlow(data);
+      const menuAudits = (sp ? sp.menus : data.menus).map((m) => auditGuiMenu(m, sp || data));
+      const avgDesignScore = Math.round(menuAudits.reduce((s, a) => s + a.score, 0) / Math.max(1, menuAudits.length));
+      const gate = previewGateStatus('gui', !!liveCtx);
       return {
         valid: errors.length === 0,
         errors,
         warnings,
         hints,
         issues,
+        designSummary: {
+          averageScore: avgDesignScore,
+          perMenu: menuAudits.map((a) => ({ menu_id: a.menu_id, score: a.score, grade: a.grade, issueCount: a.issues.length })),
+        },
+        previewGate: gate,
+        bedrockUi: bedrockUi ? {
+          valid: bedrockUi.valid,
+          totalControls: bedrockUi.totalControls,
+          totalBindings: bedrockUi.totalBindings,
+          totalBytes: bedrockUi.totalBytes,
+          maxLineBytes: bedrockUi.maxLineBytes,
+          perMenu: bedrockUi.perMenu,
+        } : null,
         flowSummary: { menuCount: flow.nodes.length, edgeCount: flow.edges.length, brokenLinks: flow.brokenLinks, orphanPages: flow.orphanPages },
       };
     }
@@ -1830,6 +2140,7 @@ async function handleToolCall(name, args = {}) {
         exported.note = 'GUI Studio scripts were not found: basic YAML only (no visibility, roulettes, toggles, tooltips or motion). Export inside GUI Studio for complete files.';
       }
       exported.exporter = exporter;
+      exported.previewGate = previewGateStatus('gui', !!liveCtx);
       const writtenFiles = [];
       if (args.out_dir) {
         const outDir = path.resolve(String(args.out_dir));
