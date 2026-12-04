@@ -53,6 +53,22 @@ java:
 
 bedrock:
   enabled: true
+  # Built-in MoreRows for Bedrock (1/2/4/5-row chests resized cleanly via KaizerHUD Studio's ui/chest_screen.json).
+  # Replaces standalone GeyserMoreRows so there is zero chest_screen.json conflict. Requires PacketEvents.
+  more-rows: true
+  # Universal ITEM_DISPLAY furniture/cosmetic bridge for Bedrock (works with IA, Nexo, Oraxen, CraftEngine, etc.).
+  # Auto-yields if CraftEngine Bedrock Extension or GeyserDisplayEntity is already loaded on Geyser.
+  display-bridge: true
+  auto-detect-conflicts: true
+  # Keep custom thrown tridents visible to Bedrock (Geyser) players when Java item plugins hide
+  # the thrown trident entity to replace it with an ITEM_DISPLAY (which Geyser does not render yet).
+  # Java players are untouched. Requires PacketEvents.
+  fix-thrown-tridents: true
+  # Vertical and axial pull-back offsets (in blocks) for the Bedrock 3D thrown-trident proxy.
+  # Can also be tuned live in-game without restart via /kcore trident y <num> and /kcore trident back <num>.
+  trident-y-offset: 2.55
+  trident-back-offset: 0.85
+  trident-debug: false
 
 # Bedrock HUD (the bars and texts from HUD Studio are in hud/hud.yml). It goes out as the title; the map below as the
 # subtitle. KaizerCore owns both, so nothing else should send Bedrock HUD data (remove KaizerMultiBar).

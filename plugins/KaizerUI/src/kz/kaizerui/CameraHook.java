@@ -435,8 +435,9 @@ final class CameraHook {
 
         static void hideHands(Player player, int heldSlot) {
             // player inventory window 0: hotbar = slots 36..44, off hand = 45
-            PacketEvents.getAPI().getPlayerManager().sendPacket(player, new WrapperPlayServerSetSlot(0, 0, 36 + heldSlot, ItemStack.EMPTY));
-            PacketEvents.getAPI().getPlayerManager().sendPacket(player, new WrapperPlayServerSetSlot(0, 0, 45, ItemStack.EMPTY));
+            // silently: the minimap would otherwise put its map into the emptied off hand
+            PacketEvents.getAPI().getPlayerManager().sendPacketSilently(player, new WrapperPlayServerSetSlot(0, 0, 36 + heldSlot, ItemStack.EMPTY));
+            PacketEvents.getAPI().getPlayerManager().sendPacketSilently(player, new WrapperPlayServerSetSlot(0, 0, 45, ItemStack.EMPTY));
         }
     }
 }

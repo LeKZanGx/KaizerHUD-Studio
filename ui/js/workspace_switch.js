@@ -18,13 +18,13 @@
         document.head.appendChild(st);
     }
 
-    async function goGui() {
+    async function goWorkspace(target, label) {
         const dirty = document.body.classList.contains('is-dirty');
         if (dirty) {
             const ask = window.kzConfirm || (m => Promise.resolve(window.confirm(m)));
-            if (!(await ask('You have unsaved HUD changes.\n\nSwitch to GUI Studio anyway? (Save first with Ctrl+S to keep them.)'))) return;
+            if (!(await ask(`You have unsaved HUD changes.\n\nSwitch to ${label} anyway? (Save first with Ctrl+S to keep them.)`))) return;
         }
-        window.location.href = 'gui.html';
+        window.location.href = target;
     }
 
     function init() {
@@ -35,15 +35,17 @@
         sw.className = 'ws-switch';
         sw.id = 'ws-switch';
         sw.title = 'Workspace';
-        sw.innerHTML = '<button data-ws="hud" class="active" title="HUD editor">HUD</button><button data-ws="gui" title="GUI Studio — cursor menus for Java + Bedrock">GUI</button>';
+        sw.innerHTML = '<button data-ws="hud" class="active" title="HUD editor">HUD</button><button data-ws="gui" title="GUI Studio — cursor menus for Java + Bedrock">GUI</button><button data-ws="j2b" title="J2B Pack Converter — Java to Bedrock resource packs & Geyser mappings">J2B</button>';
         sw.addEventListener('mousedown', e => e.stopPropagation());
         sw.addEventListener('click', e => {
             const b = e.target.closest('[data-ws]');
-            if (b && b.dataset.ws === 'gui') goGui();
+            if (!b) return;
+            if (b.dataset.ws === 'gui') goWorkspace('gui.html', 'GUI Studio');
+            else if (b.dataset.ws === 'j2b') goWorkspace('j2b.html', 'J2B Pack Converter');
         });
         left.appendChild(sw);
 
-        // File menu: "Switch to GUI Studio"
+        // File menu: "Switch to GUI Studio" & "Switch to J2B Converter"
         const exitBtn = document.querySelector('.menu[data-menu="file"] [data-cmd="exit"]');
         if (exitBtn && !document.querySelector('[data-ws-item]')) {
             const item = document.createElement('button');
@@ -51,9 +53,18 @@
             item.innerHTML = '<span>Switch to GUI Studio</span><kbd></kbd>';
             item.addEventListener('click', () => {
                 document.querySelectorAll('.menu.open').forEach(m => m.classList.remove('open'));
-                goGui();
+                goWorkspace('gui.html', 'GUI Studio');
             });
             exitBtn.parentNode.insertBefore(item, exitBtn);
+
+            const j2bItem = document.createElement('button');
+            j2bItem.setAttribute('data-ws-item-j2b', '');
+            j2bItem.innerHTML = '<span>Switch to J2B Pack Converter</span><kbd></kbd>';
+            j2bItem.addEventListener('click', () => {
+                document.querySelectorAll('.menu.open').forEach(m => m.classList.remove('open'));
+                goWorkspace('j2b.html', 'J2B Pack Converter');
+            });
+            exitBtn.parentNode.insertBefore(j2bItem, exitBtn);
         }
     }
 

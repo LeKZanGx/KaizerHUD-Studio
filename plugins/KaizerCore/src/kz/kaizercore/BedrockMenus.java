@@ -45,8 +45,12 @@ final class BedrockMenus {
     boolean available() { return bridge != null; }
 
     boolean isBedrock(Player p) {
+        return p != null && isBedrock(p.getUniqueId());
+    }
+
+    boolean isBedrock(UUID id) {
         try {
-            return bridge != null && bridge.isBedrock(p.getUniqueId());
+            return bridge != null && id != null && bridge.isBedrock(id);
         } catch (Throwable t) {
             return false;
         }

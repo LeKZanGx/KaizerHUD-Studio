@@ -1,0 +1,6 @@
+id: kaizerextension
+name: KaizerExtension
+main: kz.kaizerextension.KaizerExtension
+api: 2.12.0
+version: ${project.version}
+authors: [KaizerMC]

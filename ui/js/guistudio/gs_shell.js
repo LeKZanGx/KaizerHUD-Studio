@@ -297,10 +297,10 @@
     }
 
     /* ───────────── workspace switch ───────────── */
-    async function toHud() {
-        if (!(await confirmDiscard('Switch to the HUD editor'))) return;
+    async function toWorkspace(target, label) {
+        if (!(await confirmDiscard(`Switch to ${label}`))) return;
         Doc.dirty = false; // already confirmed
-        window.location.href = 'index.html';
+        window.location.href = target;
     }
 
     /* ───────────── commands ───────────── */
@@ -311,7 +311,8 @@
         'save-as': () => save(true),
         'projects-folder': () => B.openFolder().catch(err => GS.toast(err.message, 'error')),
         'export': exportDialog,
-        'to-hud': toHud,
+        'to-hud': () => toWorkspace('index.html', 'the HUD editor'),
+        'to-j2b': () => toWorkspace('j2b.html', 'J2B Pack Converter'),
         'exit': () => appWindow ? appWindow.close() : null,
         'undo': () => E.undo(),
         'redo': () => E.redo(),
@@ -395,7 +396,9 @@
         $('#gs-zoom').addEventListener('click', () => E.zoomFit());
         $('#ws-switch').addEventListener('click', (e) => {
             const b = e.target.closest('[data-ws]');
-            if (b && b.dataset.ws === 'hud') toHud();
+            if (!b) return;
+            if (b.dataset.ws === 'hud') toWorkspace('index.html', 'the HUD editor');
+            else if (b.dataset.ws === 'j2b') toWorkspace('j2b.html', 'J2B Pack Converter');
         });
     }
 

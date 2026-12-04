@@ -133,6 +133,63 @@ final class CoreCommand implements TabExecutor {
                         + " &8· &7drafts: &f" + (ls == null ? 0 : ls.draftCount())
                         + " &8· &7pack signature: &f" + (plugin.studio() == null || plugin.studio().packSignature.isEmpty() ? "none (export once)" : plugin.studio().packSignature)));
             }
+            case "trident" -> {
+                if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
+                double curY = plugin.bedrockTridentYOffset();
+                double curBack = plugin.bedrockTridentBackOffset();
+                boolean curDbg = plugin.bedrockTridentDebug();
+                if (args.length >= 2) {
+                    String op = args[1].toLowerCase(Locale.ROOT);
+                    switch (op) {
+                        case "y" -> {
+                            if (args.length < 3) {
+                                sender.sendMessage(Texts.component("&7Usage: &f/" + label + " trident y <blocks> &7(now &f" + curY + "&7)"));
+                                return true;
+                            }
+                            double v = Math.max(-5.0, Math.min(8.0, parse(args[2], curY)));
+                            plugin.setBedrockTridentOffsets(v, curBack, curDbg);
+                            sender.sendMessage(Texts.component("&aBedrock trident Y offset set to &f" + v + "&a (live-updated)."));
+                            return true;
+                        }
+                        case "back" -> {
+                            if (args.length < 3) {
+                                sender.sendMessage(Texts.component("&7Usage: &f/" + label + " trident back <blocks> &7(now &f" + curBack + "&7)"));
+                                return true;
+                            }
+                            double v = Math.max(-3.0, Math.min(4.0, parse(args[2], curBack)));
+                            plugin.setBedrockTridentOffsets(curY, v, curDbg);
+                            sender.sendMessage(Texts.component("&aBedrock trident back offset set to &f" + v + "&a (live-updated)."));
+                            return true;
+                        }
+                        case "debug" -> {
+                            boolean next = !curDbg;
+                            plugin.setBedrockTridentOffsets(curY, curBack, next);
+                            sender.sendMessage(Texts.component("&7Bedrock trident debug logging: " + (next ? "&aon" : "&coff")));
+                            return true;
+                        }
+                        case "reset" -> {
+                            plugin.setBedrockTridentOffsets(BedrockTridentFix.DEFAULT_Y_OFFSET, BedrockTridentFix.DEFAULT_BACK_OFFSET, false);
+                            sender.sendMessage(Texts.component("&aBedrock trident offsets reset to &fy=" + BedrockTridentFix.DEFAULT_Y_OFFSET + " back=" + BedrockTridentFix.DEFAULT_BACK_OFFSET + "&a."));
+                            return true;
+                        }
+                        default -> {
+                            sender.sendMessage(Texts.component("&b/" + label + " trident &7[y <num>|back <num>|debug|reset]"));
+                            return true;
+                        }
+                    }
+                }
+                BedrockTridentFix tf = plugin.tridentFix();
+                List<String> active = tf == null ? List.of() : tf.statusLines();
+                StringBuilder sb = new StringBuilder("&bBedrock Trident Proxy: ")
+                        .append(tf != null && tf.active() ? "&aon" : "&coff")
+                        .append(" &8· &7y=&f").append(curY)
+                        .append(" &7back=&f").append(curBack)
+                        .append(" &7debug=&f").append(curDbg ? "on" : "off")
+                        .append(" &8· &7active=&f").append(active.size());
+                for (String line : active) sb.append("\n&7  ").append(line);
+                sb.append("\n&7Live tune: &f/").append(label).append(" trident y <num> &8| &f/").append(label).append(" trident back <num> &8| &f/").append(label).append(" trident debug");
+                sender.sendMessage(Texts.component(sb.toString()));
+            }
             default -> usage(sender, label);
         }
         return true;
@@ -207,7 +264,9 @@ final class CoreCommand implements TabExecutor {
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         List<String> out = new ArrayList<>();
         if (args.length == 1 && !command.getName().equalsIgnoreCase("kzbos")) {
-            for (String s : List.of("open", "close", "fov", "speed", "hud", "minimap", "list", "reload", "link", "unlink", "live")) if (s.startsWith(args[0].toLowerCase(Locale.ROOT))) out.add(s);
+            for (String s : List.of("open", "close", "fov", "speed", "hud", "minimap", "trident", "list", "reload", "link", "unlink", "live")) if (s.startsWith(args[0].toLowerCase(Locale.ROOT))) out.add(s);
+        } else if (args.length == 2 && args[0].equalsIgnoreCase("trident")) {
+            for (String s : List.of("y", "back", "debug", "reset")) if (s.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(s);
         } else if (command.getName().equalsIgnoreCase("kzbos") || (args.length == 2 && args[0].equalsIgnoreCase("hud"))) {
             String a = args[args.length - 1].toLowerCase(Locale.ROOT);
             if (args.length == (command.getName().equalsIgnoreCase("kzbos") ? 1 : 2))

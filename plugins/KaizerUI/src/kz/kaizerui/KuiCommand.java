@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** /kui open|close|list|reload|fov|speed|link|unlink|live */
+/** /kui open|close|list|reload|fov|speed|minimap|link|unlink|live */
 final class KuiCommand implements TabExecutor {
     private final KaizerUIPlugin plugin;
 
@@ -45,6 +45,7 @@ final class KuiCommand implements TabExecutor {
                 for (Player p : Bukkit.getOnlinePlayers()) if (plugin.java().isOpen(p)) plugin.close(p);
                 int n = plugin.reloadAll();
                 if (plugin.liveSync() != null) plugin.liveSync().start();
+                if (plugin.minimap() != null) plugin.minimap().reload();
                 sender.sendMessage(plugin.msg("reloaded", "%count%", String.valueOf(n)));
             }
             case "fov" -> {
@@ -74,6 +75,35 @@ final class KuiCommand implements TabExecutor {
                 double v = Math.max(0.2, Math.min(5, parse(args[1], 1)));
                 plugin.setSpeed(p, v);
                 sender.sendMessage(plugin.msg("speed-set", "%speed%", String.valueOf(v)));
+            }
+            case "minimap" -> {
+                if (!(sender instanceof Player p)) { sender.sendMessage(plugin.msg("players-only")); return true; }
+                Minimap mm = plugin.minimap();
+                if (mm == null || mm.settings() == null || !mm.settings().enabled()) {
+                    sender.sendMessage(Texts.component("&cThe minimap is off on this server."
+                            + (admin ? " &7Set &fminimap.enabled: true&7 in config.yml, then &f/" + label + " reload&7." : "")));
+                    return true;
+                }
+                if (args.length >= 2 && args[1].equalsIgnoreCase("status")) {
+                    for (String line : mm.status(p)) sender.sendMessage(Texts.component(line));
+                    return true;
+                }
+                if (!sender.hasPermission("kaizerui.minimap")) { sender.sendMessage(plugin.msg("no-permission")); return true; }
+                boolean on = args.length >= 2 ? !args[1].equalsIgnoreCase("off") : !mm.isOn(p);
+                mm.setOn(p, on);
+                sender.sendMessage(Texts.component(on
+                        ? "&aMinimap on. &7It shows in your off hand while that hand is empty."
+                        : "&7Minimap off. &f/" + label + " minimap&7 turns it back on."));
+            }
+            case "maptest" -> {
+                if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
+                if (!(sender instanceof Player p)) { sender.sendMessage(plugin.msg("players-only")); return true; }
+                Minimap mm = plugin.minimap();
+                if (mm == null || !mm.running()) { sender.sendMessage(Texts.component("&cTurn the minimap on first (minimap.enabled: true, /" + label + " reload).")); return true; }
+                String mode = args.length >= 2 ? args[1].toLowerCase(Locale.ROOT) : "both";
+                if (!List.of("on", "grid", "both", "off").contains(mode)) { sender.sendMessage(Texts.component("&7/" + label + " maptest <on|off> [blocks per cell 1-4]")); return true; }
+                int step = args.length >= 3 ? (int) parse(args[2], 2) : 2;
+                sender.sendMessage(Texts.component(mm.test.set(p, mode, step)));
             }
             case "link" -> {
                 if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
@@ -126,6 +156,7 @@ final class KuiCommand implements TabExecutor {
                 + "&b/" + label + " close [player] &7— close it\n"
                 + "&b/" + label + " fov <degrees> &7— size menus for your FOV\n"
                 + "&b/" + label + " speed <x> &7— cursor speed\n"
+                + "&b/" + label + " minimap [on|off|status] &7— the map in your off hand\n"
                 + "&b/" + label + " list &7| &b/" + label + " reload\n"
                 + "&b/" + label + " link &7| &b/" + label + " unlink &7| &b/" + label + " live &7— KaizerHUD Studio Live Sync"));
     }
@@ -134,7 +165,11 @@ final class KuiCommand implements TabExecutor {
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         List<String> out = new ArrayList<>();
         if (args.length == 1) {
-            for (String s : List.of("open", "close", "fov", "speed", "list", "reload", "link", "unlink", "live")) if (s.startsWith(args[0].toLowerCase(Locale.ROOT))) out.add(s);
+            for (String s : List.of("open", "close", "fov", "speed", "minimap", "maptest", "list", "reload", "link", "unlink", "live")) if (s.startsWith(args[0].toLowerCase(Locale.ROOT))) out.add(s);
+        } else if (args.length == 2 && args[0].equalsIgnoreCase("maptest")) {
+            for (String s : List.of("on", "off")) if (s.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(s);
+        } else if (args.length == 2 && args[0].equalsIgnoreCase("minimap")) {
+            for (String s : List.of("on", "off", "status")) if (s.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("open")) {
             for (MenuDef m : plugin.menus()) if (m.id.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(m.id);
         } else if ((args.length == 3 && args[0].equalsIgnoreCase("open")) || (args.length == 2 && args[0].equalsIgnoreCase("close"))) {

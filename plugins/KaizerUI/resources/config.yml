@@ -51,6 +51,52 @@ java:
 bedrock:
   enabled: true
 
+# Minimap: a map of the area around the player, drawn by the server, in their off hand while that hand is empty.
+# The map is only on the player's screen (never a real item): it can't be dropped, stored or lost, and anything
+# the player puts in the off hand shows normally. Needs PacketEvents. Not on Folia. Players: /kui minimap [on|off].
+minimap:
+  enabled: false
+  java: true
+  bedrock: true
+  # On for players who never used /kui minimap
+  default-on: true
+  # Blocks per map pixel: 1 = 128 x 128 blocks around the player, 2 = 256, 4 = 512
+  zoom: 1
+  # How often the picture and the arrow update (ticks, 20 = 1 second)
+  image-interval-ticks: 10
+  arrow-interval-ticks: 2
+  # Chunks drawn per tick for all players together (more = the map fills in faster, costs more TPS).
+  # Only loaded chunks are drawn; the map never loads chunks.
+  chunks-per-tick: 8
+  # Redraw a chunk after this many seconds (blocks broken / placed by players redraw it sooner)
+  refresh-seconds: 30
+  # Show other players nearby as blue markers
+  show-players: false
+  # Only in these worlds (empty = every world)
+  worlds: []
+  # Skip worlds with a roof (the Nether): a map from above shows only the roof
+  skip-ceiling-worlds: true
+  # Map number used for the minimap on players' clients (pick another if a plugin uses it)
+  map-id: 2000000000
+  item-name: "Minimap"
+  # Bedrock: KaizerUI writes plugins/KaizerUI/bedrock/KaizerUI_minimap.mcpack, which moves the off-hand map
+  # to a corner of the screen (Geyser on this server hands it out at join; on a proxy copy it into Geyser's packs).
+  # Change these, /kui reload, then rejoin on Bedrock to see the new place.
+  bedrock-pack:
+    # false = Bedrock players still get the map, in the game's own off-hand place (no pack is sent)
+    enabled: true
+    # added to the normal off-hand map place: x = left (-) / right (+), y = down (-) / up (+), z = nearer (-) / further (+)
+    position: [0, 10, 0]
+    # added to the normal off-hand map angle (degrees)
+    rotation: [0, 0, 0]
+    # size of the arm and map (the game's own off-hand map is 0.75)
+    scale: 0.6
+    # hide the arm that holds the map (try it: if the map goes away too, set it back to false)
+    hide-arm: false
+  # Test only: a live map on the Bedrock HUD (/kui maptest). true sends Bedrock players one more pack
+  # (KaizerUI_maptest.mcpack) at their next join; leave false on a live server.
+  map-test: false
+
 # KaizerLive Sync: KaizerHUD Studio sends menu changes straight to this server, and menus players have open
 # update at once (no export / upload / restart). Link Studio with /kui link, see the status with /kui live.
 live-sync:

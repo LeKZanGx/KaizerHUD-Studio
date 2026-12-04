@@ -30,6 +30,8 @@ public final class KaizerMultiBarCore implements Listener, org.bukkit.command.Co
     private static KaizerMultiBarCore instance;
     private final JavaPlugin plugin;
     private static boolean papiPresent;
+    /** config sections that hold the HUD's own entries: never filled in from the jar's example */
+    private static final java.util.Set<String> MERGE_SKIP = java.util.Set.of("bossbar.bars", "bossbar.slots", "stats", "custom_status", "status-prefix");
 
     public KaizerMultiBarCore(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -64,6 +66,8 @@ public final class KaizerMultiBarCore implements Listener, org.bukkit.command.Co
 
         getConfig().options().copyDefaults(true);
         saveDefaultConfig();
+        // settings a newer jar brought, written into the old config.yml (the HUD's own bars and stats are left alone)
+        if (!ConfigUpdate.addMissing(plugin, MERGE_SKIP).isEmpty()) reloadConfig();
 
         // Version and compatibility check
         checkServerCompatibility();
@@ -196,6 +200,7 @@ public final class KaizerMultiBarCore implements Listener, org.bukkit.command.Co
                 sender.sendMessage(Component.text("You don't have permission.", NamedTextColor.RED));
                 return true;
             }
+            ConfigUpdate.addMissing(plugin, MERGE_SKIP);
             reloadConfig();
             barManager.reload();
             setupPriorityManager(); // the channel may have changed

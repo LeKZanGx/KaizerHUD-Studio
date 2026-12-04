@@ -51,22 +51,79 @@ final class GeyserPacks {
         }
     }
 
+    /** Stop handing out a pack added with {@link #use} (from the next join on) */
+    static void forget(String name) {
+        PACKS.remove(name);
+    }
+
+    /**
+     * Writes a pack's zip only when its bytes changed. Entries get a fixed time, so the same content gives the
+     * same file (and the same hash) after every restart and Bedrock players don't download it again.
+     * @param entries name -> bytes, in the order they go into the zip
+     * @return true when the file on disk is new or changed
+     */
+    static boolean writeZip(Path out, java.util.Map<String, byte[]> entries) throws java.io.IOException {
+        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(bos)) {
+            for (java.util.Map.Entry<String, byte[]> e : entries.entrySet()) {
+                java.util.zip.ZipEntry z = new java.util.zip.ZipEntry(e.getKey());
+                z.setTime(1_577_836_800_000L);   // 2020-01-01, the same every time
+                zip.putNextEntry(z);
+                zip.write(e.getValue());
+                zip.closeEntry();
+            }
+        }
+        byte[] bytes = bos.toByteArray();
+        java.io.File f = out.toFile();
+        if (f.isFile() && f.length() == bytes.length && java.util.Arrays.equals(java.nio.file.Files.readAllBytes(out), bytes)) return false;
+        f.getParentFile().mkdirs();
+        java.nio.file.Files.write(out, bytes);
+        return true;
+    }
+
     private static final class Impl {
+        /** packs read once per file version (path + size + time), not at every join */
+        private static final java.util.Map<Path, Object[]> LOADED = new java.util.concurrent.ConcurrentHashMap<>();
+
+        private static org.geysermc.geyser.api.pack.ResourcePack load(Path p) {
+            java.io.File f = p.toFile();
+            long size = f.length(), time = f.lastModified();
+            Object[] c = LOADED.get(p);
+            if (c != null && (long) c[1] == size && (long) c[2] == time) return (org.geysermc.geyser.api.pack.ResourcePack) c[0];
+            org.geysermc.geyser.api.pack.ResourcePack pack =
+                    org.geysermc.geyser.api.pack.ResourcePack.create(org.geysermc.geyser.api.pack.PackCodec.path(p));
+            LOADED.put(p, new Object[]{pack, size, time});
+            return pack;
+        }
+
         static void subscribe(KaizerUIPlugin plugin) {
             org.geysermc.geyser.api.GeyserApi.api().eventBus().subscribe(
                     org.geysermc.geyser.api.event.EventRegistrar.of(plugin),
                     org.geysermc.geyser.api.event.bedrock.SessionLoadResourcePacksEvent.class,
                     event -> {
-                        for (Path p : PACKS.values()) {
-                            if (p == null || !p.toFile().isFile()) continue;
-                            try {
-                                org.geysermc.geyser.api.pack.ResourcePack pack =
-                                        org.geysermc.geyser.api.pack.ResourcePack.create(org.geysermc.geyser.api.pack.PackCodec.path(p));
-                                event.unregister(pack.uuid());   // the copy Geyser loaded at start-up, if any
-                                event.register(pack);
-                            } catch (Throwable t) {
-                                plugin.getLogger().warning("Live Sync: could not give " + p.getFileName() + " to a Bedrock player: " + t);
+                        // nothing here may break a player's login: every failure is logged and skipped
+                        try {
+                            java.util.Set<java.util.UUID> mine = new java.util.HashSet<>();
+                            for (Path p : PACKS.values()) {
+                                if (p == null || !p.toFile().isFile()) continue;
+                                try {
+                                    org.geysermc.geyser.api.pack.ResourcePack pack = load(p);
+                                    java.util.UUID id = pack.uuid();
+                                    if (!mine.add(id)) continue;   // two of our names on one pack
+                                    // a copy Geyser loaded from its packs folder, or one an earlier hook (before
+                                    // /geyser reload) put in: take it out so the UUID is there once
+                                    boolean there = false;
+                                    for (org.geysermc.geyser.api.pack.ResourcePack rp : event.resourcePacks()) {
+                                        if (id.equals(rp.uuid())) { there = true; break; }
+                                    }
+                                    if (there) event.unregister(id);
+                                    if (!event.register(pack)) plugin.getLogger().warning("Geyser did not take " + p.getFileName() + " for a Bedrock player.");
+                                } catch (Throwable t) {
+                                    plugin.getLogger().warning("Could not give " + p.getFileName() + " to a Bedrock player: " + t);
+                                }
                             }
+                        } catch (Throwable t) {
+                            plugin.getLogger().warning("Bedrock packs: " + t);
                         }
                     });
         }

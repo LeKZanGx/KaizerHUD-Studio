@@ -54,6 +54,9 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     private MenuDef.Studio studio;
     private JavaMenus javaMenus;
     private BedrockMenus bedrock;
+    private BedrockTridentFix tridentFix;
+    private BedrockMoreRows moreRows;
+    private BedrockDisplayBridge displayBridge;
     private LiveSync liveSync;
     private Hud hud;
     private HudMap hudMap;
@@ -91,6 +94,13 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     private volatile boolean cfgHideActionBar = true;
     private volatile boolean cfgHideBossBars = true;
     private volatile boolean cfgHideScoreboard = true;
+    private volatile boolean cfgBedrockFixThrownTridents = true;
+    private volatile boolean cfgBedrockMoreRows = true;
+    private volatile boolean cfgBedrockDisplayBridge = true;
+    private volatile boolean cfgBedrockAutoDetectConflicts = true;
+    private volatile double cfgBedrockTridentYOffset = 2.55;
+    private volatile double cfgBedrockTridentBackOffset = 0.85;
+    private volatile boolean cfgBedrockTridentDebug = false;
 
     private static final Pattern MATH_EXPR = Pattern.compile("\\{([A-Za-z0-9_.\\-]+)\\s*([+\\-*/])\\s*([A-Za-z0-9_.\\-]+)\\}");
     private static final Pattern VAR_TOKEN = Pattern.compile("\\{([A-Za-z0-9_.\\-]+)\\}");
@@ -143,6 +153,14 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         if (Bukkit.getPluginManager().isPluginEnabled("floodgate") || Bukkit.getPluginManager().isPluginEnabled("Geyser-Spigot")) {
             bedrock = new BedrockMenus(this);
             GeyserPacks.warnDuplicates(this);
+            if (bedrock.available() && CameraHook.available()) {
+                tridentFix = new BedrockTridentFix(this);
+                tridentFix.start();
+                moreRows = new BedrockMoreRows(this);
+                moreRows.start();
+                displayBridge = new BedrockDisplayBridge(this);
+                displayBridge.start();
+            }
         }
         getServer().getMessenger().registerOutgoingPluginChannel(this, "BungeeCord");
 
@@ -201,6 +219,9 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         KaizerCore.Holder.set(null);
         api = null;
         if (javaMenus != null) javaMenus.closeAll();
+        if (tridentFix != null) { tridentFix.stop(); tridentFix = null; }
+        if (moreRows != null) { moreRows.stop(); moreRows = null; }
+        if (displayBridge != null) { displayBridge.stop(); displayBridge = null; }
         CameraHook.shutdown();
         navHistory.clear();
         customPlaceholders.clear();
@@ -231,6 +252,13 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         cfgHideActionBar = c.getBoolean("java.hide-hud.action-bar", true);
         cfgHideBossBars = c.getBoolean("java.hide-hud.boss-bars", true);
         cfgHideScoreboard = c.getBoolean("java.hide-hud.scoreboard", true);
+        cfgBedrockFixThrownTridents = c.getBoolean("bedrock.fix-thrown-tridents", true);
+        cfgBedrockMoreRows = c.getBoolean("bedrock.more-rows", true);
+        cfgBedrockDisplayBridge = c.getBoolean("bedrock.display-bridge", true);
+        cfgBedrockAutoDetectConflicts = c.getBoolean("bedrock.auto-detect-conflicts", true);
+        cfgBedrockTridentYOffset = c.getDouble("bedrock.trident-y-offset", 2.55);
+        cfgBedrockTridentBackOffset = c.getDouble("bedrock.trident-back-offset", 0.85);
+        cfgBedrockTridentDebug = c.getBoolean("bedrock.trident-debug", false);
     }
 
     int reloadAll() {
@@ -262,6 +290,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         UseLimits.index(menus.values());
         String url = getConfig().getString("resource-pack.url", "");
         packId = url.isBlank() ? null : UUID.nameUUIDFromBytes(("kaizerui:" + url).getBytes(StandardCharsets.UTF_8));
+        if (tridentFix != null) tridentFix.refreshAll();
         return menus.size();
     }
 
@@ -307,13 +336,59 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     }
 
     boolean isBedrock(Player p) {
-        if (bedrock == null || p == null) return false;
-        UUID id = p.getUniqueId();
+        return p != null && isBedrock(p.getUniqueId());
+    }
+
+    boolean isBedrock(UUID id) {
+        if (bedrock == null || id == null) return false;
         Boolean cached = bedrockCache.get(id);
         if (cached != null) return cached;
-        boolean res = bedrock.isBedrock(p);
+        boolean res = bedrock.isBedrock(id);
         bedrockCache.put(id, res);
         return res;
+    }
+
+    boolean bedrockFixThrownTridents() {
+        return cfgBedrockFixThrownTridents;
+    }
+
+    boolean bedrockMoreRows() {
+        return cfgBedrockMoreRows;
+    }
+
+    boolean bedrockDisplayBridge() {
+        return cfgBedrockDisplayBridge;
+    }
+
+    boolean bedrockAutoDetectConflicts() {
+        return cfgBedrockAutoDetectConflicts;
+    }
+
+    double bedrockTridentYOffset() {
+        return cfgBedrockTridentYOffset;
+    }
+
+    double bedrockTridentBackOffset() {
+        return cfgBedrockTridentBackOffset;
+    }
+
+    boolean bedrockTridentDebug() {
+        return cfgBedrockTridentDebug;
+    }
+
+    void setBedrockTridentOffsets(double yOffset, double backOffset, boolean debug) {
+        cfgBedrockTridentYOffset = yOffset;
+        cfgBedrockTridentBackOffset = backOffset;
+        cfgBedrockTridentDebug = debug;
+        getConfig().set("bedrock.trident-y-offset", yOffset);
+        getConfig().set("bedrock.trident-back-offset", backOffset);
+        getConfig().set("bedrock.trident-debug", debug);
+        saveConfig();
+        if (tridentFix != null) tridentFix.refreshAll();
+    }
+
+    BedrockTridentFix tridentFix() {
+        return tridentFix;
     }
 
     /** Opens a menu for the player (any thread). */

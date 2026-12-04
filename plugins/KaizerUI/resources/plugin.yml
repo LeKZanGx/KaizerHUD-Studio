@@ -15,12 +15,15 @@ softdepend: [Vault, PlaceholderAPI, packetevents, floodgate, Geyser-Spigot, Item
 commands:
   kui:
     description: Open, close and manage KaizerUI menus.
-    usage: /kui <open|close|list|reload|fov|speed>
+    usage: /kui <open|close|list|reload|fov|speed|minimap>
     aliases: [kaizerui]
 
 permissions:
   kaizerui.use:
     description: Open menus with /kui open <menu> and the menus' own commands.
+    default: true
+  kaizerui.minimap:
+    description: Sees the minimap in an empty off hand (when minimap.enabled) and turns it on / off with /kui minimap.
     default: true
   kaizerui.update:
     description: Told on join when a newer KaizerUI jar is on GitHub Releases.

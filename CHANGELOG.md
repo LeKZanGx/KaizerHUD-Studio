@@ -2,6 +2,42 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.1.3 (2026-12-05)
+
+### English
+- Update **`KaizerCore-1.0.3.jar`** and introduce **`KaizerExtension-1.0.0.jar`** (Universal Geyser Extension) to match `KaizerHUD Studio 1.1.3`
+- **New Workspace — J2B Pack Converter (Java-to-Bedrock)**:
+  - Converts Java Resource Packs & plugin configs (**ItemsAdder, Nexo, Oraxen, CraftEngine, ModelEngine 4, BetterModel**) into ready-to-drop Geyser bundles (`.mcpack`, `geyser_item_mappings.json` V2/V1, `geyser_block_mappings.json`, bitmap fonts, and sounds) with built-in WebGL 3D icon rendering
+  - **Full 3D Models, Animations & Composite Sub-Models**: supports `.png.mcmeta` baked frame animations, multi-axis per-part tilts for Java 1.21.4+ `minecraft:composite` models, and upright full-size furniture display without breaking 3rd-person player held weapons
+  - **Java `tints` Default Color Baking**: parses `tints` (`dye.default` & `constant.value`) and multiply-tints only `tintindex: 0` face UVs so tinted cushions/clothing/leaves match Java while leaving untinted parts (e.g. wooden legs) untouched
+  - **Real Non-Full Custom Block Geometries**: generates Bedrock `1.21.0` `models/blocks/*.geo.json` for trapdoors, fence gates, slabs, stairs, doors, anvils, pressure plates, and cacti (with multi-`material_instance`, `uv_rotation`, and greyscale leaf foliage tinting) instead of `1x1x1` cubes
+  - **Invisible Shulker Hitbox Hide**: injects `render_controllers/shulker.render_controllers.json` (`!q.is_invisible`) so invisible Shulker furniture hitboxes no longer show peeking heads on Bedrock while keeping all 17 vanilla End Shulker colors intact
+  - **Custom Chest GUI & Emoji Classifier + `.bbmodel` Auto-Sanitizer**: classifies chest overlays/emojis into unified `ui/chest_screen.json`, sanitizes Blockbench `.bbmodel` texture/animation names for Bedrock, and includes an updated Zip Guide showing how to bundle `ModelEngine/resource pack` & `BetterModel/build`
+- **New Geyser Companion — `KaizerExtension-1.0.0.jar`**:
+  - Registers universal `kaizer:item_display` entity with 12 MoLang float properties (`tx/ty/tz`, `rx/ry/rz`, `sx/sy/sz`, `rrx/rry/rrz`) and zero-hitbox spawning (`preSpawnConsumer`) so 3D display parts never block melee hits
+  - Auto-detects overlapping Geyser extensions (`ConflictDetector`) and loads packs from `extensions/KaizerExtension/packs/`
+- **KaizerCore 1.0.3 Upgrades**:
+  - **Universal `BedrockDisplayBridge`**: packet-only `ITEM_DISPLAY` bridge rendering ModelEngine 4 / BetterModel 3D mobs and custom furniture accurately on Bedrock (quaternion-conjugated ZYX Euler + separate left/right rotations, `view_range <= 0` bone hiding, invisible `AREA_EFFECT_CLOUD` pivot cleanup, and synced `INTERACTION` hitboxes)
+  - **Built-in `BedrockMoreRows`**: native 1, 2, 4, and 5-row Bedrock chest resizing integrated with `ui/chest_screen.json` (no separate MoreRows plugin needed)
+  - **Custom 3D Thrown Trident Fix (`BedrockTridentFix`)**: renders custom thrown tridents as their real 3D attachable in flight, stuck in blocks, and returning with Loyalty on Bedrock
+
+### ภาษาไทย
+- อัปเดต **`KaizerCore-1.0.3.jar`** และเปิดตัว **`KaizerExtension-1.0.0.jar`** (Universal Geyser Extension) คู่กับ **KaizerHUD Studio 1.1.3**
+- **โหมดใหม่ — J2B Pack Converter (แปลง Java Pack เป็น Bedrock ครบวงจร)**:
+  - แปลง Resource Pack Java และคอนฟิกจาก **ItemsAdder, Nexo, Oraxen, CraftEngine, ModelEngine 4, BetterModel** เป็นชุดไฟล์พร้อมลง Geyser (`.mcpack`, `geyser_item_mappings.json` V2/V1, `geyser_block_mappings.json`, ฟอนต์, เสียง) พร้อมเรนเดอร์ไอคอน 3D ในตัว
+  - **โมเดล 3D, อนิเมชัน และ Composite Sub-Models**: รองรับอนิเมชัน `.png.mcmeta` แบบ baked frame, การเอียง 3 แกนรายชิ้นส่วนของ `minecraft:composite` (Java 1.21.4+), และเฟอร์นิเจอร์ตั้งตรงขนาดเต็มโดยไม่กระทบมุมถืออาวุธบุคคลที่ 3 ของผู้เล่น
+  - **รองรับสีเริ่มต้น Java `tints`**: อ่านค่า `tints` (`dye.default` และ `constant.value`) แล้วลงสีเฉพาะหน้า `tintindex: 0` (เช่น เบาะโซฟาสีเขียวมะกอก ขาไม้ยังคงสีน้ำตาลเหมือน Java)
+  - **รูปทรงบล็อก Custom ไม่เต็มก้อน**: สร้างไฟล์ `models/blocks/*.geo.json` (`1.21.0`) จริงสำหรับประตูกับดัก, ประตูรั้ว, สแล็บ, บันได, ประตู, ทั่ง, แป้นเหยียบ และกระบองเพชร (รองรับหลายพื้นผิว `material_instance`, `uv_rotation` และลงสีใบไม้ขาวดำอัตโนมัติ) ไม่เป็นก้อนสี่เหลี่ยมแล้ว
+  - **ซ่อนหัว Shulker ล่องหนในเฟอร์นิเจอร์**: เพิ่ม `render_controllers/shulker.render_controllers.json` (`!q.is_invisible`) ซ่อนหัว Shulker ที่ใช้เป็น hitbox เฟอร์นิเจอร์บน Bedrock โดยยังคง Shulker ปกติครบทั้ง 17 สี
+  - **ตัวจัดการ Chest GUI / Emoji + `.bbmodel` Auto-Sanitizer**: แยกภาพ GUI หีบและอีโมจิเข้า `ui/chest_screen.json`, ทำความสะอาดชื่อไฟล์/อนิเมชัน `.bbmodel`, และเพิ่มคู่มือ Zip Guide สำหรับการรวม `ModelEngine/resource pack` และ `BetterModel/build`
+- **ปลั๊กอินเสริมใหม่สำหรับ Geyser — `KaizerExtension-1.0.0.jar`**:
+  - ลงทะเบียน `kaizer:item_display` พร้อม 12 MoLang properties และตั้ง hitbox เป็นศูนย์เพื่อไม่ให้ชิ้นส่วนโมเดลบังการตีมอนสเตอร์
+  - ตรวจจับ extension ที่ซ้ำซ้อนอัตโนมัติและโหลด `.mcpack` จาก `extensions/KaizerExtension/packs/`
+- **อัปเกรด `KaizerCore-1.0.3.jar`**:
+  - **Universal `BedrockDisplayBridge`**: สะพานส่ง `ITEM_DISPLAY` แบบ packet-only แสดงมอนสเตอร์ 3D (ModelEngine 4 / BetterModel) และเฟอร์นิเจอร์บน Bedrock ตรงกับ Java (หมุน 3 แกนซ้าย/ขวาแม่นยำ, ซ่อนกระดูก `view_range <= 0`, ลบควันดำจาก pivot ล่องหน, ซิงก์ hitbox ตีได้ปกติ)
+  - **Built-in `BedrockMoreRows`**: รองรับหีบ 1, 2, 4, 5 แถวบน Bedrock ในตัว (ไม่ต้องลง GeyserMoreRows แยก)
+  - **แก้ตรีศูล Custom ตอนปา (`BedrockTridentFix`)**: แสดงโมเดล 3D จริงของตรีศูล custom ทั้งตอนพุ่ง ปักบล็อก และบินกลับ (Loyalty) บน Bedrock
+
 ## v1.1.2 (2026-12-02)
 
 ### English

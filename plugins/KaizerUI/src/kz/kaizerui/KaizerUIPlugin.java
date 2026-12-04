@@ -50,6 +50,7 @@ public final class KaizerUIPlugin extends JavaPlugin implements Listener {
     private JavaMenus javaMenus;
     private BedrockMenus bedrock;
     private LiveSync liveSync;
+    private Minimap minimap;
     private KaizerUI api;
     private final SensitivityTracker sensitivity = new SensitivityTracker();
     private final Map<UUID, Deque<String>> navHistory = new ConcurrentHashMap<>();
@@ -101,6 +102,9 @@ public final class KaizerUIPlugin extends JavaPlugin implements Listener {
         var pc = getCommand("kui");
         if (pc != null) { pc.setExecutor(cmd); pc.setTabCompleter(cmd); }
 
+        minimap = new Minimap(this);
+        minimap.reload();
+
         getLogger().info("Loaded " + menus.size() + " menus. Camera lock: "
                 + (CameraHook.available() ? "on (PacketEvents)" : "off — install PacketEvents for a mouse cursor; the crosshair is used instead")
                 + ". Displays: " + (PacketDisplays.enabled(this) ? "packet (0 server entities)" : "bukkit")
@@ -110,6 +114,7 @@ public final class KaizerUIPlugin extends JavaPlugin implements Listener {
     @Override
     public void onDisable() {
         if (liveSync != null) liveSync.stop();
+        if (minimap != null) minimap.stop();
         getServer().getServicesManager().unregisterAll(this);
         KaizerUI.Holder.set(null);
         api = null;
@@ -126,6 +131,7 @@ public final class KaizerUIPlugin extends JavaPlugin implements Listener {
 
     /** Reads config.yml, studio.yml and menus/*.yml. Returns the number of menus. */
     int reloadAll() {
+        ConfigUpdate.addMissing(this, Set.of());   // settings a newer jar brought, written into the old config.yml
         reloadConfig();
         Texts.reset();
         Skins.clear();
@@ -177,6 +183,8 @@ public final class KaizerUIPlugin extends JavaPlugin implements Listener {
     BedrockMenus bedrock() { return bedrock; }
 
     LiveSync liveSync() { return liveSync; }
+
+    Minimap minimap() { return minimap; }
 
     boolean isBedrock(Player p) { return bedrock != null && bedrock.isBedrock(p); }
 

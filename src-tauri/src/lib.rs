@@ -2,6 +2,7 @@ mod codegen;
 mod custom_assets;
 mod export;
 mod guistudio;
+mod j2b;
 mod javaexport;
 mod javahud;
 mod js;
@@ -259,6 +260,7 @@ pub fn run() {
             // GUI Studio (gui.html) keeps its projects apart from HUD projects
             app.manage(guistudio::GuiState::new(data_dir.join("gui_projects")).map_err(|e| Box::<dyn std::error::Error>::from(e))?);
             app.manage(custom_assets::CustomAssetsState::new(data_dir.join("custom_assets")).map_err(|e| Box::<dyn std::error::Error>::from(e))?);
+            app.manage(j2b::J2BState::default());
             let bridge = mcp_bridge::start_bridge(app.handle().clone(), data_dir).map_err(|e| Box::<dyn std::error::Error>::from(e))?;
             app.manage(bridge);
             Ok(())
@@ -300,7 +302,28 @@ pub fn run() {
             custom_assets::custom_assets_scan_path,
             custom_assets::custom_assets_pick_and_import,
             custom_assets::custom_assets_clear_model_icons,
-            custom_assets::custom_assets_remove_source
+            custom_assets::custom_assets_remove_source,
+            j2b::j2b_pick_source,
+            j2b::j2b_get_vanilla_status,
+            j2b::j2b_pick_vanilla_pack,
+            j2b::j2b_clear_session,
+            j2b::j2b_scan_sources,
+            j2b::j2b_convert,
+            j2b::j2b_get_preview_models,
+            j2b::j2b_submit_icons,
+            j2b::j2b_tweak_item,
+            j2b::j2b_update_item_json,
+            j2b::j2b_inspect_item,
+            j2b::j2b_get_fonts_and_guis,
+            j2b::j2b_scan_gui_configs,
+            j2b::j2b_save_chest_guis,
+            j2b::j2b_upsert_emoji,
+            j2b::j2b_toggle_emoji,
+            j2b::j2b_set_emojis_included,
+            j2b::j2b_sync_emoji_batch,
+            j2b::j2b_export_zip,
+            j2b::j2b_merge_bedrock_packs,
+            j2b::j2b_pack_bbmodels
         ])
         .build(tauri::generate_context!())
         .expect("error while building KaizerHUD Studio")

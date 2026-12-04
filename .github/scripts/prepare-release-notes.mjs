@@ -93,26 +93,35 @@ function buildBody() {
   const prev = readPrevTag(TAG);
   const coreVer = readPomVersion('plugins/KaizerCore/pom.xml', '1.0.0');
   const coreChanged = hasPluginChanges(prev, ['plugins/KaizerCore/src', 'plugins/KaizerCore/resources', 'plugins/KaizerCore/pom.xml']);
+  const extVer = readPomVersion('plugins/KaizerExtension/pom.xml', '1.0.0');
+  const extChanged = hasPluginChanges(prev, ['plugins/KaizerExtension/src', 'plugins/KaizerExtension/resources', 'plugins/KaizerExtension/pom.xml']);
   const dlBase = `https://github.com/${REPO}/releases/download/${encodeURIComponent(TAG)}`;
 
   const setupFile = `KaizerHUD-Studio_${ver}_x64-setup.exe`;
   const appImageFile = `KaizerHUD-Studio_${ver}_amd64.AppImage`;
   const debFile = `KaizerHUD-Studio_${ver}_amd64.deb`;
   const coreFile = `KaizerCore-${coreVer}.jar`;
+  const extFile = `KaizerExtension-${extVer}.jar`;
   const portableFile = 'kz-kaizerhud-portable.exe';
 
   const pluginNoteEn = coreChanged
-    ? `Update the server plugin **\`${coreFile}\`** to stay in sync.`
+    ? `Update the server plugin **\`${coreFile}\`**${extChanged ? ` and Geyser extension **\`${extFile}\`**` : ''} to stay in sync.`
     : 'No server plugin updates required in this release.';
   const pluginNoteTh = coreChanged
-    ? `และอัปเดตปลั๊กอินเซิร์ฟเวอร์ **\`${coreFile}\`** ให้ตรงกันครับ`
+    ? `และอัปเดตปลั๊กอินเซิร์ฟเวอร์ **\`${coreFile}\`**${extChanged ? ` พร้อม Geyser extension **\`${extFile}\`**` : ''} ให้ตรงกันครับ`
     : 'รอบนี้ไม่มีการแก้ไขปลั๊กอินเซิร์ฟเวอร์ (ใช้ไฟล์เดิมต่อได้เลย)';
   const coreDescEn = coreChanged
-    ? `**Updated in ${TAG}!** — server plugin for HUD Studio + GUI Studio *(replaces KaizerUI + KaizerMultiBar)*`
+    ? `**Updated in ${TAG}!** — server plugin for HUD Studio + GUI Studio + Universal Bedrock Display Bridge *(replaces KaizerUI + KaizerMultiBar)*`
     : `Server plugin for HUD Studio + GUI Studio *(No changes since ${prev} — keep existing)*`;
   const coreDescTh = coreChanged
-    ? `**อัปเดตใหม่ใน ${TAG}!** — ปลั๊กอินเซิร์ฟเวอร์ของ HUD Studio + GUI Studio *(ใช้แทน KaizerUI + KaizerMultiBar)*`
+    ? `**อัปเดตใหม่ใน ${TAG}!** — ปลั๊กอินเซิร์ฟเวอร์ของ HUD Studio + GUI Studio + สะพาน Display Entity Bedrock *(ใช้แทน KaizerUI + KaizerMultiBar)*`
     : `ปลั๊กอินเซิร์ฟเวอร์ของ HUD Studio + GUI Studio *(ไม่มีการแก้ไขจาก ${prev} — ไม่ต้องลงทับ)*`;
+  const extDescEn = extChanged
+    ? `**Updated in ${TAG}!** — Universal Geyser Extension (place in \`plugins/Geyser-Spigot/extensions/\`) for 3D Display Entities & ModelEngine/CraftEngine`
+    : `Universal Geyser Extension *(No changes since ${prev} — keep existing)*`;
+  const extDescTh = extChanged
+    ? `**อัปเดตใหม่ใน ${TAG}!** — Universal Geyser Extension (วางใน \`plugins/Geyser-Spigot/extensions/\`) สำหรับ 3D Display Entity และ ModelEngine/CraftEngine`
+    : `Universal Geyser Extension *(ไม่มีการแก้ไขจาก ${prev} — ไม่ต้องลงทับ)*`;
 
   const table = [
     '> [!IMPORTANT]',
@@ -127,7 +136,8 @@ function buildBody() {
     `| 2 | [\`${appImageFile}\`](${dlBase}/${encodeURIComponent(appImageFile)}) | **Linux AppImage** *(Recommended for Linux — In-App Auto-Updater)* | **Linux AppImage** *(แนะนำสำหรับ Linux — อัปเดตในแอปได้)* |`,
     `| 3 | [\`${debFile}\`](${dlBase}/${encodeURIComponent(debFile)}) | **Linux Debian/Ubuntu** *(\`.deb\` package)* | **ตัวติดตั้ง Debian/Ubuntu** *(แพ็กเกจ \`.deb\`)* |`,
     `| 4 | [\`${coreFile}\`](${dlBase}/${encodeURIComponent(coreFile)}) | ${coreDescEn} | ${coreDescTh} |`,
-    `| 5 | [\`${portableFile}\`](${dlBase}/${encodeURIComponent(portableFile)}) | **Portable Windows app** *(run directly without installing)* | **ตัวโปรแกรมแบบพกพา (Windows)** *(เปิดใช้ได้ทันที)* |`,
+    `| 5 | [\`${extFile}\`](${dlBase}/${encodeURIComponent(extFile)}) | ${extDescEn} | ${extDescTh} |`,
+    `| 6 | [\`${portableFile}\`](${dlBase}/${encodeURIComponent(portableFile)}) | **Portable Windows app** *(run directly without installing)* | **ตัวโปรแกรมแบบพกพา (Windows)** *(เปิดใช้ได้ทันที)* |`,
     '',
     '> **Linux Quick Run:** `chmod +x ' + appImageFile + ' && ./' + appImageFile + '` (if Ubuntu/Debian lacks FUSE2, install `libfuse2` or run with `--appimage-extract-and-run`).',
     '> **Other files (`latest.json`, `Source code`):** `latest.json` is used automatically by the In-App Auto-Updater, and `Source code (zip/tar.gz)` are for developers ([docs/DEVELOPMENT.md](https://github.com/' + REPO + '/blob/main/docs/DEVELOPMENT.md)).',
