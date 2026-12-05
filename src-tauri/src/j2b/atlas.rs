@@ -39,7 +39,7 @@ pub struct ModelTextureSheet {
     /// True when this model uses a single un-stitched texture directly
     pub is_single_native: bool,
     /// Non-empty when this sheet contains 1+ animated `.mcmeta` sprites: ordered baked frame texture paths (without `.png`).
-    /// Rendered directly on `geometry.default` (zero detached overlay sub-geometries!).
+    /// Rendered on ONE single `geometry.default` + 1 render controller so Bedrock attaches all parts 100% to hand/offhand/wing/head!
     pub anim_frame_paths: Vec<String>,
     /// Tick duration per entry in `anim_frame_paths` (used for `20.0 / anim_ticks_per_frame` FPS playback).
     pub anim_ticks_per_frame: u32,
@@ -187,12 +187,158 @@ pub fn build_atlases(
     }
 
     // 2. Deduplicate texture sheets by exact sorted texture set signature (+ tint color & tinted UV mask when tinted):
-    //    - 1 texture -> single native PNG (no stitching, no padding overhead, exact pixel UVs)
-    //    - 2+ textures -> compact per-signature 2D shelf atlas with 2px edge-extruded padding
+    //    - Static textures are ALWAYS kept separate from animated `.mcmeta` strips so huge static textures
+    //      are NEVER duplicated across animation frames!
+    //    - Animated strips are globally deduplicated & shared across all items that use the same strip(s).
     type SheetKey = (Vec<String>, Option<[u8; 3]>, Vec<(String, Vec<[i32; 4]>)>);
     let mut sig_to_sheet: HashMap<SheetKey, ModelTextureSheet> = HashMap::new();
+    // Shared cache for animated-only strips/sheets: AnimSheetKey -> (anim_w, anim_h, anim_sprites, frame_paths, step_ticks)
+    let mut anim_sheet_cache: HashMap<SheetKey, (u32, u32, HashMap<String, AtlasRect>, Vec<String>, u32)> =
+        HashMap::new();
+    let mut next_anim_group_id = 0usize;
     let mut sheet_files: Vec<(String, Vec<u8>)> = Vec::new();
     let mut model_sheets: HashMap<String, ModelTextureSheet> = HashMap::new();
+
+    // Helper: build or reuse a globally shared animated-only sheet for `anim_refs`
+    #[allow(clippy::too_many_arguments)]
+    fn build_or_reuse_anim_sheet(
+        anim_refs: &[String],
+        effective_tint: Option<[u8; 3]>,
+        tinted_rects_by_tex: &HashMap<String, Vec<[f32; 4]>>,
+        animated_strips: &BTreeMap<String, AnimatedStrip>,
+        decoded_frames: &HashMap<String, RgbaImage>,
+        decoded_strip_frames: &HashMap<String, Vec<RgbaImage>>,
+        anim_sheet_cache: &mut HashMap<SheetKey, (u32, u32, HashMap<String, AtlasRect>, Vec<String>, u32)>,
+        next_anim_group_id: &mut usize,
+        sheet_files: &mut Vec<(String, Vec<u8>)>,
+    ) -> (u32, u32, HashMap<String, AtlasRect>, Vec<String>, u32) {
+        let mut anim_uv_sig: Vec<(String, Vec<[i32; 4]>)> = Vec::new();
+        let mut anim_tint: Option<[u8; 3]> = None;
+        if let Some(rgb) = effective_tint {
+            for r in anim_refs {
+                if let Some(rects) = tinted_rects_by_tex.get(r) {
+                    let mut q: Vec<[i32; 4]> = rects
+                        .iter()
+                        .map(|u| {
+                            [
+                                (u[0] * 100.0).round() as i32,
+                                (u[1] * 100.0).round() as i32,
+                                (u[2] * 100.0).round() as i32,
+                                (u[3] * 100.0).round() as i32,
+                            ]
+                        })
+                        .collect();
+                    q.sort();
+                    q.dedup();
+                    anim_uv_sig.push((r.clone(), q));
+                }
+            }
+            if !anim_uv_sig.is_empty() {
+                anim_uv_sig.sort_by(|a, b| a.0.cmp(&b.0));
+                anim_tint = Some(rgb);
+            }
+        }
+        let akey: SheetKey = (anim_refs.to_vec(), anim_tint, anim_uv_sig);
+        if let Some(cached) = anim_sheet_cache.get(&akey) {
+            return cached.clone();
+        }
+
+        let aid = *next_anim_group_id;
+        *next_anim_group_id += 1;
+        let res = if anim_refs.len() == 1 {
+            let tex_ref = &anim_refs[0];
+            let strip = &animated_strips[tex_ref];
+            let (timeline, step_ticks) = compute_combined_timeline(&[strip]);
+            let mut unique_paths: HashMap<usize, String> = HashMap::new();
+            let mut hash_to_path: HashMap<(u64, usize), String> = HashMap::new();
+            let mut anim_frame_paths = Vec::with_capacity(timeline.len());
+            for step in timeline {
+                let fidx = step[0].min(strip.frames.len().saturating_sub(1));
+                let fpath = unique_paths
+                    .entry(fidx)
+                    .or_insert_with(|| {
+                        let fbytes = if let (Some(rgb), Some(rects), Some(frames_rgba)) = (
+                            anim_tint,
+                            tinted_rects_by_tex.get(tex_ref),
+                            decoded_strip_frames.get(tex_ref),
+                        ) {
+                            let mut img = frames_rgba[fidx].clone();
+                            apply_tint_to_uv_rects(&mut img, rects, rgb);
+                            encode_rgba_png(&img).unwrap_or_else(|| strip.frames[fidx].clone())
+                        } else {
+                            strip.frames[fidx].clone()
+                        };
+                        let key = (fnv1a64(&fbytes), fbytes.len());
+                        if let Some(existing) = hash_to_path.get(&key) {
+                            return existing.clone();
+                        }
+                        let p = format!("textures/zmodels/a_{}_f{}", aid, fidx);
+                        sheet_files.push((format!("{}.png", p), fbytes));
+                        hash_to_path.insert(key, p.clone());
+                        p
+                    })
+                    .clone();
+                anim_frame_paths.push(fpath);
+            }
+            let mut sprites = HashMap::new();
+            sprites.insert(
+                tex_ref.clone(),
+                AtlasRect {
+                    x: 0,
+                    y: 0,
+                    w: strip.frame_width,
+                    h: strip.frame_height,
+                },
+            );
+            (strip.frame_width, strip.frame_height, sprites, anim_frame_paths, step_ticks)
+        } else {
+            // Multiple animated strips on one model: pack ONLY the animated strips tightly together
+            let (aw, ah, asprites) = layout_2d_shelf_padded(anim_refs, decoded_frames);
+            let strip_slice: Vec<&AnimatedStrip> = anim_refs.iter().map(|r| &animated_strips[r]).collect();
+            let (timeline, step_ticks) = compute_combined_timeline(&strip_slice);
+            let mut combo_to_path: HashMap<Vec<usize>, String> = HashMap::new();
+            let mut hash_to_path: HashMap<(u64, usize), String> = HashMap::new();
+            let mut anim_frame_paths = Vec::with_capacity(timeline.len());
+            let mut unique_counter = 0usize;
+            for frame_combo in timeline {
+                if let Some(existing_path) = combo_to_path.get(&frame_combo) {
+                    anim_frame_paths.push(existing_path.clone());
+                    continue;
+                }
+                let mut frame_canvas: RgbaImage = ImageBuffer::from_pixel(aw, ah, Rgba([0, 0, 0, 0]));
+                for (ai, tref) in anim_refs.iter().enumerate() {
+                    if let (Some(frames_rgba), Some(rect)) = (decoded_strip_frames.get(tref), asprites.get(tref)) {
+                        let fi = frame_combo[ai].min(frames_rgba.len().saturating_sub(1));
+                        if rect.x + rect.w <= aw && rect.y + rect.h <= ah {
+                            if let (Some(rgb), Some(rects)) = (anim_tint, tinted_rects_by_tex.get(tref)) {
+                                let mut tinted = frames_rgba[fi].clone();
+                                apply_tint_to_uv_rects(&mut tinted, rects, rgb);
+                                blit_with_extruded_border(&mut frame_canvas, &tinted, rect.x, rect.y, SPRITE_PAD);
+                            } else {
+                                blit_with_extruded_border(&mut frame_canvas, &frames_rgba[fi], rect.x, rect.y, SPRITE_PAD);
+                            }
+                        }
+                    }
+                }
+                let png = encode_rgba_png(&frame_canvas).unwrap_or_default();
+                let key = (fnv1a64(&png), png.len());
+                let fpath = if let Some(existing) = hash_to_path.get(&key) {
+                    existing.clone()
+                } else {
+                    let p = format!("textures/zmodels/a_{}_f{}", aid, unique_counter);
+                    unique_counter += 1;
+                    sheet_files.push((format!("{}.png", p), png));
+                    hash_to_path.insert(key, p.clone());
+                    p
+                };
+                combo_to_path.insert(frame_combo, fpath.clone());
+                anim_frame_paths.push(fpath);
+            }
+            (aw, ah, asprites, anim_frame_paths, step_ticks)
+        };
+        anim_sheet_cache.insert(akey, res.clone());
+        res
+    }
 
     for (mref, m) in models_3d {
         let mut sig: Vec<String> = m.used_textures.clone();
@@ -240,62 +386,18 @@ pub fn build_atlases(
         }
 
         let sheet_idx = sheet_files.len();
-        let has_anim_in_sig = convert_animations && sig.iter().any(|t| animated_strips.contains_key(t));
-        let sheet = if sig.len() == 1 {
-            let tex_ref = &sig[0];
-            if has_anim_in_sig {
-                let strip = &animated_strips[tex_ref];
-                let (timeline, step_ticks) = compute_combined_timeline(&[strip]);
-                let mut unique_paths: HashMap<usize, String> = HashMap::new();
-                let mut anim_frame_paths = Vec::with_capacity(timeline.len());
-                for step in timeline {
-                    let fidx = step[0].min(strip.frames.len().saturating_sub(1));
-                    let fpath = unique_paths
-                        .entry(fidx)
-                        .or_insert_with(|| {
-                            let p = format!("textures/zmodels/m_{}_f{}", sheet_idx, fidx);
-                            let fbytes = if let (Some(rgb), Some(rects), Some(frames_rgba)) = (
-                                effective_tint,
-                                tinted_rects_by_tex.get(tex_ref),
-                                decoded_strip_frames.get(tex_ref),
-                            ) {
-                                let mut img = frames_rgba[fidx].clone();
-                                apply_tint_to_uv_rects(&mut img, rects, rgb);
-                                encode_rgba_png(&img).unwrap_or_else(|| strip.frames[fidx].clone())
-                            } else {
-                                strip.frames[fidx].clone()
-                            };
-                            sheet_files.push((format!("{}.png", p), fbytes));
-                            p
-                        })
-                        .clone();
-                    anim_frame_paths.push(fpath);
-                }
-                let bed_path = anim_frame_paths
-                    .first()
-                    .cloned()
-                    .unwrap_or_else(|| format!("textures/zmodels/m_{}", sheet_idx));
-                let mut sprites = HashMap::new();
-                sprites.insert(
-                    tex_ref.clone(),
-                    AtlasRect {
-                        x: 0,
-                        y: 0,
-                        w: strip.frame_width,
-                        h: strip.frame_height,
-                    },
-                );
-                ModelTextureSheet {
-                    sheet_index: sheet_idx,
-                    bedrock_tex_path: bed_path,
-                    width: strip.frame_width,
-                    height: strip.frame_height,
-                    sprites,
-                    is_single_native: true,
-                    anim_frame_paths,
-                    anim_ticks_per_frame: step_ticks,
-                }
-            } else {
+        let (anim_refs, static_refs): (Vec<String>, Vec<String>) = if convert_animations {
+            sig.iter()
+                .cloned()
+                .partition(|t| animated_strips.contains_key(t))
+        } else {
+            (Vec::new(), sig.clone())
+        };
+
+        let sheet = if anim_refs.is_empty() {
+            // Pure static model (1 native PNG or 1 compact shelf atlas)
+            if static_refs.len() == 1 {
+                let tex_ref = &static_refs[0];
                 let (w, h, png) = if let (Some(rgb), Some(rects)) =
                     (effective_tint, tinted_rects_by_tex.get(tex_ref))
                 {
@@ -330,17 +432,72 @@ pub fn build_atlases(
                     anim_frame_paths: Vec::new(),
                     anim_ticks_per_frame: 1,
                 }
+            } else {
+                let (png, width, height, sprites) = if let Some(rgb) = effective_tint {
+                    let mut tinted_map: HashMap<String, RgbaImage> = HashMap::new();
+                    for r in &static_refs {
+                        if let Some(img) = decoded_frames.get(r) {
+                            let mut c = img.clone();
+                            if let Some(rects) = tinted_rects_by_tex.get(r) {
+                                apply_tint_to_uv_rects(&mut c, rects, rgb);
+                            }
+                            tinted_map.insert(r.clone(), c);
+                        }
+                    }
+                    pack_2d_shelf_padded(&static_refs, &tinted_map)
+                } else {
+                    pack_2d_shelf_padded(&static_refs, &decoded_frames)
+                };
+                let bed_path = format!("textures/zmodels/s_{}", sheet_idx);
+                sheet_files.push((format!("{}.png", bed_path), png));
+                ModelTextureSheet {
+                    sheet_index: sheet_idx,
+                    bedrock_tex_path: bed_path,
+                    width,
+                    height,
+                    sprites,
+                    is_single_native: false,
+                    anim_frame_paths: Vec::new(),
+                    anim_ticks_per_frame: 1,
+                }
             }
-        } else if has_anim_in_sig {
-            // Multi-texture animated model: bake all static + animated sprites onto unified per-frame texture sheets
-            // so everything renders on ONE single `geometry.default` (100% locked to hand/offhand/wing/head animations!)
+        } else if static_refs.is_empty() {
+            // 100% animated model: reuse shared animated sheet directly (1 render controller)
+            let (aw, ah, asprites, anim_frame_paths, step_ticks) = build_or_reuse_anim_sheet(
+                &anim_refs,
+                effective_tint,
+                &tinted_rects_by_tex,
+                &animated_strips,
+                &decoded_frames,
+                &decoded_strip_frames,
+                &mut anim_sheet_cache,
+                &mut next_anim_group_id,
+                &mut sheet_files,
+            );
+            let bed_path = anim_frame_paths
+                .first()
+                .cloned()
+                .unwrap_or_else(|| format!("textures/zmodels/m_{}", sheet_idx));
+            ModelTextureSheet {
+                sheet_index: sheet_idx,
+                bedrock_tex_path: bed_path,
+                width: aw,
+                height: ah,
+                sprites: asprites,
+                is_single_native: anim_refs.len() == 1,
+                anim_frame_paths,
+                anim_ticks_per_frame: step_ticks,
+            }
+        } else {
+            // Mixed Static + Animated model:
+            // Bedrock `minecraft:attachable` ONLY applies bone animations (`kz_root -> kz_x -> kz_y -> kz_z`)
+            // to `render_controllers[0]` (any 2nd render controller renders at un-animated rest pose!).
+            // So we bake static + animated onto ONE tight non-pow2 sheet per frame with Default/Adaptive PNG
+            // compression + content-hash frame dedup -> 85% smaller AND 100% locked to hand/offhand/wing/head!
             let (width, height, sprites) = layout_2d_shelf_padded(&sig, &decoded_frames);
             let mut base_canvas: RgbaImage = ImageBuffer::from_pixel(width, height, Rgba([0, 0, 0, 0]));
-            let mut anim_refs: Vec<(&String, &AnimatedStrip)> = Vec::new();
-            for r in &sig {
-                if let Some(strip) = animated_strips.get(r) {
-                    anim_refs.push((r, strip));
-                } else if let (Some(img), Some(rect)) = (decoded_frames.get(r), sprites.get(r)) {
+            for r in &static_refs {
+                if let (Some(img), Some(rect)) = (decoded_frames.get(r), sprites.get(r)) {
                     if rect.x + rect.w <= width && rect.y + rect.h <= height {
                         if let (Some(rgb), Some(rects)) = (effective_tint, tinted_rects_by_tex.get(r)) {
                             let mut tinted = img.clone();
@@ -353,9 +510,10 @@ pub fn build_atlases(
                 }
             }
 
-            let strip_slice: Vec<&AnimatedStrip> = anim_refs.iter().map(|(_, s)| *s).collect();
+            let strip_slice: Vec<&AnimatedStrip> = anim_refs.iter().map(|r| &animated_strips[r]).collect();
             let (timeline, step_ticks) = compute_combined_timeline(&strip_slice);
             let mut combo_to_path: HashMap<Vec<usize>, String> = HashMap::new();
+            let mut hash_to_path: HashMap<(u64, usize), String> = HashMap::new();
             let mut anim_frame_paths = Vec::with_capacity(timeline.len());
             let mut unique_counter = 0usize;
 
@@ -365,11 +523,11 @@ pub fn build_atlases(
                     continue;
                 }
                 let mut frame_canvas = base_canvas.clone();
-                for (ai, (tref, _)) in anim_refs.iter().enumerate() {
-                    if let (Some(frames_rgba), Some(rect)) = (decoded_strip_frames.get(*tref), sprites.get(*tref)) {
+                for (ai, tref) in anim_refs.iter().enumerate() {
+                    if let (Some(frames_rgba), Some(rect)) = (decoded_strip_frames.get(tref), sprites.get(tref)) {
                         let fi = frame_combo[ai].min(frames_rgba.len().saturating_sub(1));
                         if rect.x + rect.w <= width && rect.y + rect.h <= height {
-                            if let (Some(rgb), Some(rects)) = (effective_tint, tinted_rects_by_tex.get(*tref)) {
+                            if let (Some(rgb), Some(rects)) = (effective_tint, tinted_rects_by_tex.get(tref)) {
                                 let mut tinted = frames_rgba[fi].clone();
                                 apply_tint_to_uv_rects(&mut tinted, rects, rgb);
                                 blit_with_extruded_border(&mut frame_canvas, &tinted, rect.x, rect.y, SPRITE_PAD);
@@ -380,9 +538,16 @@ pub fn build_atlases(
                     }
                 }
                 let png = encode_rgba_png(&frame_canvas).unwrap_or_default();
-                let fpath = format!("textures/zmodels/s_{}_f{}", sheet_idx, unique_counter);
-                unique_counter += 1;
-                sheet_files.push((format!("{}.png", fpath), png));
+                let key = (fnv1a64(&png), png.len());
+                let fpath = if let Some(existing) = hash_to_path.get(&key) {
+                    existing.clone()
+                } else {
+                    let p = format!("textures/zmodels/s_{}_f{}", sheet_idx, unique_counter);
+                    unique_counter += 1;
+                    sheet_files.push((format!("{}.png", p), png));
+                    hash_to_path.insert(key, p.clone());
+                    p
+                };
                 combo_to_path.insert(frame_combo, fpath.clone());
                 anim_frame_paths.push(fpath);
             }
@@ -400,34 +565,6 @@ pub fn build_atlases(
                 is_single_native: false,
                 anim_frame_paths,
                 anim_ticks_per_frame: step_ticks,
-            }
-        } else {
-            let (png, width, height, sprites) = if let Some(rgb) = effective_tint {
-                let mut tinted_map: HashMap<String, RgbaImage> = HashMap::new();
-                for r in &sig {
-                    if let Some(img) = decoded_frames.get(r) {
-                        let mut c = img.clone();
-                        if let Some(rects) = tinted_rects_by_tex.get(r) {
-                            apply_tint_to_uv_rects(&mut c, rects, rgb);
-                        }
-                        tinted_map.insert(r.clone(), c);
-                    }
-                }
-                pack_2d_shelf_padded(&sig, &tinted_map)
-            } else {
-                pack_2d_shelf_padded(&sig, &decoded_frames)
-            };
-            let bed_path = format!("textures/zmodels/s_{}", sheet_idx);
-            sheet_files.push((format!("{}.png", bed_path), png));
-            ModelTextureSheet {
-                sheet_index: sheet_idx,
-                bedrock_tex_path: bed_path,
-                width,
-                height,
-                sprites,
-                is_single_native: false,
-                anim_frame_paths: Vec::new(),
-                anim_ticks_per_frame: 1,
             }
         };
 
@@ -552,7 +689,6 @@ fn layout_2d_shelf_padded(
     let max_item_w = items.iter().map(|i| i.1 + pad2).max().unwrap_or(16);
     let ideal_w = ((total_area as f64).sqrt().ceil() as u32)
         .max(max_item_w)
-        .next_power_of_two()
         .clamp(16, MAX_ATLAS_DIM);
 
     let mut cur_x: u32 = 0;
@@ -583,8 +719,11 @@ fn layout_2d_shelf_padded(
         shelf_h = shelf_h.max(cell_h);
     }
 
-    let atlas_w = used_w.max(16).next_power_of_two().min(MAX_ATLAS_DIM * 2);
-    let atlas_h = (cur_y + shelf_h).max(16).next_power_of_two().min(MAX_ATLAS_DIM * 2);
+    // Bedrock 1.16+/1.21+ geometry uses exact pixel texture_width/texture_height — no need to
+    // waste 50-85% empty canvas & GPU VRAM rounding up to power-of-two dimensions.
+    let align4 = |v: u32| -> u32 { ((v.max(16) + 3) & !3).min(MAX_ATLAS_DIM * 2) };
+    let atlas_w = align4(used_w);
+    let atlas_h = align4(cur_y + shelf_h);
     (atlas_w, atlas_h, sprites)
 }
 
@@ -684,12 +823,59 @@ fn blit_with_extruded_border(dst: &mut RgbaImage, src: &RgbaImage, dst_x: u32, d
     }
 }
 
+fn fnv1a64(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}
+
+/// Lossless, compact PNG encoder:
+/// - Uses standard zlib compression (`CompressionType::Default`) + `FilterType::Adaptive`
+///   instead of `CompressionType::Fast/NoFilter` (cuts atlas PNG size by 80-95% losslessly!).
+/// - Encodes fully-opaque images as `Rgb8` (3 bytes/px) and zeros RGB of `alpha == 0` pixels
+///   so transparent gutter/padding compresses to near-zero bytes.
 pub fn encode_rgba_png(img: &RgbaImage) -> Option<Vec<u8>> {
-    let mut buf = Vec::with_capacity(((img.width() as usize * img.height() as usize) / 2).max(256));
-    let encoder = PngEncoder::new_with_quality(&mut buf, CompressionType::Fast, FilterType::NoFilter);
-    encoder
-        .write_image(img.as_raw(), img.width(), img.height(), ExtendedColorType::Rgba8)
-        .ok()?;
+    let w = img.width();
+    let h = img.height();
+    let raw = img.as_raw();
+    let mut all_opaque = true;
+    let mut has_dirty_transparent = false;
+    for px in raw.chunks_exact(4) {
+        let a = px[3];
+        if a < 255 {
+            all_opaque = false;
+            if a == 0 && (px[0] != 0 || px[1] != 0 || px[2] != 0) {
+                has_dirty_transparent = true;
+            }
+        }
+    }
+
+    let mut buf = Vec::with_capacity(((w as usize * h as usize) / 8).max(256));
+    let encoder = PngEncoder::new_with_quality(&mut buf, CompressionType::Default, FilterType::Adaptive);
+    if all_opaque {
+        let mut rgb = Vec::with_capacity((w as usize) * (h as usize) * 3);
+        for px in raw.chunks_exact(4) {
+            rgb.push(px[0]);
+            rgb.push(px[1]);
+            rgb.push(px[2]);
+        }
+        encoder.write_image(&rgb, w, h, ExtendedColorType::Rgb8).ok()?;
+    } else if has_dirty_transparent {
+        let mut cleaned = raw.to_vec();
+        for px in cleaned.chunks_exact_mut(4) {
+            if px[3] == 0 {
+                px[0] = 0;
+                px[1] = 0;
+                px[2] = 0;
+            }
+        }
+        encoder.write_image(&cleaned, w, h, ExtendedColorType::Rgba8).ok()?;
+    } else {
+        encoder.write_image(raw, w, h, ExtendedColorType::Rgba8).ok()?;
+    }
     Some(buf)
 }
 

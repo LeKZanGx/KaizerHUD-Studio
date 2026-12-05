@@ -57,6 +57,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     private BedrockTridentFix tridentFix;
     private BedrockMoreRows moreRows;
     private BedrockDisplayBridge displayBridge;
+    private BedrockModelBridge modelBridge;
     private BedrockHex bedrockHex;
     private LiveSync liveSync;
     private Hud hud;
@@ -161,6 +162,8 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
                 moreRows.start();
                 displayBridge = new BedrockDisplayBridge(this);
                 displayBridge.start();
+                modelBridge = new BedrockModelBridge(this);
+                modelBridge.start();
             }
         }
         bedrockHex = new BedrockHex(this);
@@ -226,6 +229,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         if (tridentFix != null) { tridentFix.stop(); tridentFix = null; }
         if (moreRows != null) { moreRows.stop(); moreRows = null; }
         if (displayBridge != null) { displayBridge.stop(); displayBridge = null; }
+        if (modelBridge != null) { modelBridge.stop(); modelBridge = null; }
         if (bedrockHex != null) { bedrockHex.stop(); bedrockHex = null; }
         CameraHook.shutdown();
         navHistory.clear();
@@ -366,6 +370,10 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
 
     boolean bedrockDisplayBridge() {
         return cfgBedrockDisplayBridge;
+    }
+
+    boolean isSuppressedNativeDisplayModel(String itemModel) {
+        return modelBridge != null && modelBridge.isSuppressedDisplayItemModel(itemModel);
     }
 
     boolean bedrockAutoDetectConflicts() {

@@ -445,7 +445,7 @@ fn run_conversion(
         let gpath = format!("models/entity/{}.geo.json", gkey);
         rp_entries.insert(
             gpath.clone(),
-            serde_json::to_vec_pretty(&built.json).map_err(|e| e.to_string())?,
+            serde_json::to_vec(&built.json).map_err(|e| e.to_string())?,
         );
         geo_path_by_ref.insert(mref.clone(), gpath);
         geometries_generated += 1;
@@ -674,7 +674,7 @@ fn run_conversion(
                     let flat_geo = build_2d_flat_geometry(&ns, &gkey);
                     rp_entries.insert(
                         format!("models/entity/{}.geo.json", gkey),
-                        serde_json::to_vec_pretty(&flat_geo).map_err(|e| e.to_string())?,
+                        serde_json::to_vec(&flat_geo).map_err(|e| e.to_string())?,
                     );
                     geometries_generated += 1;
                     let tex_path = icon_targets
@@ -804,7 +804,7 @@ fn run_conversion(
                 let ap = format!("attachables/{}.attachable.json", item.bedrock_id);
                 rp_entries.insert(
                     ap.clone(),
-                    serde_json::to_vec_pretty(&att_json).map_err(|e| e.to_string())?,
+                    serde_json::to_vec(&att_json).map_err(|e| e.to_string())?,
                 );
                 att_path_opt = Some(ap);
                 attachables_generated += 1;
@@ -892,18 +892,18 @@ fn run_conversion(
     if attachables_generated > 0 {
         rp_entries.insert(
             format!("animations/{}.animation.json", ns),
-            serde_json::to_vec_pretty(&anim_reg.to_json()).map_err(|e| e.to_string())?,
+            serde_json::to_vec(&anim_reg.to_json()).map_err(|e| e.to_string())?,
         );
         rp_entries.insert(
             "animations/player.first_person.animation.json".into(),
-            serde_json::to_vec_pretty(&build_player_first_person_animations(&custom_shield_ids))
+            serde_json::to_vec(&build_player_first_person_animations(&custom_shield_ids))
                 .map_err(|e| e.to_string())?,
         );
     }
     for (rc_path, rc_val) in rc_reg.files() {
         rp_entries.insert(
             rc_path,
-            serde_json::to_vec_pretty(rc_val).map_err(|e| e.to_string())?,
+            serde_json::to_vec(rc_val).map_err(|e| e.to_string())?,
         );
     }
     if !custom_bow_ids.is_empty()
@@ -921,7 +921,7 @@ fn run_conversion(
         );
         rp_entries.insert(
             "animation_controllers/player.animation_controllers.json".into(),
-            serde_json::to_vec_pretty(&player_ac).map_err(|e| e.to_string())?,
+            serde_json::to_vec(&player_ac).map_err(|e| e.to_string())?,
         );
     }
 
@@ -2504,8 +2504,88 @@ mod tests {
             .1;
         let rc_str = std::str::from_utf8(rc_bytes).unwrap();
         // 4 frames @ 3 ticks/frame = 20/3 = 6.6667 fps, modulo 4 baked directly on `geometry.default`
-        assert!(rc_str.contains("\"geometry\": \"geometry.default\""));
+        let rc_json: Value = serde_json::from_slice(rc_bytes).unwrap();
+        let rc_body = rc_json["render_controllers"].as_object().unwrap().values().next().unwrap();
+        assert_eq!(rc_body["geometry"], "geometry.default");
         assert!(rc_str.contains("math.mod(math.floor(q.life_time * 6.6667), 4)"));
+    }
+
+    #[test]
+    fn compresses_tight_baked_animated_atlas_on_single_render_controller() {
+        // Mixed static (256x256) + 4-frame animated strip (16x64):
+        // Must stay on ONE geometry + ONE render controller (Bedrock only animates render_controllers[0]!)
+        // while using tight non-power-of-two atlas dimensions, Adaptive PNG compression, and frame-hash dedup!
+        let mut strip_img = image::RgbaImage::new(16, 64);
+        for f in 0..4u32 {
+            // Make frame 2 identical to frame 0 to verify frame-hash deduplication!
+            let color = if f == 0 || f == 2 {
+                image::Rgba([255, 100, 0, 255])
+            } else {
+                image::Rgba([(f * 80) as u8, 255, 255, 255])
+            };
+            for y in (f * 16)..((f + 1) * 16) {
+                for x in 0..16 {
+                    strip_img.put_pixel(x, y, color);
+                }
+            }
+        }
+        let strip_png = atlas::encode_rgba_png(&strip_img).unwrap();
+        let mcmeta = json!({ "animation": { "frametime": 2 } });
+
+        let sword_def = json!({ "model": { "type": "minecraft:model", "model": "myns:item/glow_sword" } });
+        let sword_model = json!({
+            "textures": { "body": "myns:item/sword_body", "glow": "myns:item/shared_glow" },
+            "elements": [
+                {
+                    "from": [6, 0, 6], "to": [10, 14, 10],
+                    "faces": { "north": { "uv": [0, 0, 16, 16], "texture": "#body" } }
+                },
+                {
+                    "from": [5, 10, 5], "to": [11, 16, 11],
+                    "faces": { "north": { "uv": [0, 0, 16, 16], "texture": "#glow" } }
+                }
+            ]
+        });
+
+        let vfs = PackVfs::from_entries(
+            "TightBakedAnimPack",
+            vec![
+                ("assets/myns/items/glow_sword.json".into(), serde_json::to_vec(&sword_def).unwrap()),
+                ("assets/myns/models/item/glow_sword.json".into(), serde_json::to_vec(&sword_model).unwrap()),
+                ("assets/myns/textures/item/sword_body.png".into(), dummy_png(256, 256, [120, 120, 140, 255])),
+                ("assets/myns/textures/item/shared_glow.png".into(), strip_png),
+                ("assets/myns/textures/item/shared_glow.png.mcmeta".into(), serde_json::to_vec(&mcmeta).unwrap()),
+            ],
+        );
+
+        let (mut session, _) = run_scan(vfs, vec!["memory".into()], None);
+        let summary = run_conversion(&mut session, ConvertOptions::default(), None).unwrap();
+        assert_eq!(summary.animated_layers, 1);
+
+        let built = session.built.as_ref().unwrap();
+        let zmodel_pngs: Vec<(&String, &Vec<u8>)> = built
+            .rp_entries
+            .iter()
+            .filter(|(k, _)| k.starts_with("textures/zmodels/") && k.ends_with(".png"))
+            .collect();
+        // Frame 0 & frame 2 are identical -> deduplicated to 3 unique PNGs instead of 4!
+        assert_eq!(zmodel_pngs.len(), 3, "Expected 3 deduplicated baked frame PNGs");
+        // Tight non-power-of-two dimensions: 256+4 + 16+4 = 280x260 (NOT bloated 512x512!)
+        let (w, h) = atlas::png_dimensions_fast(zmodel_pngs[0].1).unwrap();
+        assert!(w <= 300 && h <= 300, "Expected tight non-pow2 atlas, got {}x{}", w, h);
+        // Compact PNG compression: 280x260 flat sheet should be < 2 KB!
+        assert!(zmodel_pngs[0].1.len() < 4096, "Expected compressed PNG, got {} bytes", zmodel_pngs[0].1.len());
+
+        // Single render controller on `geometry.default` (100% animation-locked in Bedrock!)
+        let att_bytes = built
+            .rp_entries
+            .iter()
+            .find(|(k, _)| k.starts_with("attachables/") && k.ends_with(".attachable.json"))
+            .unwrap()
+            .1;
+        let att: Value = serde_json::from_slice(att_bytes).unwrap();
+        let rcs = att["minecraft:attachable"]["description"]["render_controllers"].as_array().unwrap();
+        assert_eq!(rcs.len(), 1);
     }
 
     #[test]
@@ -3031,7 +3111,11 @@ size: 54
         let shield_desc = &shield_att["minecraft:attachable"]["description"];
         let shield_rcs = shield_desc["render_controllers"].as_array().unwrap();
         assert_eq!(shield_rcs.len(), 1);
-        assert_eq!(shield_rcs[0], json!("controller.render.item_default"));
+        assert_eq!(shield_rcs[0], json!("controller.render.kaizer_j2b_item_default"));
+        let default_rc: Value = serde_json::from_slice(
+            &built.rp_entries["render_controllers/kaizer_j2b_item_default.render_controllers.json"]
+        ).unwrap();
+        assert!(default_rc["render_controllers"]["controller.render.kaizer_j2b_item_default"].get("overlay_color").is_some());
         let shield_pre = shield_desc["scripts"]["pre_animation"].to_string();
         assert!(!shield_pre.contains("is_blocking"));
         assert_eq!(
@@ -3188,7 +3272,7 @@ size: 54
         let spear_att_path = built.item_artifacts[&spear_row.key].1.as_ref().unwrap();
         let spear_att: Value = serde_json::from_slice(&built.rp_entries[spear_att_path]).unwrap();
         let spear_desc = &spear_att["minecraft:attachable"]["description"];
-        assert_eq!(spear_desc["render_controllers"], json!(["controller.render.item_default"]));
+        assert_eq!(spear_desc["render_controllers"], json!(["controller.render.kaizer_j2b_item_default"]));
         assert!(spear_desc["animations"].get("tp_spear_charge").is_some());
         assert!(spear_desc["animations"].get("fp_spear_charge").is_some());
 
@@ -3196,7 +3280,7 @@ size: 54
         let trident_att_path = built.item_artifacts[&trident_row.key].1.as_ref().unwrap();
         let trident_att: Value = serde_json::from_slice(&built.rp_entries[trident_att_path]).unwrap();
         let trident_desc = &trident_att["minecraft:attachable"]["description"];
-        assert_eq!(trident_desc["render_controllers"], json!(["controller.render.item_default"]));
+        assert_eq!(trident_desc["render_controllers"], json!(["controller.render.kaizer_j2b_item_default"]));
         assert!(trident_desc["animations"].get("tp_trident_raise").is_some());
         assert!(trident_desc["animations"].get("fp_trident_raise").is_some());
 

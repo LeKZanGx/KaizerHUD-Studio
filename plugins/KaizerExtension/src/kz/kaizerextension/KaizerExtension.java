@@ -36,9 +36,11 @@ import java.util.stream.Stream;
 public final class KaizerExtension implements Extension {
 
     private final DisplayEntityRegistrar displayRegistrar = new DisplayEntityRegistrar();
+    private final ModelEntityRegistrar modelRegistrar = new ModelEntityRegistrar();
     private ConfigLoader config;
     private ConflictDetector.ScanResult conflicts;
     private volatile boolean displayEntityActive = true;
+    private volatile boolean nativeModelsActive = true;
     private int loadedPacks;
 
     @Subscribe
@@ -50,25 +52,41 @@ public final class KaizerExtension implements Extension {
             logger().warning("Could not initialize KaizerExtension config/packs folder: " + e.getMessage());
         }
         displayEntityActive = config == null || config.getBoolean("display-entities", true);
+        nativeModelsActive = config == null || config.getBoolean("native-models", true);
+        if (nativeModelsActive) {
+            modelRegistrar.scanPacks(dataFolder());
+        }
         logger().info("KaizerExtension " + description().version() + " initialized (universal cross-plugin mode).");
     }
 
     @Subscribe
     public void onDefineEntities(GeyserDefineEntitiesEvent event) {
-        if (!displayEntityActive) return;
-        displayRegistrar.registerEntity(event);
+        if (displayEntityActive) {
+            displayRegistrar.registerEntity(event);
+        }
+        if (nativeModelsActive && !modelRegistrar.modelIds().isEmpty()) {
+            modelRegistrar.registerEntities(event);
+        }
     }
 
     @Subscribe
     public void onDefineEntityProperties(GeyserDefineEntityPropertiesEvent event) {
-        if (!displayEntityActive) return;
-        displayRegistrar.registerProperties(event);
+        if (displayEntityActive) {
+            displayRegistrar.registerProperties(event);
+        }
+        if (nativeModelsActive && !modelRegistrar.modelIds().isEmpty()) {
+            modelRegistrar.registerProperties(event);
+        }
     }
 
     @Subscribe
     public void onServerSpawnEntity(ServerSpawnEntityEvent event) {
-        if (!displayEntityActive) return;
-        displayRegistrar.handleSpawn(event);
+        if (nativeModelsActive && modelRegistrar.handleSpawn(event)) {
+            return;
+        }
+        if (displayEntityActive) {
+            displayRegistrar.handleSpawn(event);
+        }
     }
 
     @Subscribe
@@ -116,7 +134,14 @@ public final class KaizerExtension implements Extension {
                 displayEntityActive = false;
                 logger().info("Detected GeyserDisplayEntity — KaizerExtension yields DisplayEntity translation.");
             } else if (displayEntityActive && displayRegistrar.isRegistered()) {
-                logger().info("Universal Display Entity Mode active (`kaizer:item_display`, 12 MoLang float properties) for ItemsAdder/Nexo/Oraxen/CraftEngine/ModelEngine/BetterModel.");
+                logger().info("Universal Display Entity Mode active (`kaizer:item_display`, 12 MoLang float transforms + `kaizer:tint` hurt/color overlay) for ItemsAdder/Nexo/Oraxen/CraftEngine/ModelEngine/BetterModel.");
+            }
+            if (conflicts.geyserModelEngine()) {
+                nativeModelsActive = false;
+                logger().info("Detected GeyserModelEngine — KaizerExtension yields native ModelEngine entities.");
+            } else if (nativeModelsActive && modelRegistrar.registeredCount() > 0) {
+                logger().info("Native ModelEngine Mode active (" + modelRegistrar.registeredCount()
+                        + " `kaizer_meg:*` custom entities: " + String.join(", ", modelRegistrar.modelIds()) + ").");
             }
             if (conflicts.geyserModelEngine() && conflicts.geyserExtras()) {
                 logger().warning("Warning: both GeyserModelEngine and GeyserExtras are installed; GeyserExtras is known to break GeyserModelEngine.");

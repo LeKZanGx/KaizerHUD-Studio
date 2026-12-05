@@ -2,6 +2,26 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.1.6 (2026-12-06)
+
+### English
+- Update **`KaizerCore-1.0.6.jar`** and **`KaizerExtension-1.0.1.jar`** to match `KaizerHUD Studio 1.1.6`
+- **Native 1-Entity-Per-Model ModelEngine 4 Pipeline (Zero Bone-Entity Lag + Native Hurt Red Flash)**:
+  - **J2B `.bbmodel` Native Compiler (`bbmodel.rs`)**: compiles ModelEngine 4 `.bbmodel` blueprints directly into single native Bedrock `kaizer_meg:<model_id>` custom entities (1 stitched atlas texture, full hierarchical geometry, all bone animations with automatic Blockbench `< 5.0` vs `>= 5.0` keyframe sign handling, Catmull-Rom spline baking to linear keyframes, `step` keyframes, `override+once -> hold_on_last_frame`, entity-relative `look_at_target` head tracking, `part_visibility` bitmasks, and RenderDragon `overlay_color` red hurt flash via `kaizer:tint`). Shortens all internal pack paths via deterministic 8-char FNV-1a hashes (`<= 41` chars, preventing Bedrock's 80-char drop limit on long VFX model names), auto-selects `entity_alphablend` for translucent-only VFX models, and excludes utility bone cubes (`hitbox`/`shadow`/`mount`).
+  - **KaizerExtension 1.0.1 (`ModelEntityRegistrar` + `DisplayEntityRegistrar`)**: scans `kaizer_models.json` from Geyser packs, registers all `kaizer_meg:*` custom entities & 24-bit bitmask properties (`kaizer:a*`, `kaizer:b*`, `kaizer:tint`) using official Geyser 2.12+ APIs (zero `GeyserUtils` required, auto-yields if `GeyserModelEngine` is installed), and adds `kaizer:tint` to `kaizer:item_display`.
+  - **KaizerCore 1.0.6 (`BedrockModelBridge` + Optimized `BedrockDisplayBridge`)**: soft-reflects ModelEngine 4 API to render each mob/VFX as **1 single Bedrock entity** instead of 40–50 per-bone `ITEM_DISPLAY` entities, mirrors ModelEngine's animation priority / `IStateMachineHandler` layers & anti-stacking rules (`LERPOUT` filtering + bone/channel override hiding), syncs live hurt red flash (`ActiveModel.isMarkedHurt()`), head look, scale, and `partvis` bone visibility. Also optimizes `BedrockDisplayBridge` with duplicate Java packet cancellation, per-property delta dirty-checking, `ItemVisualKey` caching (fixing PacketEvents 2.14 `ItemCustomModelData` cast on Paper 26.2), and adaptive distance LOD.
+- **J2B Lossless Pack Size Optimization (~85% Smaller Unpacked Packs)**:
+  - Upgraded `encode_rgba_png` (`atlas.rs`) to `CompressionType::Default` + `FilterType::Adaptive` + `Rgb8` for opaque images + transparent RGB zeroing, removed `.next_power_of_two()` empty canvas padding in stitched atlases (50–85% less mobile GPU VRAM), added content-hash deduplication for repeated animation frames, and switched heavy Bedrock geometry/animation/attachable/controller JSON outputs to compact serialization (`kaizerj2b` unpacked size reduced from ~110 MB to ~16.4 MB with zero quality loss).
+
+### ภาษาไทย
+- อัปเดต **`KaizerCore-1.0.6.jar`** และ **`KaizerExtension-1.0.1.jar`** ให้ตรงกับ **KaizerHUD Studio 1.1.6**
+- **ระบบ ModelEngine 4 แบบ Native 1-Entity ต่อตัว (ลดอาการแลค 30–45 เท่า + ตีตัวแดงได้จริง)**:
+  - **J2B `.bbmodel` Compiler (`bbmodel.rs`)**: คอมไพล์ไฟล์ `.bbmodel` เป็น Custom Entity ฝั่ง Bedrock (`kaizer_meg:<model_id>`) แบบ **1 entity ต่อ 1 โมเดล** รวมเท็กซ์เจอร์เป็น atlas เดียว พร้อมแอนิเมชันครบทุกกระดูก (รองรับเครื่องหมาย keyframe ทั้ง Blockbench `< 5.0` และ `>= 5.0`, bake `catmullrom` เป็น linear โค้งเนียนตรง Java, รองรับ `step`, หันหัว `look_at_target` แบบ `relative_to: entity`, ซ่อน/แสดงชิ้นส่วน `partvis`, และเอฟเฟกต์ **ตีตัวแดง** ผ่าน `overlay_color` บน RenderDragon) พร้อมย่อชื่อไฟล์ในแพ็กให้สั้นกว่า 45 ตัวอักษรแก้ปัญหา Bedrock ทิ้งไฟล์สกิล VFX ที่ชื่อยาวเกิน 80 ตัวอักษร และเลือก `entity_alphablend` อัตโนมัติสำหรับ VFX โปร่งแสง
+  - **KaizerExtension 1.0.1 (`ModelEntityRegistrar` + `DisplayEntityRegistrar`)**: สแกน `kaizer_models.json` จากแพ็ก Geyser และลงทะเบียน `kaizer_meg:*` พร้อม property bitmask (`kaizer:a*`, `kaizer:b*`, `kaizer:tint`) ผ่าน Geyser 2.12+ API แท้ (ไม่ต้องลง `GeyserUtils` และหลบให้อัตโนมัติหากมี `GeyserModelEngine`)
+  - **KaizerCore 1.0.6 (`BedrockModelBridge` + อัปเกรด `BedrockDisplayBridge`)**: เรนเดอร์มอนสเตอร์และสกิล VFX ของ ModelEngine 4 เหลือ **1 entity ต่อตัว** แทน 40–50 ชิ้นกระดูก, คัดกรอง priority / `IStateMachineHandler` และตัด `LERPOUT` กันแอนิเมชันซ้อนทับ 2 เท่า, ซิงก์ตีตัวแดง, สเกล, หันหัว และ `partvis` ครบถ้วน พร้อมอัปเกรด `BedrockDisplayBridge` (ตัดแพ็กเก็ตซ้ำ, delta dirty-check, `ItemVisualKey` แก้บั๊ก `ClassCastException` บน PacketEvents 2.14 / Paper 26.2, และ Adaptive Distance LOD)
+- **ลดขนาดไฟล์แพ็ก J2B แบบไม่เสียความคมชัด (เล็กลง ~85%)**:
+  - อัปเกรดตัวบีบอัด PNG (`atlas.rs`) เป็น `Default + Adaptive` + `Rgb8` สำหรับภาพทึบ + ล้างค่า RGB ใต้พิกเซลโปร่งใส, ตัดช่องว่าง `next_power_of_two()` ทิ้ง (ลดการใช้แรม GPU มือถือ 50–85%), deduplicate เฟรมอนิเมชันที่พิกเซลซ้ำกัน และย่อ JSON โมเดล/แอนิเมชันเป็น Compact (ลดขนาดแพ็กตอนแตกไฟล์จาก ~110 MB เหลือ ~16.4 MB)
+
 ## v1.1.5 (2026-12-05)
 
 ### English

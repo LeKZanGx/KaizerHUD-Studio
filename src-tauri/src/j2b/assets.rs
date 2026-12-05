@@ -234,7 +234,7 @@ pub fn convert_blocks(
                             }
                         }
                         let geo_json = build_custom_block_geometry(&gid, &resolved.elements, &tex_to_key);
-                        if let Ok(bytes) = serde_json::to_vec_pretty(&geo_json) {
+                        if let Ok(bytes) = serde_json::to_vec(&geo_json) {
                             geometries.insert(
                                 format!("models/blocks/{}_b_{}.geo.json", namespace, hash),
                                 bytes,
@@ -336,7 +336,7 @@ pub fn convert_blocks(
 
     if needs_cross_geo {
         let cross_geo = build_cross_block_geometry(namespace);
-        if let Ok(bytes) = serde_json::to_vec_pretty(&cross_geo) {
+        if let Ok(bytes) = serde_json::to_vec(&cross_geo) {
             geometries.insert(format!("models/blocks/{}_cross.geo.json", namespace), bytes);
         }
     }

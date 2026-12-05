@@ -14,13 +14,11 @@ use std::collections::BTreeMap;
 pub struct BuiltGeometry {
     pub identifier: String,
     pub json: Value,
-    /// Optional animated sub-geometries `(sub_geo_id, tex_ref, json)` for 3D animated textures
-    pub animated_sub_geos: Vec<(String, String, Value)>,
 }
 
 /// Compile a 3D Java `ResolvedModel` into a single Bedrock `1.21.0` geometry.
-/// Animated textures are baked directly into per-frame texture sheets (`atlas.rs`) so all faces
-/// remain on the single animated `geometry.default` bone hierarchy (never detached in hand/offhand/head).
+/// All static + animated faces remain on ONE single `geometry.default` + 1 render controller
+/// so Bedrock animates every part together on hand/offhand/wing/head slots.
 pub fn build_3d_geometry(
     namespace: &str,
     geo_key: &str,
@@ -41,13 +39,12 @@ pub fn build_3d_geometry(
             let rect = sheet.and_then(|s| s.sprites.get(tex_ref));
             map_uv_to_sheet(face_uv, rect)
         },
-        None,
+        |_| true,
     );
 
     BuiltGeometry {
         identifier,
         json: main_json,
-        animated_sub_geos: Vec::new(),
     }
 }
 
@@ -97,18 +94,19 @@ pub fn build_2d_flat_geometry(namespace: &str, geo_key: &str) -> Value {
     })
 }
 
-fn build_geometry_json<F>(
+fn build_geometry_json<F, P>(
     identifier: &str,
     elements: &[ModelElement],
     tex_w: u32,
     tex_h: u32,
     uv_mapper: F,
-    only_texture: Option<&str>,
+    face_filter: P,
 ) -> Value
 where
     F: Fn(&str, [f32; 4]) -> [f32; 4],
+    P: Fn(&str) -> bool,
 {
-    let compiled = compile_cubes(elements, uv_mapper, only_texture);
+    let compiled = compile_cubes(elements, uv_mapper, face_filter);
 
     // 4-bone display-transform hierarchy pivoting around Java's exact block center `[8, 8, 8]` -> Bedrock `[0, 8, 0]`:
     // `kz_root` (slot binding + hand/head base pose) -> `kz_x` (translation, X-rot, scale) -> `kz_y` (Y-rot) -> `kz_z` (Z-rot + base cubes).
@@ -250,13 +248,14 @@ fn rot_bed_z(p: [f32; 3], piv: [f32; 3], deg: f32) -> [f32; 3] {
     [piv[0] + dx * c + dy * s, piv[1] - dx * s + dy * c, p[2]]
 }
 
-fn compile_cubes<F>(
+fn compile_cubes<F, P>(
     elements: &[ModelElement],
     uv_mapper: F,
-    only_texture: Option<&str>,
+    face_filter: P,
 ) -> CompiledCubes
 where
     F: Fn(&str, [f32; 4]) -> [f32; 4],
+    P: Fn(&str) -> bool,
 {
     let mut base_cubes = Vec::with_capacity(elements.len());
     let mut sub_groups: Vec<SubTransformGroup> = Vec::new();
@@ -336,9 +335,6 @@ where
             [0.0, 0.0, 0.0]
         };
 
-        // Tiny inflate for animated overlay sub-geometry so it never z-fights static faces
-        let inflate = if only_texture.is_some() { 0.004_f32 } else { 0.0 };
-
         // Java -> Bedrock coordinate conversion:
         // Bedrock X is inverted around 8 (`-(x2 - 8)`), Y is unchanged, Z is shifted by -8.
         let origin = [
@@ -350,10 +346,8 @@ where
 
         let mut uv_map = Map::new();
         for (fname, face) in &el.faces {
-            if let Some(target_tex) = only_texture {
-                if face.texture != target_tex {
-                    continue;
-                }
+            if !face_filter(&face.texture) {
+                continue;
             }
             let mapped = uv_mapper(&face.texture, face.uv);
             // Bedrock flips up & down face UVs relative to Java
@@ -384,9 +378,6 @@ where
             "size".into(),
             json!([round4(size[0]), round4(size[1]), round4(size[2])]),
         );
-        if inflate > 0.0 {
-            cube.insert("inflate".into(), json!(round4(inflate)));
-        }
         // Native Bedrock 1.21.0 per-cube `pivot` & `rotation` (`[-x, -y, +z]` to match Bedrock's inverted X axis)
         let cube_rot_info = if let Some(ref rot) = el.rotation {
             let bed_rot = match rot.axis {

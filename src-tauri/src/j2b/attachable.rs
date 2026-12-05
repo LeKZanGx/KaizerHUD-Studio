@@ -586,6 +586,18 @@ pub struct RenderControllerRegistry {
     controllers: BTreeMap<String, Value>,
 }
 
+/// Dynamic `overlay_color` block driven by `v.kz_t` (packed 18-bit RGB from `kaizer:tint` on
+/// `kaizer:item_display` entities). Evaluates to transparent `(0,0,0,0)` on players and untinted
+/// bones, and flashes crisp red / custom RGB when ModelEngine or BetterModel tints a bone.
+fn tint_overlay_color_json() -> Value {
+    json!({
+        "r": "v.kz_t > 0 ? math.floor((v.kz_t - 1) / 4096) / 63.0 : 0.0",
+        "g": "v.kz_t > 0 ? math.mod(math.floor((v.kz_t - 1) / 64), 64) / 63.0 : 0.0",
+        "b": "v.kz_t > 0 ? math.mod(v.kz_t - 1, 64) / 63.0 : 0.0",
+        "a": "v.kz_t > 0 ? 0.52 : 0.0"
+    })
+}
+
 impl RenderControllerRegistry {
     pub fn new(ns: &str) -> Self {
         Self {
@@ -594,13 +606,14 @@ impl RenderControllerRegistry {
         }
     }
 
-    /// Return a static-geometry, static-texture render controller ID for `geo_slot` / `tex_slot`.
-    /// Uses vanilla `"controller.render.item_default"` for `"default"`.
+    /// Return a static-geometry, static-texture render controller ID for `geo_slot` / `tex_slot`
+    /// with dynamic `overlay_color` tint support (replaces vanilla `controller.render.item_default`).
     pub fn register_static(&mut self, geo_slot: &str, tex_slot: &str) -> String {
-        if geo_slot == "default" && tex_slot == "default" {
-            return "controller.render.item_default".into();
-        }
-        let stem = format!("{}_st_{}", self.ns, geo_slot);
+        let stem = if geo_slot == "default" && tex_slot == "default" {
+            format!("{}_item_default", self.ns)
+        } else {
+            format!("{}_st_{}", self.ns, geo_slot)
+        };
         let rc_id = format!("controller.render.{}", stem);
         self.controllers.entry(stem).or_insert_with(|| {
             json!({
@@ -612,7 +625,8 @@ impl RenderControllerRegistry {
                         "textures": [
                             format!("texture.{}", tex_slot),
                             "texture.enchanted"
-                        ]
+                        ],
+                        "overlay_color": tint_overlay_color_json()
                     }
                 }
             })
@@ -662,7 +676,8 @@ impl RenderControllerRegistry {
                         "textures": [
                             format!("array.frames[math.mod(math.floor(q.life_time * {}), {})]", fps, seq_len),
                             "texture.enchanted"
-                        ]
+                        ],
+                        "overlay_color": tint_overlay_color_json()
                     }
                 }
             })
@@ -768,7 +783,7 @@ pub struct AttachableSpec<'a> {
     pub bedrock_id: &'a str,
     pub default_geometry: &'a str,
     pub default_texture: &'a str,
-    /// Optional baked per-frame texture paths for `geometry.default` (all cubes stay on ONE animated geometry!)
+    /// Optional baked per-frame texture paths for `geometry.default` (all cubes stay on ONE animated geometry & 1 render controller!)
     pub default_anim_frames: &'a [String],
     pub default_anim_ticks_per_frame: u32,
     pub display: &'a DisplayMap,
@@ -925,6 +940,7 @@ pub fn build_item_attachable(
         "v.off_hand = c.item_slot == 'off_hand';".into(),
         "v.head = c.item_slot == 'head';".into(),
         "v.is_enchanted = c.is_enchanted;".into(),
+        "v.kz_t = q.has_property('kaizer:tint') ? q.property('kaizer:tint') : 0;".into(),
     ];
 
     let mut animations = Map::new();

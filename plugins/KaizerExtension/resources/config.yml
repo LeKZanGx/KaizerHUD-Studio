@@ -3,9 +3,14 @@
 # and let KaizerExtension coordinate automatically with CraftEngine, ItemsAdder, Nexo, Oraxen,
 # ModelEngine 4, and BetterModel.
 
-# Register universal `kaizer:item_display` custom Bedrock entity with 9-DOF MoLang transforms
-# (translation, rotation X/Y/Z, scale X/Y/Z) driven by KaizerCore's BedrockDisplayBridge.
+# Register universal `kaizer:item_display` custom Bedrock entity with 12-DOF MoLang transforms
+# (translation, left/right rotation, scale) + `kaizer:tint` driven by KaizerCore's BedrockDisplayBridge.
 display-entities: true
+
+# Register native 1-entity-per-model Bedrock custom entities (`kaizer_meg:<model_id>`) compiled from
+# `.bbmodel` blueprints inside J2B packs (`kaizer_models.json`) for 60-120 FPS ModelEngine animations
+# and native RenderDragon red hurt flashes. Auto-yields if GeyserModelEngine is installed.
+native-models: true
 
 # Automatically detect installed Geyser extensions (CraftEngine Bedrock, GeyserDisplayEntity,
 # GeyserModelEngine) and yield overlapping features so nothing collides.

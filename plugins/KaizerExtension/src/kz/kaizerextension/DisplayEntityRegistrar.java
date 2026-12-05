@@ -5,27 +5,32 @@ import java.util.List;
 import org.geysermc.geyser.api.entity.custom.CustomEntityDefinition;
 import org.geysermc.geyser.api.entity.data.GeyserEntityDataTypes;
 import org.geysermc.geyser.api.entity.property.type.GeyserFloatEntityProperty;
+import org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty;
 import org.geysermc.geyser.api.event.java.ServerSpawnEntityEvent;
 import org.geysermc.geyser.api.event.lifecycle.GeyserDefineEntitiesEvent;
 import org.geysermc.geyser.api.event.lifecycle.GeyserDefineEntityPropertiesEvent;
 import org.geysermc.geyser.api.util.Identifier;
 
 /**
- * Registers the universal {@code kaizer:item_display} custom Bedrock entity and its 12 float
- * MoLang properties ({@code tx/ty/tz}, {@code rx/ry/rz}, {@code sx/sy/sz}, {@code rrx/rry/rrz})
- * via official Geyser 2.12+ APIs.
+ * Registers the universal {@code kaizer:item_display} custom Bedrock entity and its 13 MoLang
+ * properties (12 float transforms {@code tx/ty/tz}, {@code rx/ry/rz}, {@code sx/sy/sz},
+ * {@code rrx/rry/rrz} + 1 packed 18-bit RGB integer {@code kaizer:tint} for ModelEngine hurt red
+ * flashes and dynamic bone tints) via official Geyser 2.12+ APIs.
  *
  * <p>When {@code KaizerCore}'s {@code BedrockDisplayBridge} spawns a packet-only proxy armor stand
  * in the reserved ID range {@code [1_860_000_000, 1_900_000_000)} for any Java {@code ITEM_DISPLAY}
  * (ItemsAdder, Nexo, Oraxen, CraftEngine furniture, ModelEngine 4, BetterModel), this registrar
  * swaps its Bedrock entity definition to {@code kaizer:item_display} so Bedrock applies full
- * 3D translation, Euler rotation, and non-uniform scale via MoLang entity properties.</p>
+ * 3D translation, Euler rotation, non-uniform scale, and hurt/tint color overlays via MoLang
+ * entity properties.</p>
  */
 final class DisplayEntityRegistrar {
 
     static final Identifier ENTITY_ID = Identifier.of("kaizer:item_display");
     static final int PROXY_ID_MIN = 1_860_000_000;
     static final int PROXY_ID_MAX = 1_900_000_000;
+    // 0 = untinted, 1..262144 = 1 + 18-bit RGB (6 bits per channel: R<<12 | G<<6 | B)
+    static final int TINT_MAX = 262_144;
 
     private CustomEntityDefinition displayDef;
     private GeyserFloatEntityProperty propTx;
@@ -40,6 +45,7 @@ final class DisplayEntityRegistrar {
     private GeyserFloatEntityProperty propRrx;
     private GeyserFloatEntityProperty propRry;
     private GeyserFloatEntityProperty propRrz;
+    private GeyserIntEntityProperty propTint;
 
     void registerEntity(GeyserDefineEntitiesEvent event) {
         displayDef = CustomEntityDefinition.of(ENTITY_ID);
@@ -59,6 +65,7 @@ final class DisplayEntityRegistrar {
         propRrx = event.registerFloatProperty(ENTITY_ID, Identifier.of("kaizer:rrx"), -180.0f, 180.0f, 0.0f);
         propRry = event.registerFloatProperty(ENTITY_ID, Identifier.of("kaizer:rry"), -180.0f, 180.0f, 0.0f);
         propRrz = event.registerFloatProperty(ENTITY_ID, Identifier.of("kaizer:rrz"), -180.0f, 180.0f, 0.0f);
+        propTint = event.registerIntegerProperty(ENTITY_ID, Identifier.of("kaizer:tint"), 0, TINT_MAX, 0);
     }
 
     boolean handleSpawn(ServerSpawnEntityEvent event) {
@@ -76,6 +83,7 @@ final class DisplayEntityRegistrar {
     }
 
     boolean isRegistered() {
-        return displayDef != null && propSx != null && propRx != null && propTx != null && propRrx != null;
+        return displayDef != null && propSx != null && propRx != null && propTx != null
+                && propRrx != null && propTint != null;
     }
 }

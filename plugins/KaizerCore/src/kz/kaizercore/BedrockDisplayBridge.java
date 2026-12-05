@@ -5,6 +5,11 @@ import com.github.retrooper.packetevents.event.PacketListenerAbstract;
 import com.github.retrooper.packetevents.event.PacketListenerCommon;
 import com.github.retrooper.packetevents.event.PacketListenerPriority;
 import com.github.retrooper.packetevents.event.PacketSendEvent;
+import com.github.retrooper.packetevents.protocol.color.Color;
+import com.github.retrooper.packetevents.protocol.component.ComponentTypes;
+import com.github.retrooper.packetevents.protocol.component.builtin.item.ItemCustomModelData;
+import com.github.retrooper.packetevents.protocol.component.builtin.item.ItemDyeColor;
+import com.github.retrooper.packetevents.protocol.component.builtin.item.ItemModel;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityData;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
@@ -26,7 +31,10 @@ import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEn
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityTeleport;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSetPassengers;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSpawnEntity;
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -35,12 +43,15 @@ import org.geysermc.geyser.api.connection.GeyserConnection;
 import org.geysermc.geyser.api.entity.data.GeyserEntityDataTypes;
 import org.geysermc.geyser.api.entity.property.GeyserEntityProperty;
 import org.geysermc.geyser.api.entity.property.type.GeyserFloatEntityProperty;
+import org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty;
 import org.geysermc.geyser.api.entity.type.GeyserEntity;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -51,16 +62,18 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <p>Works with ANY Java custom-content plugin (ItemsAdder, Nexo, Oraxen, CraftEngine,
  * ModelEngine 4, BetterModel) without per-plugin Geyser extensions:</p>
  * <ul>
- *   <li>Intercepts Java {@code ITEM_DISPLAY} spawns, full 9-DOF transform metadata
- *       (translation, left/right quaternion rotation, 3D scale), displayed item, movement,
- *       and {@code SET_PASSENGERS} (for ModelEngine/BetterModel multi-bone riding).</li>
- *   <li>Spawns a packet-only proxy in ID range {@code [1_860_000_000, 1_900_000_000)}.</li>
- *   <li>When {@code KaizerExtension} is installed on Geyser, Geyser swaps the proxy to
- *       {@code kaizer:item_display} and this bridge pushes all 9 float MoLang properties
- *       ({@code tx/ty/tz}, {@code rx/ry/rz}, {@code sx/sy/sz}) in a single atomic batch.</li>
- *   <li>Without {@code KaizerExtension}, gracefully falls back to an invisible marker armor stand
- *       with {@code GeyserEntityDataTypes.SCALE}.</li>
- *   <li>Auto-yields if CraftEngine Bedrock Extension or GeyserDisplayEntity is already loaded.</li>
+ *   <li>Intercepts and cancels duplicate Java {@code ITEM_DISPLAY} packets for Bedrock viewers
+ *       (halving Geyser entity tracking &amp; translation CPU overhead).</li>
+ *   <li>Spawns a packet-only proxy in ID range {@code [1_860_000_000, 1_900_000_000)} swapped by
+ *       {@code KaizerExtension} to {@code kaizer:item_display}.</li>
+ *   <li>Pushes only changed MoLang transform properties ({@code tx..rrz}) via per-property delta
+ *       dirty-checking with epsilon quantization, batched once per tick with adaptive distance LOD.</li>
+ *   <li>Extracts ModelEngine 4 / BetterModel hurt &amp; bone tint colors from
+ *       {@code CUSTOM_MODEL_DATA_LISTS.colors[0]} and {@code DYED_COLOR}, suppresses redundant
+ *       {@code MobEquipmentPacket} attachable rebuilds, and drives {@code kaizer:tint} for instant
+ *       red hurt flashes and RGB bone overlays.</li>
+ *   <li>Uses position dirty-checking and exact quantized {@code ENTITY_RELATIVE_MOVE} for smooth,
+ *       low-bandwidth pivot movement.</li>
  * </ul>
  */
 final class BedrockDisplayBridge implements Listener {
@@ -82,6 +95,31 @@ final class BedrockDisplayBridge implements Listener {
     private static final int ITEM_DISPLAY_IDX_ITEM = 23;
     private static final double FALLBACK_HEAD_PIVOT_Y = 1.4375;
 
+    // Property delta thresholds to eliminate micro-jitter packet floods (GeyserModelEngine PR #76 style)
+    private static final float EPS_POS = 0.002f;   // 2 mm (~1/32 px)
+    private static final float EPS_ROT = 0.25f;    // 0.25 deg
+    private static final float EPS_SCALE = 0.002f;
+    private static final double EPS_MOVE_SQ = 1e-6;
+    private static final int MAX_REL_MOVES_BEFORE_ABS = 40;
+    private static final int MAX_SPAWN_RETRY_TICKS = 30;
+
+    // Adaptive Distance LOD squared thresholds (blocks^2)
+    private static final double LOD_NEAR_SQ = 20.0 * 20.0; // <= 20 blocks: 20 Hz (every tick)
+    private static final double LOD_MID_SQ = 40.0 * 40.0;  // 20-40 blocks: 10 Hz; > 40 blocks: 5 Hz
+
+    private static final String[] FLOAT_PROP_KEYS = {
+            "kaizer:tx", "kaizer:ty", "kaizer:tz",
+            "kaizer:rx", "kaizer:ry", "kaizer:rz",
+            "kaizer:sx", "kaizer:sy", "kaizer:sz",
+            "kaizer:rrx", "kaizer:rry", "kaizer:rrz"
+    };
+    private static final float[] PROP_EPS = {
+            EPS_POS, EPS_POS, EPS_POS,
+            EPS_ROT, EPS_ROT, EPS_ROT,
+            EPS_SCALE, EPS_SCALE, EPS_SCALE,
+            EPS_ROT, EPS_ROT, EPS_ROT
+    };
+
     private static final int PROXY_ID_MIN = 1_860_000_000;
     private static final int PROXY_ID_MAX = 1_899_999_999;
     private static final AtomicInteger NEXT_PROXY_ID = new AtomicInteger(PROXY_ID_MIN);
@@ -91,9 +129,13 @@ final class BedrockDisplayBridge implements Listener {
     private volatile boolean yieldedToExternalExtension;
     private volatile boolean kaizerExtensionDetected;
     private volatile String detectedExternalExtension;
+    private volatile ScheduledTask flushTask;
+    private long flushTickCounter;
 
     // viewerUuid -> (sourceDisplayEntityId -> TrackedDisplay)
     private final Map<UUID, Map<Integer, TrackedDisplay>> trackedByViewer = new ConcurrentHashMap<>();
+    // viewerUuid -> set of TrackedDisplay awaiting batched MoLang property push
+    private final Map<UUID, Set<TrackedDisplay>> dirtyByViewer = new ConcurrentHashMap<>();
     // viewerUuid -> (vehicleEntityId -> sourceDisplayEntityIds riding it)
     private final Map<UUID, Map<Integer, List<Integer>>> vehiclePassengersByViewer = new ConcurrentHashMap<>();
     // viewerUuid -> (pivotEntityId -> direct non-display entityIds riding an AREA_EFFECT_CLOUD pivot, e.g. ModelEngine INTERACTION hitbox)
@@ -123,12 +165,95 @@ final class BedrockDisplayBridge implements Listener {
         }
     }
 
+    /**
+     * Visual identity of an ItemDisplay's item EXCLUDING tint/dye color, so tint-only updates
+     * (ModelEngine hurt red flash `#FF6666` <-> `#FFFFFF`) never trigger redundant MobEquipmentPacket
+     * attachable rebuilds on Bedrock.
+     */
+    private static final class ItemVisualKey {
+        final int typeId;
+        final String itemModel;
+        final Integer legacyCmd;
+        final List<Float> cmdFloats;
+        final List<String> cmdStrings;
+        final List<Boolean> cmdFlags;
+        final boolean enchanted;
+
+        ItemVisualKey(
+                int typeId,
+                String itemModel,
+                Integer legacyCmd,
+                List<Float> cmdFloats,
+                List<String> cmdStrings,
+                List<Boolean> cmdFlags,
+                boolean enchanted
+        ) {
+            this.typeId = typeId;
+            this.itemModel = itemModel;
+            this.legacyCmd = legacyCmd;
+            this.cmdFloats = cmdFloats;
+            this.cmdStrings = cmdStrings;
+            this.cmdFlags = cmdFlags;
+            this.enchanted = enchanted;
+        }
+
+        static ItemVisualKey of(ItemStack stack) {
+            if (stack == null || stack.isEmpty()) return null;
+            int typeId = stack.getType() != null ? stack.getType().getId(PacketEvents.getAPI().getServerManager().getVersion().toClientVersion()) : -1;
+            Object rawModel = stack.getComponentOr(ComponentTypes.ITEM_MODEL, null);
+            String modelStr = (rawModel instanceof ItemModel im && im.getModelLocation() != null)
+                    ? im.getModelLocation().toString() : null;
+            // In PacketEvents 2.14+ on 1.21.4+, CUSTOM_MODEL_DATA and CUSTOM_MODEL_DATA_LISTS share the same
+            // component slot and store ItemCustomModelData (never cast directly to Integer!).
+            Integer legacy = null;
+            List<Float> floats = null;
+            List<String> strings = null;
+            List<Boolean> flags = null;
+            Object rawCmd = stack.getComponentOr(ComponentTypes.CUSTOM_MODEL_DATA_LISTS, null);
+            if (rawCmd instanceof ItemCustomModelData cmdLists) {
+                legacy = cmdLists.getLegacyId();
+                floats = cmdLists.getFloats();
+                strings = cmdLists.getStrings();
+                flags = cmdLists.getFlags();
+            } else if (rawCmd instanceof Integer i) {
+                legacy = i;
+            }
+            Object rawGlint = stack.getComponentOr(ComponentTypes.ENCHANTMENT_GLINT_OVERRIDE, null);
+            Boolean glintOverride = rawGlint instanceof Boolean b ? b : null;
+            boolean ench = Boolean.TRUE.equals(glintOverride)
+                    || (glintOverride == null && !stack.getEnchantments().isEmpty());
+            return new ItemVisualKey(typeId, modelStr, legacy, floats, strings, flags, ench);
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof ItemVisualKey k)) return false;
+            return typeId == k.typeId
+                    && enchanted == k.enchanted
+                    && Objects.equals(itemModel, k.itemModel)
+                    && Objects.equals(legacyCmd, k.legacyCmd)
+                    && Objects.equals(cmdFloats, k.cmdFloats)
+                    && Objects.equals(cmdStrings, k.cmdStrings)
+                    && Objects.equals(cmdFlags, k.cmdFlags);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(typeId, itemModel, legacyCmd, cmdFloats, cmdStrings, cmdFlags, enchanted);
+        }
+    }
+
     private static final class TrackedDisplay {
         final int proxyId;
         final UUID proxyUuid;
         volatile double baseX;
         volatile double baseY;
         volatile double baseZ;
+        volatile double sentX;
+        volatile double sentY;
+        volatile double sentZ;
+        volatile int relMovesSinceAbs;
         volatile float yaw;
         volatile float tx;
         volatile float ty;
@@ -138,12 +263,25 @@ final class BedrockDisplayBridge implements Listener {
         volatile float sz = 1.0f;
         volatile float lqx = 0f, lqy = 0f, lqz = 0f, lqw = 1f;
         volatile float rqx = 0f, rqy = 0f, rqz = 0f, rqw = 1f;
+        volatile int tintPacked;
+        volatile int lastPushedTint = -1;
+        volatile float lastFallbackScale = -1f;
+        volatile boolean propsInitialized;
+        volatile boolean transformDirty;
+        volatile boolean tintDirty;
+        volatile int retryTicks;
         volatile boolean spawned;
         volatile boolean destroyed;
         volatile boolean visible = true;
+        volatile boolean suppressedByNative;
         volatile boolean equipped;
         volatile ItemStack lastItem;
+        volatile ItemVisualKey lastVisualKey;
         volatile int vehicleId = -1;
+
+        // Reusable buffers owned by the single-threaded flusher (zero per-tick heap allocations)
+        final float[] scratchProps = new float[12];
+        final float[] lastProps = new float[12];
 
         TrackedDisplay(int proxyId, double x, double y, double z, float yaw) {
             this.proxyId = proxyId;
@@ -154,66 +292,81 @@ final class BedrockDisplayBridge implements Listener {
             this.yaw = yaw;
         }
 
-        /** Effective Java yaw rotation in radians applied to the whole display: rotY(-yaw). */
         private double yawTheta() {
             return Math.toRadians(-yaw);
         }
 
-        /** Translation rotated by rotY(-yaw) so the proxy can always be spawned with yaw = 0. Returns [tx, ty, tz]. */
-        float[] effectiveTranslation() {
-            if (yaw == 0.0f) return new float[]{tx, ty, tz};
-            double th = yawTheta();
+        /** Compute translation rotated by rotY(-yaw) into out[0..2] without allocating. */
+        void effectiveTranslation(float[] out) {
+            float curTx = tx, curTy = ty, curTz = tz, curYaw = yaw;
+            if (curYaw == 0.0f) {
+                out[0] = curTx;
+                out[1] = curTy;
+                out[2] = curTz;
+                return;
+            }
+            double th = Math.toRadians(-curYaw);
             double c = Math.cos(th), s = Math.sin(th);
-            return new float[]{
-                    (float) (tx * c + tz * s),
-                    ty,
-                    (float) (-tx * s + tz * c)
-            };
+            out[0] = (float) (curTx * c + curTz * s);
+            out[1] = curTy;
+            out[2] = (float) (-curTx * s + curTz * c);
         }
 
         /**
-         * Compute all 12 Bedrock properties in exact {@code T * L * S * R} order:
-         * {@code [tx, ty, tz, rx, ry, rz, sx, sy, sz, rrx, rry, rrz]} (translation in blocks).
-         * Entity yaw is folded in as {@code rotY(-yaw) * T * L * S * R}.
+         * Fill all 12 Bedrock properties into {@code out[0..11]} in exact {@code T * L * S * R} order:
+         * {@code [tx, ty, tz, rx, ry, rz, sx, sy, sz, rrx, rry, rrz]}. Zero heap allocations.
          */
-        float[] bedrockProps() {
-            float[] t = effectiveTranslation();
+        void computeBedrockProps(float[] out) {
+            effectiveTranslation(out);
 
             float lx = lqx, ly = lqy, lz = lqz, lw = lqw;
-            if (yaw != 0.0f) {
-                double h = yawTheta() * 0.5;
+            float curYaw = yaw;
+            if (curYaw != 0.0f) {
+                double h = Math.toRadians(-curYaw) * 0.5;
                 float ay = (float) Math.sin(h);
                 float aw = (float) Math.cos(h);
-                // qY (0, ay, 0, aw) * qL
                 float nw = aw * lw - ay * ly;
                 float nx = aw * lx + ay * lz;
                 float ny = aw * ly + ay * lw;
                 float nz = aw * lz - ay * lx;
                 lx = nx; ly = ny; lz = nz; lw = nw;
             }
-            // Non-unit quaternion q has matrix |q|^2 * R(q/|q|): fold into uniform scale factor
+            float rx = rqx, ry = rqy, rz = rqz, rw = rqw;
             float nl2 = lx * lx + ly * ly + lz * lz + lw * lw;
-            float nr2 = rqx * rqx + rqy * rqy + rqz * rqz + rqw * rqw;
+            float nr2 = rx * rx + ry * ry + rz * rz + rw * rw;
             float f = (nl2 > 1e-12f ? nl2 : 1f) * (nr2 > 1e-12f ? nr2 : 1f);
 
-            float[] le = toBedrockEulerZYX(lx, ly, lz, lw);
-            float[] re = toBedrockEulerZYX(rqx, rqy, rqz, rqw);
-            return new float[]{
-                    t[0], t[1], t[2],
-                    le[0], le[1], le[2],
-                    sx * f, sy * f, sz * f,
-                    re[0], re[1], re[2]
-            };
+            out[0] = clamp(out[0], -16f, 16f);
+            out[1] = clamp(out[1], -16f, 16f);
+            out[2] = clamp(out[2], -16f, 16f);
+            writeBedrockEulerZYX(lx, ly, lz, lw, out, 3);
+            out[6] = clamp(sx * f, 0f, 16f);
+            out[7] = clamp(sy * f, 0f, 16f);
+            out[8] = clamp(sz * f, 0f, 16f);
+            writeBedrockEulerZYX(rx, ry, rz, rw, out, 9);
         }
     }
 
     /**
-     * Java quaternion -> Bedrock bone Euler degrees. Conjugates the normalized quaternion into
-     * Bedrock space {@code (+qx, -qy, -qz, +qw)} FIRST, then extracts ZYX Euler with gimbal-lock guard.
+     * Java quaternion -> Bedrock bone Euler degrees written directly into {@code out[offset..offset+2]}.
+     * Conjugates the normalized quaternion into Bedrock space {@code (+qx, -qy, -qz, +qw)} FIRST,
+     * then extracts ZYX Euler with gimbal-lock guard.
      */
-    static float[] toBedrockEulerZYX(float qx, float qy, float qz, float qw) {
+    static void writeBedrockEulerZYX(float qx, float qy, float qz, float qw, float[] out, int offset) {
+        // Fast path for identity quaternion (99%+ of right rotations)
+        if (qx == 0f && qy == 0f && qz == 0f && (qw == 1f || qw == -1f)) {
+            out[offset] = 0f;
+            out[offset + 1] = 0f;
+            out[offset + 2] = 0f;
+            return;
+        }
         double n = Math.sqrt((double) qx * qx + (double) qy * qy + (double) qz * qz + (double) qw * qw);
-        if (n < 1e-6) return new float[]{0f, 0f, 0f};
+        if (n < 1e-6) {
+            out[offset] = 0f;
+            out[offset + 1] = 0f;
+            out[offset + 2] = 0f;
+            return;
+        }
         double x = qx / n, y = -qy / n, z = -qz / n, w = qw / n;
         double sy = Math.max(-1.0, Math.min(1.0, 2.0 * (w * y - z * x)));
         double rx, ry, rz;
@@ -226,11 +379,61 @@ final class BedrockDisplayBridge implements Listener {
             ry = Math.toDegrees(Math.asin(sy));
             rz = Math.toDegrees(Math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z)));
         }
-        return new float[]{
-                clamp((float) rx, -180f, 180f),
-                clamp((float) ry, -180f, 180f),
-                clamp((float) rz, -180f, 180f)
-        };
+        out[offset] = clamp((float) rx, -180f, 180f);
+        out[offset + 1] = clamp((float) ry, -180f, 180f);
+        out[offset + 2] = clamp((float) rz, -180f, 180f);
+    }
+
+    /**
+     * Extract bone/item tint RGB from Java 1.21.4+ {@code CUSTOM_MODEL_DATA_LISTS.colors[0]}
+     * (used by ModelEngine 4.1+ for red hurt flashes and dynamic bone tints) or legacy
+     * {@code DYED_COLOR} (used by older ModelEngine / BetterModel / furniture).
+     */
+    static int extractTintRgb(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return 0xFFFFFF;
+        Object rawCmd = stack.getComponentOr(ComponentTypes.CUSTOM_MODEL_DATA_LISTS, null);
+        if (rawCmd instanceof ItemCustomModelData cmd) {
+            List<Color> colors = cmd.getColors();
+            if (colors != null && !colors.isEmpty() && colors.get(0) != null) {
+                return colors.get(0).asRGB() & 0xFFFFFF;
+            }
+        }
+        Object rawDyed = stack.getComponentOr(ComponentTypes.DYED_COLOR, null);
+        if (rawDyed instanceof ItemDyeColor dyed) {
+            return dyed.getRgb() & 0xFFFFFF;
+        }
+        return 0xFFFFFF;
+    }
+
+    /**
+     * Pack a 24-bit Java tint RGB into {@code kaizer:tint}:
+     * {@code 0} = untinted ({@code #FFFFFF}); {@code 1..262144} = {@code 1 + (r6<<12 | g6<<6 | b6)}.
+     *
+     * <p>Java model tints are multiplicative (so ModelEngine's hurt tint is {@code #FF6666}),
+     * whereas Bedrock's {@code overlay_color} alpha-blends over the texture. Removing 85% of the
+     * neutral white floor while preserving peak brightness maps {@code #FF6666} cleanly to vivid
+     * vanilla hurt red {@code #FF1717} so hits read immediately on Bedrock.</p>
+     */
+    static int packTint(int rawRgb) {
+        int rgb = rawRgb & 0xFFFFFF;
+        if (rgb == 0xFFFFFF) return 0;
+        int r = (rgb >> 16) & 0xFF;
+        int g = (rgb >> 8) & 0xFF;
+        int b = rgb & 0xFF;
+
+        int maxC = Math.max(r, Math.max(g, b));
+        int minC = Math.min(r, Math.min(g, b));
+        if (maxC > minC && minC > 0) {
+            float floor = minC * 0.85f;
+            float scale = (float) maxC / (float) (maxC - floor);
+            r = Math.min(255, Math.max(0, Math.round((r - floor) * scale)));
+            g = Math.min(255, Math.max(0, Math.round((g - floor) * scale)));
+            b = Math.min(255, Math.max(0, Math.round((b - floor) * scale)));
+        }
+        int r6 = Math.round(r * 63.0f / 255.0f);
+        int g6 = Math.round(g * 63.0f / 255.0f);
+        int b6 = Math.round(b * 63.0f / 255.0f);
+        return 1 + ((r6 << 12) | (g6 << 6) | b6);
     }
 
     BedrockDisplayBridge(KaizerCorePlugin plugin) {
@@ -243,12 +446,13 @@ final class BedrockDisplayBridge implements Listener {
         Bukkit.getPluginManager().registerEvents(this, plugin);
         try {
             Impl.register(this);
+            flushTask = Bukkit.getGlobalRegionScheduler().runAtFixedRate(plugin, t -> flushDirtyTransforms(), 1L, 1L);
             started = true;
             if (yieldedToExternalExtension) {
                 plugin.getLogger().info("BedrockDisplayBridge detected `" + detectedExternalExtension
                         + "` on Geyser — auto-yielding DisplayEntity translation to avoid duplicates.");
             } else if (kaizerExtensionDetected) {
-                plugin.getLogger().info("BedrockDisplayBridge linked with KaizerExtension (`kaizer:item_display`, full 9-DOF 3D transforms active).");
+                plugin.getLogger().info("BedrockDisplayBridge linked with KaizerExtension (`kaizer:item_display`, delta-batched 12-DOF transforms + hurt/tint overlay active).");
             }
         } catch (Throwable t) {
             plugin.getLogger().warning("BedrockDisplayBridge could not start: " + t.getMessage());
@@ -258,10 +462,17 @@ final class BedrockDisplayBridge implements Listener {
     void stop() {
         if (!started) return;
         started = false;
+        if (flushTask != null) {
+            try {
+                flushTask.cancel();
+            } catch (Throwable ignored) {}
+            flushTask = null;
+        }
         try {
             Impl.unregister();
         } catch (Throwable ignored) {}
         trackedByViewer.clear();
+        dirtyByViewer.clear();
         vehiclePassengersByViewer.clear();
         pivotDirectRidersByViewer.clear();
         pivotsByViewer.clear();
@@ -279,6 +490,80 @@ final class BedrockDisplayBridge implements Listener {
 
     boolean isBedrock(UUID uuid) {
         return uuid != null && plugin.isBedrock(uuid);
+    }
+
+    private void markDirty(UUID uuid, TrackedDisplay td) {
+        if (td.destroyed) return;
+        dirtyByViewer.computeIfAbsent(uuid, k -> ConcurrentHashMap.newKeySet()).add(td);
+    }
+
+    private void flushDirtyTransforms() {
+        if (!active() || dirtyByViewer.isEmpty()) return;
+        flushTickCounter++;
+        GeyserApi api;
+        try {
+            api = GeyserApi.api();
+        } catch (Throwable t) {
+            return;
+        }
+        if (api == null) return;
+
+        for (Map.Entry<UUID, Set<TrackedDisplay>> entry : dirtyByViewer.entrySet()) {
+            Set<TrackedDisplay> dirtySet = entry.getValue();
+            if (dirtySet.isEmpty()) continue;
+            UUID uuid = entry.getKey();
+            GeyserConnection conn = api.connectionByUuid(uuid);
+            if (conn == null) {
+                dirtySet.clear();
+                continue;
+            }
+
+            Player viewer = Bukkit.getPlayer(uuid);
+            boolean hasLoc = viewer != null && viewer.isOnline();
+            double vx = 0.0, vy = 0.0, vz = 0.0;
+            if (hasLoc) {
+                Location loc = viewer.getLocation();
+                vx = loc.getX();
+                vy = loc.getY();
+                vz = loc.getZ();
+            }
+
+            for (TrackedDisplay td : dirtySet) {
+                if (td.destroyed || !td.spawned) {
+                    dirtySet.remove(td);
+                    continue;
+                }
+                // Adaptive Distance LOD: hurt/tint and initial spawn always flush immediately at 20 Hz
+                if (hasLoc && !td.tintDirty && td.propsInitialized) {
+                    double dx = td.baseX - vx;
+                    double dy = td.baseY - vy;
+                    double dz = td.baseZ - vz;
+                    double distSq = dx * dx + dy * dy + dz * dz;
+                    if (distSq > LOD_MID_SQ) {
+                        if ((flushTickCounter & 3L) != 0L) continue; // 5 Hz beyond 40 blocks
+                    } else if (distSq > LOD_NEAR_SQ) {
+                        if ((flushTickCounter & 1L) != 0L) continue; // 10 Hz at 20-40 blocks
+                    }
+                }
+
+                // Clear dirty flags BEFORE reading fields; re-queue below if Netty updated concurrently
+                td.transformDirty = false;
+                td.tintDirty = false;
+                boolean pushed = GeyserHook.pushDelta(conn, td);
+                if (pushed) {
+                    td.retryTicks = 0;
+                    dirtySet.remove(td);
+                    if (td.transformDirty || td.tintDirty) {
+                        dirtySet.add(td);
+                    }
+                } else {
+                    // Entity not yet registered in Geyser cache right after spawn — retry on next tick
+                    if (++td.retryTicks > MAX_SPAWN_RETRY_TICKS) {
+                        dirtySet.remove(td);
+                    }
+                }
+            }
+        }
     }
 
     private static int nextProxyId() {
@@ -299,6 +584,7 @@ final class BedrockDisplayBridge implements Listener {
     public void onQuit(PlayerQuitEvent e) {
         UUID id = e.getPlayer().getUniqueId();
         trackedByViewer.remove(id);
+        dirtyByViewer.remove(id);
         vehiclePassengersByViewer.remove(id);
         pivotDirectRidersByViewer.remove(id);
         pivotsByViewer.remove(id);
@@ -333,94 +619,118 @@ final class BedrockDisplayBridge implements Listener {
         }
     }
 
-    /** Isolated Geyser 2.12+ property/scale pusher (never loaded if Geyser-Spigot is absent). */
+    /** Isolated Geyser 2.12+ delta property/tint pusher (never loaded if Geyser-Spigot is absent). */
     private static final class GeyserHook {
-        private static volatile Map<String, GeyserFloatEntityProperty> cachedProps;
+        private static final class PropCache {
+            final GeyserFloatEntityProperty[] floats; // indexed 0..11 matching FLOAT_PROP_KEYS
+            final GeyserIntEntityProperty tint;       // nullable if running older KaizerExtension 1.0.0
 
-        static boolean pushTransform(KaizerCorePlugin plugin, UUID viewerUuid, TrackedDisplay td) {
+            PropCache(GeyserFloatEntityProperty[] floats, GeyserIntEntityProperty tint) {
+                this.floats = floats;
+                this.tint = tint;
+            }
+        }
+
+        private static volatile PropCache cachedProps;
+
+        static boolean pushDelta(GeyserConnection conn, TrackedDisplay td) {
             if (td.destroyed) return true;
             try {
-                GeyserApi api = GeyserApi.api();
-                if (api == null) return false;
-                GeyserConnection conn = api.connectionByUuid(viewerUuid);
-                if (conn == null) return false;
                 GeyserEntity entity = conn.entities().byJavaId(td.proxyId);
-                if (entity == null) {
-                    return false;
-                }
+                if (entity == null) return false;
 
                 String defId = entity.definition().identifier().toString();
                 if ("kaizer:item_display".equals(defId)) {
-                    Map<String, GeyserFloatEntityProperty> props = resolveProps(entity);
-                    if (props != null && !props.isEmpty()) {
-                        // Exact T * L * S * R: left (rx/ry/rz) and right (rrx/rry/rrz) rotations kept separate
-                        float[] p = td.bedrockProps();
-                        float tx = clamp(p[0], -16f, 16f);
-                        float ty = clamp(p[1], -16f, 16f);
-                        float tz = clamp(p[2], -16f, 16f);
-                        float sx = clamp(p[6], 0f, 64f);
-                        float sy = clamp(p[7], 0f, 64f);
-                        float sz = clamp(p[8], 0f, 64f);
+                    PropCache cache = resolveProps(entity);
+                    if (cache != null) {
+                        float[] cur = td.scratchProps;
+                        float[] prev = td.lastProps;
+                        td.computeBedrockProps(cur);
+                        int curTint = td.tintPacked;
+                        boolean first = !td.propsInitialized;
+
+                        int dirtyMask = 0;
+                        if (first) {
+                            // On first sync, skip properties that already equal their registered defaults
+                            // (tx/ty/tz/rx/ry/rz/rrx/rry/rrz default to 0.0f; sx/sy/sz default to 1.0f)
+                            for (int i = 0; i < 12; i++) {
+                                float def = (i >= 6 && i <= 8) ? 1.0f : 0.0f;
+                                if (Math.abs(cur[i] - def) > PROP_EPS[i]) {
+                                    dirtyMask |= (1 << i);
+                                }
+                                prev[i] = cur[i];
+                            }
+                        } else {
+                            for (int i = 0; i < 12; i++) {
+                                if (Math.abs(cur[i] - prev[i]) > PROP_EPS[i]) {
+                                    dirtyMask |= (1 << i);
+                                    prev[i] = cur[i];
+                                }
+                            }
+                        }
+
+                        boolean tintChanged = cache.tint != null
+                                && (first ? curTint != 0 : curTint != td.lastPushedTint);
+                        if (tintChanged || first) {
+                            td.lastPushedTint = curTint;
+                        }
+                        td.propsInitialized = true;
+
+                        if (dirtyMask == 0 && !tintChanged) {
+                            return true; // Nothing changed — zero Bedrock packets sent!
+                        }
+
+                        final int mask = dirtyMask;
+                        final boolean pushTint = tintChanged;
                         entity.updatePropertiesBatched(u -> {
-                            put(u, props, "kaizer:tx", tx);
-                            put(u, props, "kaizer:ty", ty);
-                            put(u, props, "kaizer:tz", tz);
-                            put(u, props, "kaizer:rx", p[3]);
-                            put(u, props, "kaizer:ry", p[4]);
-                            put(u, props, "kaizer:rz", p[5]);
-                            put(u, props, "kaizer:sx", sx);
-                            put(u, props, "kaizer:sy", sy);
-                            put(u, props, "kaizer:sz", sz);
-                            put(u, props, "kaizer:rrx", p[9]);
-                            put(u, props, "kaizer:rry", p[10]);
-                            put(u, props, "kaizer:rrz", p[11]);
+                            for (int i = 0; i < 12; i++) {
+                                if ((mask & (1 << i)) != 0) {
+                                    GeyserFloatEntityProperty p = cache.floats[i];
+                                    if (p != null) u.update(p, cur[i]);
+                                }
+                            }
+                            if (pushTint && cache.tint != null) {
+                                u.update(cache.tint, curTint);
+                            }
                         }, false);
                         return true;
                     }
                 }
-                // Fallback without KaizerExtension: apply uniform average scale on armor_stand
-                float[] fp = td.bedrockProps();
-                float avgScale = clamp((fp[6] + fp[7] + fp[8]) / 3.0f, 0.05f, 8.0f);
-                entity.override(GeyserEntityDataTypes.SCALE, avgScale);
+                // Fallback without KaizerExtension: apply uniform average scale on armor_stand only when changed
+                float[] cur = td.scratchProps;
+                td.computeBedrockProps(cur);
+                float avgScale = clamp((cur[6] + cur[7] + cur[8]) / 3.0f, 0.05f, 8.0f);
+                if (Math.abs(avgScale - td.lastFallbackScale) > EPS_SCALE) {
+                    td.lastFallbackScale = avgScale;
+                    entity.override(GeyserEntityDataTypes.SCALE, avgScale);
+                }
+                td.propsInitialized = true;
                 return true;
             } catch (Throwable ignored) {
                 return false;
             }
         }
 
-        static void scheduleTransformRetry(KaizerCorePlugin plugin, UUID viewerUuid, TrackedDisplay td, int attempt) {
-            long[] delays = {2L, 5L, 12L, 25L};
-            if (attempt >= delays.length || td.destroyed) return;
-            Bukkit.getGlobalRegionScheduler().runDelayed(plugin, t -> {
-                if (td.destroyed) return;
-                if (!pushTransform(plugin, viewerUuid, td)) {
-                    scheduleTransformRetry(plugin, viewerUuid, td, attempt + 1);
-                }
-            }, delays[attempt]);
-        }
-
-        private static void put(
-                org.geysermc.geyser.api.entity.property.BatchPropertyUpdater u,
-                Map<String, GeyserFloatEntityProperty> props,
-                String key,
-                float val
-        ) {
-            GeyserFloatEntityProperty p = props.get(key);
-            if (p != null) u.update(p, val);
-        }
-
-        private static Map<String, GeyserFloatEntityProperty> resolveProps(GeyserEntity entity) {
-            Map<String, GeyserFloatEntityProperty> map = cachedProps;
-            if (map != null) return map;
-            Map<String, GeyserFloatEntityProperty> built = new HashMap<>();
+        private static PropCache resolveProps(GeyserEntity entity) {
+            PropCache c = cachedProps;
+            if (c != null) return c;
+            Map<String, GeyserFloatEntityProperty> fMap = new HashMap<>();
+            GeyserIntEntityProperty tintProp = null;
             for (GeyserEntityProperty<?> prop : entity.definition().properties()) {
+                String id = prop.identifier().toString();
                 if (prop instanceof GeyserFloatEntityProperty fp) {
-                    built.put(prop.identifier().toString(), fp);
+                    fMap.put(id, fp);
+                } else if (prop instanceof GeyserIntEntityProperty ip && "kaizer:tint".equals(id)) {
+                    tintProp = ip;
                 }
             }
-            if (!built.isEmpty()) {
-                cachedProps = built;
+            if (fMap.isEmpty()) return null;
+            GeyserFloatEntityProperty[] arr = new GeyserFloatEntityProperty[12];
+            for (int i = 0; i < 12; i++) {
+                arr[i] = fMap.get(FLOAT_PROP_KEYS[i]);
             }
+            PropCache built = new PropCache(arr, tintProp);
+            cachedProps = built;
             return built;
         }
     }
@@ -430,7 +740,9 @@ final class BedrockDisplayBridge implements Listener {
 
         static void register(BedrockDisplayBridge bridge) {
             unregister();
-            listener = new PacketListenerAbstract(PacketListenerPriority.MONITOR) {
+            // NORMAL priority so we can cancel duplicate Java ITEM_DISPLAY packets for Bedrock viewers
+            // (cuts Geyser entity tracking and Java->Bedrock metadata decoding overhead by 50%).
+            listener = new PacketListenerAbstract(PacketListenerPriority.NORMAL) {
                 @Override
                 public void onPacketSend(PacketSendEvent event) {
                     if (!bridge.active()) return;
@@ -494,6 +806,8 @@ final class BedrockDisplayBridge implements Listener {
             bridge.trackedByViewer
                     .computeIfAbsent(uuid, k -> new ConcurrentHashMap<>())
                     .put(id, td);
+            // Suppress vanilla Geyser DisplayBaseEntity spawn — we render via our `kaizer:item_display` proxy
+            event.setCancelled(true);
         }
 
         private static void handleMetadata(
@@ -508,34 +822,46 @@ final class BedrockDisplayBridge implements Listener {
             TrackedDisplay td = map.get(pkt.getEntityId());
             if (td == null) return;
 
-            boolean itemUpdated = false;
+            // Cancel original Java ITEM_DISPLAY metadata so Geyser does zero redundant work
+            event.setCancelled(true);
+
+            boolean itemVisuallyChanged = false;
             boolean visibilityUpdated = false;
             boolean transformChanged = false;
+            boolean tintChanged = false;
             for (EntityData<?> data : pkt.getEntityMetadata()) {
                 int idx = data.getIndex();
                 Object val = data.getValue();
                 if (idx == DISPLAY_IDX_TRANSLATION && val instanceof Vector3f v) {
-                    td.tx = v.getX();
-                    td.ty = v.getY();
-                    td.tz = v.getZ();
-                    transformChanged = true;
+                    if (td.tx != v.getX() || td.ty != v.getY() || td.tz != v.getZ()) {
+                        td.tx = v.getX();
+                        td.ty = v.getY();
+                        td.tz = v.getZ();
+                        transformChanged = true;
+                    }
                 } else if (idx == DISPLAY_IDX_SCALE && val instanceof Vector3f v) {
-                    td.sx = v.getX();
-                    td.sy = v.getY();
-                    td.sz = v.getZ();
-                    transformChanged = true;
+                    if (td.sx != v.getX() || td.sy != v.getY() || td.sz != v.getZ()) {
+                        td.sx = v.getX();
+                        td.sy = v.getY();
+                        td.sz = v.getZ();
+                        transformChanged = true;
+                    }
                 } else if (idx == DISPLAY_IDX_LEFT_ROT && val instanceof Quaternion4f q) {
-                    td.lqx = q.getX();
-                    td.lqy = q.getY();
-                    td.lqz = q.getZ();
-                    td.lqw = q.getW();
-                    transformChanged = true;
+                    if (td.lqx != q.getX() || td.lqy != q.getY() || td.lqz != q.getZ() || td.lqw != q.getW()) {
+                        td.lqx = q.getX();
+                        td.lqy = q.getY();
+                        td.lqz = q.getZ();
+                        td.lqw = q.getW();
+                        transformChanged = true;
+                    }
                 } else if (idx == DISPLAY_IDX_RIGHT_ROT && val instanceof Quaternion4f q) {
-                    td.rqx = q.getX();
-                    td.rqy = q.getY();
-                    td.rqz = q.getZ();
-                    td.rqw = q.getW();
-                    transformChanged = true;
+                    if (td.rqx != q.getX() || td.rqy != q.getY() || td.rqz != q.getZ() || td.rqw != q.getW()) {
+                        td.rqx = q.getX();
+                        td.rqy = q.getY();
+                        td.rqz = q.getZ();
+                        td.rqw = q.getW();
+                        transformChanged = true;
+                    }
                 } else if (idx == DISPLAY_IDX_VIEW_RANGE && val instanceof Float vr) {
                     boolean vis = vr > 0.0f;
                     if (td.visible != vis) {
@@ -543,17 +869,35 @@ final class BedrockDisplayBridge implements Listener {
                         visibilityUpdated = true;
                     }
                 } else if (idx == ITEM_DISPLAY_IDX_ITEM && val instanceof ItemStack stack) {
+                    ItemVisualKey newKey = ItemVisualKey.of(stack);
+                    if (newKey != null && bridge.plugin.isSuppressedNativeDisplayModel(newKey.itemModel)) {
+                        td.suppressedByNative = true;
+                        if (td.spawned) {
+                            td.spawned = false;
+                            td.equipped = false;
+                            user.sendPacketSilently(new WrapperPlayServerDestroyEntities(td.proxyId));
+                        }
+                        return;
+                    }
+                    int packedTint = packTint(extractTintRgb(stack));
+                    if (packedTint != td.tintPacked) {
+                        td.tintPacked = packedTint;
+                        tintChanged = true;
+                    }
+                    if (!Objects.equals(newKey, td.lastVisualKey)) {
+                        itemVisuallyChanged = true;
+                        td.lastVisualKey = newKey;
+                    }
                     td.lastItem = stack;
-                    itemUpdated = true;
                 }
             }
+
+            if (td.suppressedByNative) return;
 
             boolean customEntity = bridge.hasKaizerExtension();
             boolean shouldShow = td.visible && td.lastItem != null && !td.lastItem.isEmpty();
 
             if (!shouldShow) {
-                // Hidden bone (e.g. ModelEngine view_range=0.0f for internal_fire / inactive VFX) or AIR item:
-                // Never spawn until visible, and clear MAIN_HAND immediately if already spawned.
                 if (td.spawned && td.equipped) {
                     td.equipped = false;
                     user.writePacketSilently(new WrapperPlayServerEntityEquipment(
@@ -565,24 +909,26 @@ final class BedrockDisplayBridge implements Listener {
                 return;
             }
 
-            if (itemUpdated || visibilityUpdated || !td.spawned || !td.equipped) {
+            if (itemVisuallyChanged || visibilityUpdated || !td.spawned || !td.equipped) {
                 boolean newlySpawned = false;
                 if (!td.spawned) {
                     td.spawned = true;
                     newlySpawned = true;
-                    float[] et = td.effectiveTranslation();
+                    float[] et = new float[3];
+                    td.effectiveTranslation(et);
                     double px = customEntity ? td.baseX : td.baseX + et[0];
                     double py = customEntity ? td.baseY : td.baseY + et[1] - FALLBACK_HEAD_PIVOT_Y;
                     double pz = customEntity ? td.baseZ : td.baseZ + et[2];
+                    td.sentX = px;
+                    td.sentY = py;
+                    td.sentZ = pz;
+                    td.relMovesSinceAbs = 0;
                     // ALWAYS spawn with yaw = 0: Geyser ArmorStandEntity.bedrockRotation() = (yaw, yaw, yaw) would corrupt pitch/roll.
-                    // Java entity yaw is folded into translation + left rotation instead (see TrackedDisplay.bedrockProps).
                     var peLoc = new com.github.retrooper.packetevents.protocol.world.Location(px, py, pz, 0.0f, 0.0f);
                     user.writePacketSilently(new WrapperPlayServerSpawnEntity(
                             td.proxyId, td.proxyUuid, EntityTypes.ARMOR_STAND, peLoc, 0.0f, 0, new Vector3d()
                     ));
                     // CRITICAL: Do NOT set ENTITY_FLAG_INVISIBLE on custom Bedrock entity `kaizer:item_display`!
-                    // Bedrock hides attachables on custom entities when INVISIBLE=true; `kaizer:item_display`
-                    // already has 0 cubes and a 1x1 transparent texture (`kaizer_empty.png`).
                     byte flags = customEntity ? (byte) 0 : ENTITY_FLAG_INVISIBLE;
                     user.writePacketSilently(new WrapperPlayServerEntityMetadata(td.proxyId, List.of(
                             new EntityData<>(IDX_FLAGS, EntityDataTypes.BYTE, flags),
@@ -592,9 +938,6 @@ final class BedrockDisplayBridge implements Listener {
                     )));
                     user.writePacketSilently(new WrapperPlayServerEntityHeadLook(td.proxyId, 0.0f));
                 }
-                // Use MAIN_HAND (MobEquipmentPacket) instead of HELMET (MobArmorEquipmentPacket) because
-                // non-helmet custom items (bone, leather_horse_armor, paper, nether_brick, sticks)
-                // have no `minecraft:wearable` head component and Bedrock silently skips them in HELMET.
                 td.equipped = true;
                 user.writePacketSilently(new WrapperPlayServerEntityEquipment(
                         td.proxyId,
@@ -604,14 +947,16 @@ final class BedrockDisplayBridge implements Listener {
                     flushVehiclePassengers(bridge, user, uuid, td.vehicleId);
                 }
                 user.flushPackets();
-                if (!GeyserHook.pushTransform(bridge.plugin, uuid, td) && newlySpawned) {
-                    GeyserHook.scheduleTransformRetry(bridge.plugin, uuid, td, 0);
-                }
-            } else if (transformChanged && td.spawned) {
-                if (!customEntity && td.vehicleId < 0) {
+                td.transformDirty = true;
+                if (tintChanged || td.tintPacked != 0) td.tintDirty = true;
+                bridge.markDirty(uuid, td);
+            } else if ((transformChanged || tintChanged) && td.spawned) {
+                if (transformChanged && !customEntity && td.vehicleId < 0) {
                     sendMove(user, td, false);
                 }
-                GeyserHook.pushTransform(bridge.plugin, uuid, td);
+                if (transformChanged) td.transformDirty = true;
+                if (tintChanged) td.tintDirty = true;
+                bridge.markDirty(uuid, td);
             }
         }
 
@@ -651,7 +996,6 @@ final class BedrockDisplayBridge implements Listener {
                     if (trackedSourceIds == null) trackedSourceIds = new ArrayList<>();
                     trackedSourceIds.add(pid);
                 } else if (pivot != null && pivot.areaEffectCloud) {
-                    // Non-display rider on an AREA_EFFECT_CLOUD pivot (e.g. ModelEngine INTERACTION hitbox!)
                     if (directRiderIds == null) directRiderIds = new ArrayList<>();
                     directRiderIds.add(pid);
                 }
@@ -669,8 +1013,6 @@ final class BedrockDisplayBridge implements Listener {
                 flushVehiclePassengers(bridge, user, uuid, vehicleId);
                 user.flushPackets();
                 if (pivot != null && pivot.areaEffectCloud) {
-                    // The spawn + SET_PASSENGERS arrive inside ONE ClientboundBundlePacket; Geyser has not spawned the
-                    // pivot / INTERACTION yet, so DESTROY/TELEPORT here would be silently ignored. Defer by 1 tick.
                     scheduleFinalizePivot(bridge, user, uuid, vehicleId, pivot);
                 }
             }
@@ -696,11 +1038,6 @@ final class BedrockDisplayBridge implements Listener {
             }
         }
 
-        /**
-         * Runs one tick after the bundle: dismount riders from the AREA_EFFECT_CLOUD pivot, destroy the pivot on Bedrock
-         * (Bedrock renders it as a particle swirl and ignores passengers), then teleport all direct riders
-         * (INTERACTION hitbox) and proxy bones to the pivot's true (x, mountY, z).
-         */
         private static void finalizePivot(
                 BedrockDisplayBridge bridge,
                 User user,
@@ -709,7 +1046,7 @@ final class BedrockDisplayBridge implements Listener {
                 PivotState pivot
         ) {
             Map<Integer, PivotState> pivots = bridge.pivotsByViewer.get(uuid);
-            if (pivots == null || pivots.get(vehicleId) != pivot) return; // Java already destroyed it
+            if (pivots == null || pivots.get(vehicleId) != pivot) return;
             if (!bridge.isBedrock(uuid)) return;
 
             if (pivot.areaEffectCloud && !pivot.hiddenOnBedrock) {
@@ -737,7 +1074,7 @@ final class BedrockDisplayBridge implements Listener {
                     td.baseX = pivot.x;
                     td.baseY = my;
                     td.baseZ = pivot.z;
-                    if (td.spawned) writeMove(user, td, customEntity);
+                    if (td.spawned) writeMove(user, td, customEntity, true);
                 }
             }
             user.flushPackets();
@@ -751,17 +1088,11 @@ final class BedrockDisplayBridge implements Listener {
         ) {
             Map<Integer, TrackedDisplay> map = bridge.trackedByViewer.get(uuid);
             Map<Integer, List<Integer>> vehMap = bridge.vehiclePassengersByViewer.get(uuid);
-            Map<Integer, List<Integer>> directMap = bridge.pivotDirectRidersByViewer.get(uuid);
             List<Integer> srcIds = vehMap != null ? vehMap.get(vehicleId) : null;
-            List<Integer> directIds = directMap != null ? directMap.get(vehicleId) : null;
 
             Map<Integer, PivotState> pivots = bridge.pivotsByViewer.get(uuid);
             PivotState pivot = pivots != null ? pivots.get(vehicleId) : null;
             if (pivot != null) {
-                // ModelEngine/BetterModel mounts ITEM_DISPLAY bones AND INTERACTION hitboxes on an AREA_EFFECT_CLOUD pivot.
-                // Bedrock renders AREA_EFFECT_CLOUD as black swirl particles AND ignores passengers riding it!
-                // Hide the cloud pivot on Bedrock and mirror its live coordinates directly to both proxy bones and hitboxes.
-                // NOTE: pivot DESTROY / hitbox TELEPORT are deferred to finalizePivot() (1 tick later) to avoid the bundle race.
                 boolean customEntity = bridge.hasKaizerExtension();
                 double my = pivot.mountY();
                 if (srcIds != null && map != null) {
@@ -772,7 +1103,7 @@ final class BedrockDisplayBridge implements Listener {
                         td.baseY = my;
                         td.baseZ = pivot.z;
                         if (td.spawned) {
-                            writeMove(user, td, customEntity);
+                            writeMove(user, td, customEntity, false);
                         }
                     }
                 }
@@ -819,8 +1150,7 @@ final class BedrockDisplayBridge implements Listener {
                         td.baseX = pivot.x;
                         td.baseY = my;
                         td.baseZ = pivot.z;
-                        if (td.spawned) {
-                            writeMove(user, td, customEntity);
+                        if (td.spawned && writeMove(user, td, customEntity, false)) {
                             any = true;
                         }
                     }
@@ -838,6 +1168,21 @@ final class BedrockDisplayBridge implements Listener {
             }
         }
 
+        private static boolean updatePivotPos(PivotState pv, double nx, double ny, double nz, double newYOff) {
+            double dx = nx - pv.x;
+            double dy = ny - pv.y;
+            double dz = nz - pv.z;
+            double doff = newYOff - pv.yOffset;
+            if (dx * dx + dy * dy + dz * dz < EPS_MOVE_SQ && Math.abs(doff) < 1e-4) {
+                return false;
+            }
+            pv.x = nx;
+            pv.y = ny;
+            pv.z = nz;
+            pv.yOffset = newYOff;
+            return true;
+        }
+
         private static void handlePositionSync(BedrockDisplayBridge bridge, User user, UUID uuid, PacketSendEvent event) {
             WrapperPlayServerEntityPositionSync pkt = new WrapperPlayServerEntityPositionSync(event);
             int id = pkt.getId();
@@ -849,11 +1194,9 @@ final class BedrockDisplayBridge implements Listener {
             if (pivots != null) {
                 PivotState pv = pivots.get(id);
                 if (pv != null) {
-                    pv.x = pos.getX();
-                    pv.y = pos.getY();
-                    pv.z = pos.getZ();
-                    pv.yOffset = 0.375; // ModelEngine createPivotTeleport subtracts 0.375
-                    syncPivotRiders(bridge, user, uuid, id, pv);
+                    if (updatePivotPos(pv, pos.getX(), pos.getY(), pos.getZ(), 0.375)) {
+                        syncPivotRiders(bridge, user, uuid, id, pv);
+                    }
                     return;
                 }
             }
@@ -862,6 +1205,7 @@ final class BedrockDisplayBridge implements Listener {
             if (map == null || map.isEmpty()) return;
             TrackedDisplay td = map.get(id);
             if (td == null) return;
+            event.setCancelled(true);
             td.baseX = pos.getX();
             td.baseY = pos.getY();
             td.baseZ = pos.getZ();
@@ -879,11 +1223,9 @@ final class BedrockDisplayBridge implements Listener {
             if (pivots != null) {
                 PivotState pv = pivots.get(id);
                 if (pv != null) {
-                    pv.x = pos.getX();
-                    pv.y = pos.getY();
-                    pv.z = pos.getZ();
-                    pv.yOffset = 0.375; // ModelEngine createPivotTeleport subtracts 0.375
-                    syncPivotRiders(bridge, user, uuid, id, pv);
+                    if (updatePivotPos(pv, pos.getX(), pos.getY(), pos.getZ(), 0.375)) {
+                        syncPivotRiders(bridge, user, uuid, id, pv);
+                    }
                     return;
                 }
             }
@@ -892,6 +1234,7 @@ final class BedrockDisplayBridge implements Listener {
             if (map == null || map.isEmpty()) return;
             TrackedDisplay td = map.get(id);
             if (td == null) return;
+            event.setCancelled(true);
             td.baseX = pos.getX();
             td.baseY = pos.getY();
             td.baseZ = pos.getZ();
@@ -908,10 +1251,13 @@ final class BedrockDisplayBridge implements Listener {
             if (pivots != null) {
                 PivotState pv = pivots.get(id);
                 if (pv != null) {
-                    pv.x += pkt.getDeltaX();
-                    pv.y += pkt.getDeltaY();
-                    pv.z += pkt.getDeltaZ();
-                    syncPivotRiders(bridge, user, uuid, id, pv);
+                    double dx = pkt.getDeltaX(), dy = pkt.getDeltaY(), dz = pkt.getDeltaZ();
+                    if (dx * dx + dy * dy + dz * dz >= EPS_MOVE_SQ) {
+                        pv.x += dx;
+                        pv.y += dy;
+                        pv.z += dz;
+                        syncPivotRiders(bridge, user, uuid, id, pv);
+                    }
                     return;
                 }
             }
@@ -920,6 +1266,7 @@ final class BedrockDisplayBridge implements Listener {
             if (map == null || map.isEmpty()) return;
             TrackedDisplay td = map.get(id);
             if (td == null) return;
+            event.setCancelled(true);
             td.baseX += pkt.getDeltaX();
             td.baseY += pkt.getDeltaY();
             td.baseZ += pkt.getDeltaZ();
@@ -934,10 +1281,13 @@ final class BedrockDisplayBridge implements Listener {
             if (pivots != null) {
                 PivotState pv = pivots.get(id);
                 if (pv != null) {
-                    pv.x += pkt.getDeltaX();
-                    pv.y += pkt.getDeltaY();
-                    pv.z += pkt.getDeltaZ();
-                    syncPivotRiders(bridge, user, uuid, id, pv);
+                    double dx = pkt.getDeltaX(), dy = pkt.getDeltaY(), dz = pkt.getDeltaZ();
+                    if (dx * dx + dy * dy + dz * dz >= EPS_MOVE_SQ) {
+                        pv.x += dx;
+                        pv.y += dy;
+                        pv.z += dz;
+                        syncPivotRiders(bridge, user, uuid, id, pv);
+                    }
                     return;
                 }
             }
@@ -946,6 +1296,7 @@ final class BedrockDisplayBridge implements Listener {
             if (map == null || map.isEmpty()) return;
             TrackedDisplay td = map.get(id);
             if (td == null) return;
+            event.setCancelled(true);
             td.baseX += pkt.getDeltaX();
             td.baseY += pkt.getDeltaY();
             td.baseZ += pkt.getDeltaZ();
@@ -960,49 +1311,116 @@ final class BedrockDisplayBridge implements Listener {
             Map<Integer, PivotState> pivots = bridge.pivotsByViewer.get(uuid);
             Map<Integer, List<Integer>> vehMap = bridge.vehiclePassengersByViewer.get(uuid);
             Map<Integer, List<Integer>> directMap = bridge.pivotDirectRidersByViewer.get(uuid);
-            List<Integer> toDestroy = null;
-            for (int id : pkt.getEntityIds()) {
+            Set<TrackedDisplay> dirtySet = bridge.dirtyByViewer.get(uuid);
+
+            int[] origIds = pkt.getEntityIds();
+            List<Integer> toDestroyProxies = null;
+            int[] remaining = null;
+            int remCount = 0;
+            boolean strippedAny = false;
+
+            for (int i = 0; i < origIds.length; i++) {
+                int id = origIds[i];
                 if (pivots != null) pivots.remove(id);
                 if (vehMap != null) vehMap.remove(id);
                 if (directMap != null) directMap.remove(id);
-                if (map != null) {
-                    TrackedDisplay td = map.remove(id);
-                    if (td != null) {
-                        td.destroyed = true;
-                        if (td.spawned) {
-                            if (toDestroy == null) toDestroy = new ArrayList<>();
-                            toDestroy.add(td.proxyId);
-                        }
+                TrackedDisplay td = map != null ? map.remove(id) : null;
+                if (td != null) {
+                    td.destroyed = true;
+                    if (dirtySet != null) dirtySet.remove(td);
+                    if (td.spawned) {
+                        if (toDestroyProxies == null) toDestroyProxies = new ArrayList<>();
+                        toDestroyProxies.add(td.proxyId);
                     }
+                    if (!strippedAny) {
+                        strippedAny = true;
+                        remaining = new int[origIds.length - 1];
+                        System.arraycopy(origIds, 0, remaining, 0, i);
+                        remCount = i;
+                    }
+                } else if (strippedAny) {
+                    remaining[remCount++] = id;
                 }
             }
-            if (toDestroy != null && !toDestroy.isEmpty()) {
-                int[] ids = toDestroy.stream().mapToInt(Integer::intValue).toArray();
+
+            if (strippedAny) {
+                if (remCount == 0) {
+                    event.setCancelled(true);
+                } else {
+                    int[] trimmed = new int[remCount];
+                    System.arraycopy(remaining, 0, trimmed, 0, remCount);
+                    pkt.setEntityIds(trimmed);
+                    event.markForReEncode(true);
+                }
+            }
+            if (toDestroyProxies != null && !toDestroyProxies.isEmpty()) {
+                int[] ids = toDestroyProxies.stream().mapToInt(Integer::intValue).toArray();
                 user.sendPacketSilently(new WrapperPlayServerDestroyEntities(ids));
             }
         }
 
-        private static void writeMove(User user, TrackedDisplay td, boolean customEntity) {
-            float[] et = td.effectiveTranslation();
-            double px = customEntity ? td.baseX : td.baseX + et[0];
-            double py = customEntity ? td.baseY : td.baseY + et[1] - FALLBACK_HEAD_PIVOT_Y;
-            double pz = customEntity ? td.baseZ : td.baseZ + et[2];
+        /**
+         * Move proxy smoothly via exact 1/4096-quantized {@code ENTITY_RELATIVE_MOVE} for small steps
+         * (compact packet + smooth Bedrock client interpolation), falling back to absolute
+         * {@code ENTITY_TELEPORT} for large jumps or periodic drift guard. Returns true if a packet was written.
+         */
+        private static boolean writeMove(User user, TrackedDisplay td, boolean customEntity, boolean forceAbsolute) {
+            double px, py, pz;
+            if (customEntity) {
+                px = td.baseX;
+                py = td.baseY;
+                pz = td.baseZ;
+            } else {
+                float[] et = new float[3];
+                td.effectiveTranslation(et);
+                px = td.baseX + et[0];
+                py = td.baseY + et[1] - FALLBACK_HEAD_PIVOT_Y;
+                pz = td.baseZ + et[2];
+            }
+            double dx = px - td.sentX;
+            double dy = py - td.sentY;
+            double dz = pz - td.sentZ;
+            if (!forceAbsolute && dx * dx + dy * dy + dz * dz < EPS_MOVE_SQ) {
+                return false;
+            }
+            if (!forceAbsolute
+                    && Math.abs(dx) < 7.5 && Math.abs(dy) < 7.5 && Math.abs(dz) < 7.5
+                    && td.relMovesSinceAbs < MAX_REL_MOVES_BEFORE_ABS) {
+                double qdx = Math.round(dx * 4096.0) / 4096.0;
+                double qdy = Math.round(dy * 4096.0) / 4096.0;
+                double qdz = Math.round(dz * 4096.0) / 4096.0;
+                if (qdx == 0.0 && qdy == 0.0 && qdz == 0.0) {
+                    return false;
+                }
+                user.writePacketSilently(new WrapperPlayServerEntityRelativeMove(td.proxyId, qdx, qdy, qdz, false));
+                td.sentX += qdx;
+                td.sentY += qdy;
+                td.sentZ += qdz;
+                td.relMovesSinceAbs++;
+                return true;
+            }
             var peLoc = new com.github.retrooper.packetevents.protocol.world.Location(px, py, pz, 0.0f, 0.0f);
             user.writePacketSilently(new WrapperPlayServerEntityTeleport(td.proxyId, peLoc, false));
+            td.sentX = px;
+            td.sentY = py;
+            td.sentZ = pz;
+            td.relMovesSinceAbs = 0;
+            return true;
         }
 
-        /** Move proxy; if entity yaw changed (folded into translation/left rotation) re-push the transform. */
         private static void applyMove(BedrockDisplayBridge bridge, User user, UUID uuid, TrackedDisplay td, boolean yawChanged) {
             if (!td.spawned) return;
             sendMove(user, td, bridge.hasKaizerExtension());
             if (yawChanged) {
-                GeyserHook.pushTransform(bridge.plugin, uuid, td);
+                td.transformDirty = true;
+                bridge.markDirty(uuid, td);
             }
         }
 
         private static void sendMove(User user, TrackedDisplay td, boolean customEntity) {
-            writeMove(user, td, customEntity);
-            user.flushPackets();
+            if (writeMove(user, td, customEntity, false)) {
+                user.flushPackets();
+            }
         }
     }
 }
