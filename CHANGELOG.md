@@ -2,6 +2,26 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.1.4 (2026-12-05)
+
+### English
+- Update **`KaizerCore-1.0.4.jar`** to match `KaizerHUD Studio 1.1.4`
+- **Built-in BedrockHex V2 (OKLab Collision-Free Hex RGB Gradients for Bedrock)**:
+  - **Dynamic Zero-Collision Font Generator in J2B (`bedrock_hex.rs`)**: scans every existing `font/glyph_XX.png` in converted and merged packs, automatically skips occupied pages, Emoji PUA (`E0–F8`), Thai (`0E`), CJK/Hangul, and RTL blocks, then generates 3-Tier High-Key Bright-Shell proportional sheets (**up to 64 Core ASCII base colors ≈ 1,344 RGB shades**, **34 Small Caps `ᴀ–ᴢ` base colors** such as `ᴛᴇꜱᴛ`, and **12–16 Symbol base colors**) plus `plugins/KaizerCore/bedrockhex.json` inside the exported server `.zip`
+  - **KaizerCore 1.0.4 Native `BedrockHex` Engine**: loads `plugins/KaizerCore/bedrockhex.json` dynamically (V2 3-tier & V1 fallback), uses **OKLab (`wL = 1.25`)** perceptual matching calibrated for Minecraft Bedrock 1.21+ 26 `§` tints (fixing CIE76 blue-to-purple distortion and muddy brightness dips), preserves `§l`/`§o`/`§k` formatting after Material color codes (`§g–§v`), intercepts Chat, Scoreboard, Tab, Actionbar, Titles, Bossbar, Items/Lore, GUI Titles, NPCs/Holograms, and Disconnect packets without touching KaizerCore's HUD/Minimap titles, and adds `/kcore hex <test|status|mode|material|preview|reload>`
+- **J2B Pack Converter — Easy Use & Unified Studio UI**:
+  - **1-Step Auto Convert & Render**: adding a Java pack (`.zip`) or plugin folder now automatically runs **Scan → Convert → Render 3D WebGL Icons** in one seamless flow so you can inspect and click **Export** immediately (with smart auto re-convert on Export if options changed)
+  - **Unified Studio Design (`shell.css`)**: redesigned `j2b.html` and `j2b.css` to match HUD Editor and GUI Studio with the left `#toolstrip` icon rail, flush resizable docked panels (`.dock-head`, `.doc-tabs`, `.kz-resizer-v`), signature blue **Export** button, and unified `#statusbar`
+
+### ภาษาไทย
+- อัปเดต **`KaizerCore-1.0.4.jar`** ให้ตรงกับ **KaizerHUD Studio 1.1.4**
+- **ระบบใหม่ในตัว — BedrockHex V2 (ไล่สี Hex RGB บน Bedrock แบบไม่ชนอีโมจิด้วยสูตร OKLab)**:
+  - **J2B สร้างแผ่นฟอนต์เลี่ยงหน้าซ้ำอัตโนมัติ (`bedrock_hex.rs`)**: สแกน `font/glyph_XX.png` ที่มีอยู่ทั้งหมดในแพ็ก (รวมถึงแพ็กที่ merge), ข้ามหน้าที่มีคนใช้แล้ว, ไม่แตะ Emoji PUA (`E0–F8`), ภาษาไทย (`0E`), และ CJK/Hangul จากนั้นจัดสรรแบบ 3-Tier High-Key Bright-Shell (**Core ASCII สูงสุด 64 สีฐาน ≈ 1,344 เฉดสี RGB**, **Small Caps `ᴀ–ᴢ` เช่น `ᴛᴇꜱᴛ` 34 สีฐาน**, **สัญลักษณ์ 12–16 สีฐาน**) พร้อมส่งออก `plugins/KaizerCore/bedrockhex.json` ในไฟล์ `.zip` อัตโนมัติ
+  - **KaizerCore 1.0.4 รองรับ `BedrockHex` ในตัว**: โหลด `bedrockhex.json` อัตโนมัติ, ใช้สูตร **OKLab (`wL = 1.25`)** คู่กับตารางสี Bedrock 1.21+ 26 สี (แก้สีน้ำเงินเพี้ยนเป็นม่วงและหลุมสีหม่นกลางคำ), คงตัวหนา/เอียง (`§l`/`§o`/`§k`) หลังสี Material (`§g–§v`), รองรับครบ Chat, Scoreboard, Tab, Actionbar, Title, Bossbar, ชื่อไอเท็ม/Lore, ชื่อเมนู, NPC/Hologram โดยไม่ชนกับ HUD/Minimap ของ KaizerCore พร้อมคำสั่ง `/kcore hex <test|status|mode|material|preview|reload>`
+- **J2B Pack Converter — Easy Use และหน้าตา UI เข้าชุดกับ HUD / GUI**:
+  - **อัปโหลดแล้วแปลง + เรนเดอร์ไอคอนจบในขั้นตอนเดียว**: เพิ่มแพ็ก (`.zip`) หรือโฟลเดอร์แล้วระบบรัน **Scan → Convert → Render 3D Icons** ให้อัตโนมัติทันที เหลือแค่ตรวจเช็กแล้วกด **Export** (หากแก้ตั้งค่าหลังแปลง ระบบจะ Re-Convert ให้อัตโนมัติก่อน Export ด้วย)
+  - **ปรับหน้าตาเข้าชุด Studio Shell เดียวกับ HUD & GUI**: เพิ่มแถบเครื่องมือซ้าย `#toolstrip`, แผง Dock ซ้าย–ขวาแบบเรียบลากปรับขนาดได้, แถบแท็บ `.doc-tabs`, ปุ่ม **Export** สีฟ้า และแถบสถานะ `#statusbar` ด้านล่าง
+
 ## v1.1.3 (2026-12-05)
 
 ### English

@@ -15,7 +15,7 @@ softdepend: [Vault, PlaceholderAPI, packetevents, floodgate, Geyser-Spigot, Item
 commands:
   kcore:
     description: Menus, the Bedrock HUD and the HUD map.
-    usage: /kcore <open|close|list|reload|fov|speed|hud|minimap|link|unlink|live>
+    usage: /kcore <open|close|list|reload|fov|speed|hud|minimap|hex|link|unlink|live>
     aliases: [kui, kaizerui]
   kzbos:
     description: Turn your Bedrock HUD on / off, or reload hud.yml (same as /kcore hud).
@@ -29,6 +29,9 @@ permissions:
     default: true
   kaizerui.minimap:
     description: Sees the minimap on the Bedrock HUD (when minimap.enabled) and turns it on / off with /kcore minimap.
+    default: true
+  kaizerui.hex.chat:
+    description: Allows typing Hex gradients (&x&R&R&G&G&B&B or &#RRGGBB) in chat.
     default: true
   kaizerui.update:
     description: Told on join when a newer KaizerCore jar is on GitHub Releases.

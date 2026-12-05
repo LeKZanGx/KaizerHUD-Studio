@@ -1,0 +1,415 @@
+package kz.kaizercore;
+
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TextComponent;
+import net.kyori.adventure.text.TranslatableComponent;
+import net.kyori.adventure.text.TranslationArgument;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.Style;
+import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Converts Adventure Component trees and embedded Birdflop hex formats
+ * ({@code §x§R§R§G§G§B§B}, {@code &x&R&R&G&G&B&B}, {@code &#RRGGBB}) into Bedrock-compatible
+ * components using {@link BedrockHexEngine}.
+ *
+ * <p>Compatible with both Adventure 4 (Paper 1.21.x) and Adventure 5 (Paper 26.x).
+ * Non-hex text and Private Use Area ({@code E000-F8FF}) emojis/GUIs are left untouched.</p>
+ */
+final class BedrockHexConverter {
+
+    private final BedrockHexEngine engine;
+    private volatile boolean parseLegacySectionHex = true;
+    private volatile boolean parseAmpersandHex = true;
+
+    BedrockHexConverter(BedrockHexEngine engine) {
+        this.engine = engine;
+    }
+
+    void setParseOptions(boolean parseLegacySectionHex, boolean parseAmpersandHex) {
+        this.parseLegacySectionHex = parseLegacySectionHex;
+        this.parseAmpersandHex = parseAmpersandHex;
+    }
+
+    record ConvertResult(Component component, boolean changed) {}
+
+    ConvertResult convert(Component root) {
+        if (root == null) return new ConvertResult(null, false);
+        return walk(root, Style.empty());
+    }
+
+    private ConvertResult walk(Component comp, Style inheritedStyle) {
+        Style ownStyle = comp.style();
+        Style effectiveStyle = ownStyle.merge(inheritedStyle, Style.Merge.Strategy.IF_ABSENT_ON_TARGET);
+
+        boolean changed = false;
+
+        List<Component> origChildren = comp.children();
+        List<Component> newChildren = null;
+        if (!origChildren.isEmpty()) {
+            newChildren = new ArrayList<>(origChildren.size());
+            for (Component child : origChildren) {
+                ConvertResult childRes = walk(child, effectiveStyle);
+                newChildren.add(childRes.component());
+                if (childRes.changed()) changed = true;
+            }
+        }
+
+        // Convert translatable arguments safely (Adventure 4 & Adventure 5 compatible)
+        if (comp instanceof TranslatableComponent tc) {
+            List<TranslationArgument> origArgs = tc.arguments();
+            List<TranslationArgument> newArgs = null;
+            boolean argsChanged = false;
+            if (!origArgs.isEmpty()) {
+                newArgs = new ArrayList<>(origArgs.size());
+                for (TranslationArgument arg : origArgs) {
+                    if (arg.value() instanceof Component argComp) {
+                        ConvertResult argRes = walk(argComp, effectiveStyle);
+                        if (argRes.changed()) {
+                            newArgs.add(TranslationArgument.component(argRes.component()));
+                            argsChanged = true;
+                        } else {
+                            newArgs.add(arg);
+                        }
+                    } else {
+                        newArgs.add(arg);
+                    }
+                }
+            }
+            if (!changed && !argsChanged) {
+                return new ConvertResult(comp, false);
+            }
+            TranslatableComponent updated = tc;
+            if (argsChanged) updated = updated.arguments(newArgs);
+            if (newChildren != null) updated = updated.children(newChildren);
+            return new ConvertResult(updated, true);
+        }
+
+        if (!(comp instanceof TextComponent textComp)) {
+            if (!changed) return new ConvertResult(comp, false);
+            return new ConvertResult(comp.children(newChildren), true);
+        }
+
+        String content = textComp.content();
+        TextColor effectiveColor = effectiveStyle.color();
+        boolean isCustomRgb = (effectiveColor != null && !(effectiveColor instanceof NamedTextColor));
+        boolean hasEmbeddedHex = containsEmbeddedHex(content);
+
+        if (!isCustomRgb && !hasEmbeddedHex) {
+            if (!changed) return new ConvertResult(comp, false);
+            return new ConvertResult(textComp.children(newChildren), true);
+        }
+
+        List<Component> convertedParts = convertStringContent(content, effectiveStyle, isCustomRgb ? effectiveColor.value() : -1);
+
+        TextComponent.Builder wrapper = Component.text();
+        Style wrapperStyle = stripRgbColor(ownStyle);
+        wrapper.style(wrapperStyle);
+        for (Component part : convertedParts) {
+            wrapper.append(part);
+        }
+        if (newChildren != null) {
+            for (Component child : newChildren) {
+                wrapper.append(child);
+            }
+        }
+        return new ConvertResult(wrapper.build(), true);
+    }
+
+    private static Style stripRgbColor(Style style) {
+        TextColor c = style.color();
+        if (c != null && !(c instanceof NamedTextColor)) {
+            return style.color(null);
+        }
+        return style;
+    }
+
+    private boolean containsEmbeddedHex(String s) {
+        if (s == null || s.length() < 8) return false;
+        if (parseLegacySectionHex && (s.contains("§x") || s.contains("§X"))) return true;
+        if (parseAmpersandHex && (s.contains("&#") || s.contains("&x") || s.contains("&X"))) return true;
+        return false;
+    }
+
+    private List<Component> convertStringContent(String content, Style baseStyle, int initialRgb) {
+        List<Component> out = new ArrayList<>();
+        if (content.isEmpty()) return out;
+
+        int activeRgb = initialRgb;
+        Style currentDeco = stripRgbColor(baseStyle);
+
+        StringBuilder batchText = new StringBuilder();
+        BedrockHexEngine.Tint batchTint = null;
+        Style batchStyle = currentDeco;
+        boolean batchActive = false;
+
+        int len = content.length();
+        int i = 0;
+        while (i < len) {
+            char c = content.charAt(i);
+
+            // Format 1: §x§R§R§G§G§B§B
+            if (parseLegacySectionHex && c == '§' && i + 13 < len && (content.charAt(i + 1) == 'x' || content.charAt(i + 1) == 'X')) {
+                int parsed = parseSpigotHex(content, i, '§');
+                if (parsed >= 0) {
+                    activeRgb = parsed;
+                    i += 14;
+                    continue;
+                }
+            }
+
+            // Format 2: &x&R&R&G&G&B&B
+            if (parseAmpersandHex && c == '&' && i + 13 < len && (content.charAt(i + 1) == 'x' || content.charAt(i + 1) == 'X')) {
+                int parsed = parseSpigotHex(content, i, '&');
+                if (parsed >= 0) {
+                    activeRgb = parsed;
+                    i += 14;
+                    continue;
+                }
+            }
+
+            // Format 3: &#RRGGBB
+            if (parseAmpersandHex && c == '&' && i + 7 < len && content.charAt(i + 1) == '#') {
+                int parsed = parseSixHex(content, i + 2);
+                if (parsed >= 0) {
+                    activeRgb = parsed;
+                    i += 8;
+                    continue;
+                }
+            }
+
+            // Legacy color / reset / decoration codes
+            if ((c == '§' || (parseAmpersandHex && c == '&')) && i + 1 < len) {
+                char code = Character.toLowerCase(content.charAt(i + 1));
+                if (isStandardLegacyColorOrReset(code)) {
+                    if (batchActive) {
+                        flushBatch(out, batchText, batchTint, batchStyle);
+                        batchActive = false;
+                        batchTint = null;
+                    }
+                    activeRgb = -1;
+                    out.add(Component.text("§" + code).style(currentDeco));
+                    i += 2;
+                    continue;
+                } else if (code == 'l' || code == 'o' || code == 'k') {
+                    if (batchActive) {
+                        flushBatch(out, batchText, batchTint, batchStyle);
+                        batchActive = false;
+                        batchTint = null;
+                    }
+                    TextDecoration dec = switch (code) {
+                        case 'l' -> TextDecoration.BOLD;
+                        case 'o' -> TextDecoration.ITALIC;
+                        default -> TextDecoration.OBFUSCATED;
+                    };
+                    currentDeco = currentDeco.decorate(dec);
+                    i += 2;
+                    continue;
+                }
+            }
+
+            // Keep spaces, PUA emojis/GUIs, and non-RGB chars untouched
+            if (activeRgb < 0 || c == ' ' || BedrockHexEngine.isPrivateUseChar(c)) {
+                if (batchActive) {
+                    flushBatch(out, batchText, batchTint, batchStyle);
+                    batchActive = false;
+                    batchTint = null;
+                }
+                if (c == ' ' && activeRgb >= 0) {
+                    out.add(Component.text(" ").style(currentDeco));
+                } else {
+                    out.add(Component.text(String.valueOf(c)).style(currentDeco));
+                }
+                i++;
+                continue;
+            }
+
+            BedrockHexEngine.Mode mode = engine.getMode();
+            BedrockHexEngine.Tint tint;
+            char outChar;
+
+            if (mode == BedrockHexEngine.Mode.HYBRID_GLYPH && engine.isMappable(c)) {
+                BedrockHexEngine.MatchResult match = engine.matchGlyphForChar(activeRgb, c);
+                tint = match.tint();
+                outChar = engine.toColoredGlyphChar(c, match.baseIndex());
+            } else {
+                BedrockHexEngine.MatchResult match = engine.matchPlain(activeRgb);
+                tint = match.tint();
+                outChar = c;
+            }
+
+            if (batchActive && batchTint == tint && batchStyle.equals(currentDeco)) {
+                batchText.append(outChar);
+            } else {
+                if (batchActive) {
+                    flushBatch(out, batchText, batchTint, batchStyle);
+                }
+                batchText.setLength(0);
+                batchText.append(outChar);
+                batchTint = tint;
+                batchStyle = currentDeco;
+                batchActive = true;
+            }
+
+            i++;
+        }
+
+        if (batchActive) {
+            flushBatch(out, batchText, batchTint, batchStyle);
+        }
+
+        return out;
+    }
+
+    private static void flushBatch(List<Component> out, StringBuilder text, BedrockHexEngine.Tint tint, Style decoStyle) {
+        if (text.isEmpty()) return;
+        String str = text.toString();
+        if (tint == null) {
+            out.add(Component.text(str).style(decoStyle));
+        } else if (tint.namedColor() != null) {
+            out.add(Component.text(str).style(decoStyle.color(tint.namedColor())));
+        } else {
+            // Bedrock material tint (§g, §h, §i, §j, §p, §q, §s, §t, §u, §v):
+            // Bedrock resets §l/§o/§k when a color code appears in text, so re-apply active decorations AFTER §<code>!
+            StringBuilder prefix = new StringBuilder(8);
+            prefix.append('§').append(tint.code());
+            if (decoStyle.decoration(TextDecoration.BOLD) == TextDecoration.State.TRUE) prefix.append("§l");
+            if (decoStyle.decoration(TextDecoration.ITALIC) == TextDecoration.State.TRUE) prefix.append("§o");
+            if (decoStyle.decoration(TextDecoration.OBFUSCATED) == TextDecoration.State.TRUE) prefix.append("§k");
+            out.add(Component.text(prefix + str).style(decoStyle.color(NamedTextColor.WHITE)));
+        }
+        text.setLength(0);
+    }
+
+    /** Parse Birdflop formats (§x, &x, &#) and legacy &0-&f codes into a native Adventure RGB Component. */
+    static Component parseHexToAdventure(String s) {
+        TextComponent.Builder root = Component.text();
+        StringBuilder buf = new StringBuilder();
+        Style style = Style.empty();
+
+        int len = s.length();
+        int i = 0;
+        while (i < len) {
+            char c = s.charAt(i);
+
+            if ((c == '&' || c == '§') && i + 13 < len && (s.charAt(i + 1) == 'x' || s.charAt(i + 1) == 'X')) {
+                int rgb = parseSpigotHex(s, i, c);
+                if (rgb >= 0) {
+                    flushAdv(root, buf, style);
+                    style = Style.style(TextColor.color(rgb));
+                    i += 14;
+                    continue;
+                }
+            }
+
+            if (c == '&' && i + 7 < len && s.charAt(i + 1) == '#') {
+                int rgb = parseSixHex(s, i + 2);
+                if (rgb >= 0) {
+                    flushAdv(root, buf, style);
+                    style = Style.style(TextColor.color(rgb));
+                    i += 8;
+                    continue;
+                }
+            }
+
+            if ((c == '&' || c == '§') && i + 1 < len) {
+                char code = Character.toLowerCase(s.charAt(i + 1));
+                NamedTextColor named = namedFromCode(code);
+                if (named != null) {
+                    flushAdv(root, buf, style);
+                    style = Style.style(named);
+                    i += 2;
+                    continue;
+                } else if (code == 'r') {
+                    flushAdv(root, buf, style);
+                    style = Style.empty();
+                    i += 2;
+                    continue;
+                } else if (code == 'l' || code == 'o' || code == 'n' || code == 'm' || code == 'k') {
+                    flushAdv(root, buf, style);
+                    TextDecoration dec = switch (code) {
+                        case 'l' -> TextDecoration.BOLD;
+                        case 'o' -> TextDecoration.ITALIC;
+                        case 'n' -> TextDecoration.UNDERLINED;
+                        case 'm' -> TextDecoration.STRIKETHROUGH;
+                        default -> TextDecoration.OBFUSCATED;
+                    };
+                    style = style.decorate(dec);
+                    i += 2;
+                    continue;
+                }
+            }
+
+            buf.append(c);
+            i++;
+        }
+        flushAdv(root, buf, style);
+        return root.build();
+    }
+
+    private static void flushAdv(TextComponent.Builder root, StringBuilder buf, Style style) {
+        if (!buf.isEmpty()) {
+            root.append(Component.text(buf.toString(), style));
+            buf.setLength(0);
+        }
+    }
+
+    private static NamedTextColor namedFromCode(char code) {
+        return switch (code) {
+            case '0' -> NamedTextColor.BLACK;
+            case '1' -> NamedTextColor.DARK_BLUE;
+            case '2' -> NamedTextColor.DARK_GREEN;
+            case '3' -> NamedTextColor.DARK_AQUA;
+            case '4' -> NamedTextColor.DARK_RED;
+            case '5' -> NamedTextColor.DARK_PURPLE;
+            case '6' -> NamedTextColor.GOLD;
+            case '7' -> NamedTextColor.GRAY;
+            case '8' -> NamedTextColor.DARK_GRAY;
+            case '9' -> NamedTextColor.BLUE;
+            case 'a' -> NamedTextColor.GREEN;
+            case 'b' -> NamedTextColor.AQUA;
+            case 'c' -> NamedTextColor.RED;
+            case 'd' -> NamedTextColor.LIGHT_PURPLE;
+            case 'e' -> NamedTextColor.YELLOW;
+            case 'f' -> NamedTextColor.WHITE;
+            default -> null;
+        };
+    }
+
+    private static int parseSpigotHex(String s, int start, char prefix) {
+        int rgb = 0;
+        for (int n = 0; n < 6; n++) {
+            int pIdx = start + 2 + n * 2;
+            if (s.charAt(pIdx) != prefix) return -1;
+            int d = hexDigit(s.charAt(pIdx + 1));
+            if (d < 0) return -1;
+            rgb = (rgb << 4) | d;
+        }
+        return rgb;
+    }
+
+    private static int parseSixHex(String s, int start) {
+        int rgb = 0;
+        for (int n = 0; n < 6; n++) {
+            int d = hexDigit(s.charAt(start + n));
+            if (d < 0) return -1;
+            rgb = (rgb << 4) | d;
+        }
+        return rgb;
+    }
+
+    private static int hexDigit(char c) {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    }
+
+    private static boolean isStandardLegacyColorOrReset(char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || c == 'r';
+    }
+}

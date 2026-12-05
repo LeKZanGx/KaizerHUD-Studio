@@ -29,6 +29,9 @@ pub struct ConvertOptions {
     /// Always emit Bedrock MoreRows (`1/2/4/5` row chest resizing via `§z§1§r`..`§z§5§r`) inside `ui/chest_screen.json`
     #[serde(default = "default_true")]
     pub more_rows: bool,
+    /// Generate dynamic, collision-free Bedrock Hex RGB gradient font sheets + `plugins/KaizerCore/bedrockhex.json`
+    #[serde(default = "default_true")]
+    pub bedrock_hex: bool,
     #[serde(default = "default_true")]
     pub hide_back_cosmetics_fp: bool,
     /// Normalize & soft-clamp 1st-person held item position/scale so oversized or extreme-offset models stay on-screen
@@ -80,6 +83,7 @@ impl Default for ConvertOptions {
             convert_fonts: true,
             convert_sounds: true,
             more_rows: true,
+            bedrock_hex: true,
             hide_back_cosmetics_fp: true,
             normalize_firstperson: true,
             shorten_paths: false,

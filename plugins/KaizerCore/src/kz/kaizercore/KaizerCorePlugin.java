@@ -57,6 +57,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     private BedrockTridentFix tridentFix;
     private BedrockMoreRows moreRows;
     private BedrockDisplayBridge displayBridge;
+    private BedrockHex bedrockHex;
     private LiveSync liveSync;
     private Hud hud;
     private HudMap hudMap;
@@ -162,6 +163,8 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
                 displayBridge.start();
             }
         }
+        bedrockHex = new BedrockHex(this);
+        bedrockHex.start();
         getServer().getMessenger().registerOutgoingPluginChannel(this, "BungeeCord");
 
         api = new ApiImpl();
@@ -199,6 +202,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
                 + (CameraHook.available() ? "on (PacketEvents)" : "off — install PacketEvents for a mouse cursor; the crosshair is used instead")
                 + ". Displays: " + (PacketDisplays.enabled(this) ? "packet (0 server entities)" : "bukkit")
                 + ". Bedrock: " + (bedrock != null && bedrock.available() ? "on" : "off (no Floodgate / Geyser)")
+                + ". BedrockHex: " + (bedrockHex != null && bedrockHex.enabled() ? bedrockHex.engine().getMode().name() : "off")
                 + ". HUD: " + (hud.enabled() ? "on" : "off (" + hud.offReason() + ")")
                 + ". Minimap: " + (!hudMap.running() ? "off" : hudMap.inHud() ? "on (the HUD's Minimap element)" : "on (own pack, top-right)"));
     }
@@ -222,6 +226,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         if (tridentFix != null) { tridentFix.stop(); tridentFix = null; }
         if (moreRows != null) { moreRows.stop(); moreRows = null; }
         if (displayBridge != null) { displayBridge.stop(); displayBridge = null; }
+        if (bedrockHex != null) { bedrockHex.stop(); bedrockHex = null; }
         CameraHook.shutdown();
         navHistory.clear();
         customPlaceholders.clear();
@@ -291,6 +296,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         String url = getConfig().getString("resource-pack.url", "");
         packId = url.isBlank() ? null : UUID.nameUUIDFromBytes(("kaizerui:" + url).getBytes(StandardCharsets.UTF_8));
         if (tridentFix != null) tridentFix.refreshAll();
+        if (bedrockHex != null) bedrockHex.reload();
         return menus.size();
     }
 
@@ -315,6 +321,8 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     JavaMenus java() { return javaMenus; }
 
     BedrockMenus bedrock() { return bedrock; }
+
+    BedrockHex bedrockHex() { return bedrockHex; }
 
     LiveSync liveSync() { return liveSync; }
 

@@ -69,6 +69,31 @@ bedrock:
   trident-y-offset: 2.55
   trident-back-offset: 0.85
   trident-debug: false
+  # Built-in Bedrock Hex RGB Gradients (560-960+ RGB colors via collision-free non-PUA font sheets).
+  # Automatically loads plugins/KaizerCore/bedrockhex.json exported by KaizerHUD Studio J2B.
+  # Requires PacketEvents for full Scoreboard/Tab/Items/Lore/Title/Entity support; chat works standalone too.
+  hex:
+    enabled: true
+    # HYBRID_GLYPH (560-960+ smooth RGB colors via J2B font sheets), BEDROCK_27 (26 Bedrock tints), LEGACY_16
+    mode: HYBRID_GLYPH
+    # Include Bedrock 1.21+ material colors (§g, §h, §i, §j, §p, §q, §s, §t, §u, §v) for smoother gradients
+    use-material-colors: true
+    # Parse player-typed &x&R&R&G&G&B&B and &#RRGGBB in chat (requires kaizerui.hex.chat)
+    format-player-chat-hex: true
+    parse-legacy-section-hex: true
+    parse-ampersand-hex: true
+    debug: false
+    packets:
+      chat: true
+      actionbar: true
+      titles: true
+      bossbar: true
+      scoreboard: true
+      tablist: true
+      item-names: true
+      item-lore: true
+      menu-titles: true
+      entities: true
 
 # Bedrock HUD (the bars and texts from HUD Studio are in hud/hud.yml). It goes out as the title; the map below as the
 # subtitle. KaizerCore owns both, so nothing else should send Bedrock HUD data (remove KaizerMultiBar).

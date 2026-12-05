@@ -612,6 +612,7 @@ pub fn geyser_mappings_dir(platform: Option<&str>) -> &'static str {
 /// - `<geyser_packs_dir>/<pack_slug>.mcpack`
 /// - `<geyser_mappings_dir>/geyser_item_mappings.json`
 /// - `<geyser_mappings_dir>/geyser_block_mappings.json` (when custom blocks exist)
+/// - `plugins/KaizerCore/bedrockhex.json` (when Bedrock Hex RGB font sheets are generated)
 /// - `lang/*.json` (when language overrides exist)
 /// - `report.txt` & `README_J2B.txt`
 pub fn build_server_bundle_zip(
@@ -621,6 +622,7 @@ pub fn build_server_bundle_zip(
     block_mappings: Option<&Value>,
     lang_overrides: &std::collections::BTreeMap<String, Value>,
     report_text: &str,
+    bedrock_hex_manifest: Option<&Value>,
 ) -> Result<Vec<u8>, String> {
     let mut bundle: IndexMap<String, Vec<u8>> = IndexMap::new();
     let plat = Some(opts.geyser_platform.as_str());
@@ -644,12 +646,25 @@ pub fn build_server_bundle_zip(
         );
     }
 
+    if let Some(hex_manifest) = bedrock_hex_manifest {
+        bundle.insert(
+            "plugins/KaizerCore/bedrockhex.json".into(),
+            serde_json::to_vec_pretty(hex_manifest).map_err(|e| e.to_string())?,
+        );
+    }
+
     for (lang_code, val) in lang_overrides {
         let lp = format!("locales_overrides/{}.json", lang_code);
         bundle.insert(lp, serde_json::to_vec_pretty(val).map_err(|e| e.to_string())?);
     }
 
     bundle.insert("report.txt".into(), report_text.as_bytes().to_vec());
+    let hex_note = if bedrock_hex_manifest.is_some() {
+        "3. Copy `plugins/KaizerCore/bedrockhex.json` into your server's `plugins/KaizerCore/` folder (auto-loaded by KaizerCore for collision-free Bedrock Hex RGB gradients).\n\
+         4. Restart Geyser/Paper and join from Bedrock Edition.\n"
+    } else {
+        "3. Restart Geyser and join from Bedrock Edition.\n"
+    };
     let readme = format!(
         "KaizerHUD Studio — Java-to-Bedrock Converter Bundle\n\
          ===================================================\n\
@@ -660,8 +675,8 @@ pub fn build_server_bundle_zip(
          Install:\n\
          1. Copy `{}` into your Geyser server folder.\n\
          2. Copy `{}` (and block mappings if present) into Geyser's custom_mappings folder.\n\
-         3. Restart Geyser and join from Bedrock Edition.\n",
-        opts.pack_name, opts.namespace, opts.mapping_version, opts.geyser_platform, mcpack_path, item_map_path
+         {}",
+        opts.pack_name, opts.namespace, opts.mapping_version, opts.geyser_platform, mcpack_path, item_map_path, hex_note
     );
     bundle.insert("README_J2B.txt".into(), readme.into_bytes());
 

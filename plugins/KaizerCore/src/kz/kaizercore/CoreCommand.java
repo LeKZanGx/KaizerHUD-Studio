@@ -190,6 +190,49 @@ final class CoreCommand implements TabExecutor {
                 sb.append("\n&7Live tune: &f/").append(label).append(" trident y <num> &8| &f/").append(label).append(" trident back <num> &8| &f/").append(label).append(" trident debug");
                 sender.sendMessage(Texts.component(sb.toString()));
             }
+            case "hex" -> {
+                BedrockHex hx = plugin.bedrockHex();
+                if (hx == null) {
+                    sender.sendMessage(Texts.component("&cBedrockHex is not initialized."));
+                    return true;
+                }
+                String op = args.length >= 2 ? args[1].toLowerCase(Locale.ROOT) : "status";
+                switch (op) {
+                    case "test" -> hx.sendTestCard(sender);
+                    case "preview", "toggle" -> {
+                        if (!(sender instanceof Player p)) { sender.sendMessage(plugin.msg("players-only")); return true; }
+                        if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
+                        boolean on = hx.togglePreview(p.getUniqueId());
+                        sender.sendMessage(Texts.component(on
+                                ? "&aBedrockHex preview &lON&a — you now see the converted Bedrock output."
+                                : "&7BedrockHex preview &lOFF&7 — back to native client output."));
+                    }
+                    case "mode" -> {
+                        if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
+                        if (args.length < 3) {
+                            sender.sendMessage(Texts.component("&7Usage: &f/" + label + " hex mode <hybrid|bedrock27|legacy16> &7(now &f" + hx.engine().getMode().name() + "&7)"));
+                            return true;
+                        }
+                        BedrockHexEngine.Mode m = BedrockHexEngine.Mode.parse(args[2]);
+                        hx.setMode(m);
+                        sender.sendMessage(Texts.component("&aBedrockHex mode set to &f" + m.name() + "&a."));
+                    }
+                    case "material" -> {
+                        if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
+                        boolean next = args.length >= 3 ? Boolean.parseBoolean(args[2]) : !hx.engine().isUseMaterialColors();
+                        hx.setMaterialColors(next);
+                        sender.sendMessage(Texts.component("&aBedrockHex material colors (§g-§v): " + (next ? "&aon" : "&coff")));
+                    }
+                    case "reload" -> {
+                        if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
+                        plugin.reloadConfig();
+                        hx.reload();
+                        sender.sendMessage(Texts.component("&aBedrockHex reloaded: &7" + hx.statusLine()));
+                    }
+                    default -> sender.sendMessage(Texts.component("&bBedrockHex: " + hx.statusLine()
+                            + "\n&7Commands: &f/" + label + " hex <test|status|mode|material|preview|reload>"));
+                }
+            }
             default -> usage(sender, label);
         }
         return true;
@@ -256,6 +299,7 @@ final class CoreCommand implements TabExecutor {
                 + "&b/" + label + " speed <x> &7— cursor speed\n"
                 + "&b/" + label + " hud [toggle|reload|status] &7— the Bedrock HUD (also /kzbos)\n"
                 + "&b/" + label + " minimap [on|off|status] &7— the map on the Bedrock HUD\n"
+                + "&b/" + label + " hex [test|status|mode|material|preview|reload] &7— Bedrock Hex RGB gradients\n"
                 + "&b/" + label + " list &7| &b/" + label + " reload\n"
                 + "&b/" + label + " link &7| &b/" + label + " unlink &7| &b/" + label + " live &7— KaizerHUD Studio Live Sync"));
     }
@@ -264,7 +308,13 @@ final class CoreCommand implements TabExecutor {
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         List<String> out = new ArrayList<>();
         if (args.length == 1 && !command.getName().equalsIgnoreCase("kzbos")) {
-            for (String s : List.of("open", "close", "fov", "speed", "hud", "minimap", "trident", "list", "reload", "link", "unlink", "live")) if (s.startsWith(args[0].toLowerCase(Locale.ROOT))) out.add(s);
+            for (String s : List.of("open", "close", "fov", "speed", "hud", "minimap", "trident", "hex", "list", "reload", "link", "unlink", "live")) if (s.startsWith(args[0].toLowerCase(Locale.ROOT))) out.add(s);
+        } else if (args.length == 2 && args[0].equalsIgnoreCase("hex")) {
+            for (String s : List.of("test", "status", "mode", "material", "preview", "reload")) if (s.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(s);
+        } else if (args.length == 3 && args[0].equalsIgnoreCase("hex") && args[1].equalsIgnoreCase("mode")) {
+            for (String s : List.of("hybrid", "bedrock27", "legacy16")) if (s.startsWith(args[2].toLowerCase(Locale.ROOT))) out.add(s);
+        } else if (args.length == 3 && args[0].equalsIgnoreCase("hex") && args[1].equalsIgnoreCase("material")) {
+            for (String s : List.of("true", "false")) if (s.startsWith(args[2].toLowerCase(Locale.ROOT))) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("trident")) {
             for (String s : List.of("y", "back", "debug", "reset")) if (s.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(s);
         } else if (command.getName().equalsIgnoreCase("kzbos") || (args.length == 2 && args[0].equalsIgnoreCase("hud"))) {

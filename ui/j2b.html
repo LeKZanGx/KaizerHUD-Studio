@@ -8,11 +8,28 @@
   <link rel="stylesheet" href="css/shell.css" />
   <link rel="stylesheet" href="css/j2b.css" />
   <link rel="shortcut icon" href="img/favicon.png" type="image/x-icon" />
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+    <symbol id="j-zip" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9z"/><path d="M14 3v6h6M10 12h2M10 15h2M10 9h2"/></symbol>
+    <symbol id="j-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></symbol>
+    <symbol id="j-items" viewBox="0 0 24 24"><path d="M12 2.5L4 7v10l8 4.5 8-4.5V7l-8-4.5z"/><path d="M12 22V11.5M12 11.5L20 7M12 11.5L4 7"/></symbol>
+    <symbol id="j-chest" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M10 10v3h4v-3"/></symbol>
+    <symbol id="j-emoji" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4 4 0 007 0"/><circle cx="9" cy="10" r="1"/><circle cx="15" cy="10" r="1"/></symbol>
+    <symbol id="j-armor" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.8-3 8.4-7 10-4-1.6-7-5.2-7-10V6l7-3z"/></symbol>
+    <symbol id="j-report" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></symbol>
+    <symbol id="j-export" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 17v3h16v-3"/></symbol>
+    <symbol id="j-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 10-2.3 5.7M20 4v7h-7"/></symbol>
+    <symbol id="j-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+    <symbol id="j-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+    <symbol id="j-chart" viewBox="0 0 24 24"><path d="M4 19h16M7 16v-5M12 16V7M17 16v-8"/></symbol>
+    <symbol id="j-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="j-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+    <symbol id="j-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 114 2c-.9.6-1.5 1.1-1.5 2.2M12 17h.01"/></symbol>
+  </svg>
 </head>
 
 <body class="kz-shell j2b-body">
 
-  <!-- ═══════════ Title bar ═══════════ -->
+  <!-- ═══════════ Title bar (Unified with HUD & GUI) ═══════════ -->
   <header id="titlebar">
     <div class="tb-left">
       <img src="img/favicon.png" alt="" class="tb-logo" />
@@ -23,12 +40,28 @@
             <button data-cmd="add-zip"><span>Add Java Resource Pack (.zip)…</span><kbd>Ctrl+O</kbd></button>
             <button data-cmd="add-folder"><span>Add Pack / Plugin Folder…</span></button>
             <div class="menu-sep"></div>
-            <button data-cmd="convert"><span>Convert &amp; Render Icons</span><kbd>F5</kbd></button>
+            <button data-cmd="convert"><span>Re-Convert &amp; Render Icons</span><kbd>F5</kbd></button>
             <button data-cmd="export"><span>Export Geyser Bundle (.zip)…</span><kbd>Ctrl+E</kbd></button>
             <div class="menu-sep"></div>
             <button data-cmd="to-hud"><span>Switch to HUD Editor</span></button>
             <button data-cmd="to-gui"><span>Switch to GUI Studio</span></button>
             <button data-cmd="exit"><span>Exit</span><kbd>Alt+F4</kbd></button>
+          </div>
+        </div>
+        <div class="menu">
+          <button class="menu-trigger">View</button>
+          <div class="menu-pop">
+            <button data-cmd="tab-items"><span>Items</span></button>
+            <button data-cmd="tab-chestgui"><span>Chest GUI Positioner</span></button>
+            <button data-cmd="tab-emoji"><span>Emoji &amp; Bitmap Fonts</span></button>
+            <button data-cmd="tab-armor"><span>Armor Layers</span></button>
+            <button data-cmd="tab-report"><span>Report &amp; Warnings</span></button>
+          </div>
+        </div>
+        <div class="menu">
+          <button class="menu-trigger">Help</button>
+          <div class="menu-pop">
+            <button data-cmd="zip-guide"><span>How to Bundle Your Zip…</span><kbd>F1</kbd></button>
           </div>
         </div>
       </nav>
@@ -39,7 +72,7 @@
       </div>
     </div>
     <div class="tb-title">
-      <span id="j2b-pack-title">Java-to-Bedrock Converter</span>
+      <span id="j2b-pack-title">Java-to-Bedrock Converter</span><span class="tb-dirty" id="j2b-tb-dirty">●</span>
       <span class="tb-app">— KaizerHUD Studio</span>
     </div>
     <div class="tb-controls" id="window-controls">
@@ -49,128 +82,173 @@
     </div>
   </header>
 
-  <!-- ═══════════ Options bar ═══════════ -->
+  <!-- ═══════════ Options bar (Unified with HUD & GUI) ═══════════ -->
   <div id="optionsbar">
-    <div class="ob-group">
-      <label for="j2b-pack-name" class="ob-label">Pack Name</label>
-      <input type="text" id="j2b-pack-name" value="KaizerJ2B" spellcheck="false" />
-    </div>
     <div class="ob-group">
       <label for="j2b-namespace" class="ob-label">Namespace</label>
       <input type="text" id="j2b-namespace" value="kaizer_j2b" spellcheck="false" />
     </div>
     <div class="ob-sep"></div>
     <div class="ob-group">
+      <label for="j2b-pack-name" class="ob-label">Pack</label>
+      <input type="text" id="j2b-pack-name" value="KaizerJ2B" spellcheck="false" />
+    </div>
+    <div class="ob-sep"></div>
+    <div class="ob-group">
       <label for="j2b-mapping-ver" class="ob-label">Mappings</label>
       <select id="j2b-mapping-ver">
-        <option value="v2" selected>Geyser V2 (Recommended)</option>
-        <option value="v1">Geyser V1 (Legacy)</option>
+        <option value="v2" selected>Geyser V2</option>
+        <option value="v1">Geyser V1</option>
       </select>
     </div>
     <div class="ob-group">
-      <label for="j2b-geyser-platform" class="ob-label">Geyser on</label>
+      <label for="j2b-geyser-platform" class="ob-label">Platform</label>
       <select id="j2b-geyser-platform"></select>
     </div>
     <div class="ob-spacer"></div>
-    <button class="j2b-btn ghost" id="btn-scan" disabled>Re-Scan</button>
-    <button class="j2b-btn primary" id="btn-convert" disabled>Convert &amp; Render Icons</button>
-    <button class="j2b-btn success" id="btn-export" disabled>Export Zip…</button>
+    <div class="ob-group">
+      <button class="icon-btn with-label" id="btn-scan" disabled title="Re-scan &amp; re-convert all sources"><svg><use href="#j-refresh"/></svg><span>Re-Scan</span></button>
+      <button class="ghost-btn" id="btn-convert" disabled title="Re-apply options &amp; re-render 3D icons (F5)"><svg><use href="#j-refresh"/></svg><span>Re-Convert</span></button>
+      <button class="primary-btn" id="btn-export" disabled title="Export Geyser Server Bundle (.zip) (Ctrl+E)"><svg><use href="#j-export"/></svg><span>Export</span></button>
+    </div>
   </div>
 
-  <!-- ═══════════ Main 3-Column Workspace ═══════════ -->
-  <main class="j2b-workspace">
+  <!-- ═══════════ Main Studio Shell Body ═══════════ -->
+  <div class="shell-body">
 
-    <!-- LEFT: Sources & Conversion Options -->
-    <aside class="j2b-sidebar">
-      <section class="j2b-card">
-        <div class="j2b-card-head">
-          <span>Input Sources (Offline)</span>
-          <div style="display:flex;gap:8px;align-items:center">
-            <button class="j2b-link" id="btn-zip-guide" title="How to bundle your generated pack + plugin config folder in one zip">Zip Guide</button>
-            <button class="j2b-link" id="btn-clear-sources">Clear</button>
+    <!-- Far-Left Tool Strip (Matches HUD & GUI) -->
+    <aside id="toolstrip">
+      <button class="tool" data-cmd="add-zip" title="Add Java Pack (.zip) — Auto Convert &amp; Render (Ctrl+O)"><svg><use href="#j-zip"/></svg></button>
+      <button class="tool" data-cmd="add-folder" title="Add Pack / Plugin Folder — Auto Convert &amp; Render"><svg><use href="#j-folder"/></svg></button>
+      <div class="tool-sep"></div>
+      <button class="tool active" data-tool-tab="items" title="Items Grid"><svg><use href="#j-items"/></svg></button>
+      <button class="tool" data-tool-tab="chestgui" title="Chest GUI Positioner"><svg><use href="#j-chest"/></svg></button>
+      <button class="tool" data-tool-tab="emoji" title="Emoji &amp; Bitmap Fonts"><svg><use href="#j-emoji"/></svg></button>
+      <button class="tool" data-tool-tab="armor" title="Armor Layers"><svg><use href="#j-armor"/></svg></button>
+      <button class="tool" data-tool-tab="report" title="Report &amp; Warnings"><svg><use href="#j-report"/></svg></button>
+      <div class="tool-flex"></div>
+      <button class="tool" data-cmd="zip-guide" title="Zip Setup Guide (F1)"><svg><use href="#j-help"/></svg></button>
+    </aside>
+
+    <!-- LEFT DOCK: Input Sources (Top) + Features / Packs / Stats (Bottom) -->
+    <aside class="j2b-left-dock" id="j2b-left-dock">
+      <section class="dock-panel j2b-sources-panel">
+        <div class="dock-head">
+          <div class="dock-tab active"><svg><use href="#j-folder"/></svg>Sources</div>
+          <div class="j2b-head-actions">
+            <button class="icon-btn small" id="btn-zip-guide" title="How to bundle your pack + plugin configs in one zip"><svg><use href="#j-help"/></svg></button>
+            <button class="icon-btn small danger" id="btn-clear-sources" title="Clear session &amp; sources"><svg><use href="#j-trash"/></svg></button>
           </div>
         </div>
-        <div class="j2b-dropzone" id="j2b-dropzone">
-          <div class="j2b-drop-title">Add Bundle Zip, Pack, or Config Folder</div>
-          <div class="j2b-drop-sub">Pack + configs + ModelEngine/BetterModel RP · Nexo · ItemsAdder · Oraxen · CraftEngine</div>
-          <div class="j2b-drop-actions">
-            <button class="j2b-btn small primary" id="btn-add-zip">+ Pack (.zip)</button>
-            <button class="j2b-btn small ghost" id="btn-add-folder">+ Folder</button>
+        <div class="j2b-dock-body">
+          <div class="j2b-dropzone" id="j2b-dropzone">
+            <div class="j2b-drop-title">Add Pack or Plugin Folder</div>
+            <div class="j2b-drop-sub">Auto-scans, converts &amp; renders icons in 1 step</div>
+            <div class="j2b-drop-actions">
+              <button class="primary-btn j2b-sm" id="btn-add-zip">+ Pack (.zip)</button>
+              <button class="ghost-btn j2b-sm" id="btn-add-folder">+ Folder</button>
+            </div>
           </div>
+          <ul class="j2b-source-list" id="j2b-source-list"></ul>
+          <div class="j2b-eco-badges" id="j2b-eco-badges"></div>
         </div>
-        <ul class="j2b-source-list" id="j2b-source-list"></ul>
-        <div class="j2b-eco-badges" id="j2b-eco-badges"></div>
       </section>
 
-      <section class="j2b-card">
-        <div class="j2b-card-head"><span>Conversion Features</span></div>
-        <div class="j2b-toggles">
-          <label class="j2b-toggle"><input type="checkbox" id="opt-anim" checked /> <span>3D/2D Animated Textures (<code>.mcmeta</code>)</span></label>
-          <label class="j2b-toggle"><input type="checkbox" id="opt-armor" checked /> <span>Armor &amp; Elytra Attachables</span></label>
-          <label class="j2b-toggle"><input type="checkbox" id="opt-blocks" checked /> <span>Custom Blocks &amp; Flipbooks</span></label>
-          <label class="j2b-toggle"><input type="checkbox" id="opt-fonts" checked /> <span>Bitmap Fonts (16×16 <code>glyph_XX.png</code>)</span></label>
-          <label class="j2b-toggle"><input type="checkbox" id="opt-sounds" checked /> <span>Custom Sounds (<code>sound_definitions</code>)</span></label>
-          <label class="j2b-toggle"><input type="checkbox" id="opt-more-rows" checked /> <span>Unified MoreRows (1/2/4/5-Row Chests) + Display Entity</span></label>
-          <label class="j2b-toggle"><input type="checkbox" id="opt-hide-fp" checked /> <span>Hide Wings / Backpacks in 1st-Person</span></label>
-          <label class="j2b-toggle"><input type="checkbox" id="opt-norm-fp" checked /> <span>Auto-Fit 1st-Person Held Items (Keep On-Screen)</span></label>
-          <label class="j2b-toggle"><input type="checkbox" id="opt-shorten" /> <span>AST-Safe Shorten Deep Texture Paths</span></label>
-        </div>
-        <div class="j2b-field-row">
-          <label for="opt-icon-size">3D Icon Size</label>
-          <select id="opt-icon-size">
-            <option value="64" selected>64 × 64 (Bedrock Optimal)</option>
-            <option value="128">128 × 128 (HD)</option>
-            <option value="256">256 × 256 (Ultra)</option>
-          </select>
-        </div>
-        <div class="j2b-field-row">
-          <label>Vanilla Default Assets</label>
-          <button class="j2b-btn small ghost" id="btn-pick-vanilla" title="Auto-detects local .minecraft client jar, or pick a custom Minecraft .jar / default pack .zip">Change…</button>
-        </div>
-        <div class="j2b-merge-label" id="j2b-vanilla-label">Detecting local .minecraft…</div>
-        <div class="j2b-field-row">
-          <label>Merge Bedrock Packs</label>
-          <button class="j2b-btn small ghost" id="btn-pick-merge" title="Add Bedrock .mcpack/.zip packs to deep-merge on Export">+ Pack…</button>
-        </div>
-        <div class="j2b-merge-label" id="j2b-merge-label">None (deep-merges automatically on Export)</div>
-        <ul class="j2b-source-list" id="j2b-merge-list" style="margin-top:4px"></ul>
+      <div class="dock-splitter" id="j2b-left-splitter" title="Drag to resize"></div>
 
-        <div class="j2b-field-row" style="margin-top:8px">
-          <label>ModelEngine / BBModel</label>
-          <div style="display:flex;gap:4px">
-            <button class="j2b-btn small ghost" id="btn-bb-folder" title="Add a ModelEngine blueprints / BetterModel folder">+ Folder…</button>
-            <button class="j2b-btn small ghost" id="btn-bb-file" title="Add a .bbmodel file">+ File…</button>
+      <section class="dock-panel j2b-options-panel">
+        <div class="dock-head" id="j2b-left-tabs">
+          <button class="dock-tab active" data-ltab="features"><svg><use href="#j-sliders"/></svg>Features</button>
+          <button class="dock-tab" data-ltab="packs"><svg><use href="#j-layers"/></svg>Packs</button>
+          <button class="dock-tab" data-ltab="stats"><svg><use href="#j-chart"/></svg>Stats</button>
+        </div>
+
+        <div class="j2b-ltab-pane active" data-lpane="features">
+          <div class="j2b-toggles">
+            <label class="j2b-toggle"><input type="checkbox" id="opt-anim" checked /> <span>3D/2D Animated Textures (<code>.mcmeta</code>)</span></label>
+            <label class="j2b-toggle"><input type="checkbox" id="opt-armor" checked /> <span>Armor &amp; Elytra Attachables</span></label>
+            <label class="j2b-toggle"><input type="checkbox" id="opt-blocks" checked /> <span>Custom Blocks &amp; Flipbooks</span></label>
+            <label class="j2b-toggle"><input type="checkbox" id="opt-fonts" checked /> <span>Bitmap Fonts (16×16 <code>glyph_XX</code>)</span></label>
+            <label class="j2b-toggle"><input type="checkbox" id="opt-sounds" checked /> <span>Custom Sounds</span></label>
+            <label class="j2b-toggle"><input type="checkbox" id="opt-more-rows" checked /> <span>MoreRows Chests + Display Entity</span></label>
+            <label class="j2b-toggle"><input type="checkbox" id="opt-bedrock-hex" checked /> <span>Bedrock Hex RGB + Small Caps</span></label>
+            <label class="j2b-toggle"><input type="checkbox" id="opt-hide-fp" checked /> <span>Hide Wings / Backpacks (1st-Person)</span></label>
+            <label class="j2b-toggle"><input type="checkbox" id="opt-norm-fp" checked /> <span>Auto-Fit 1st-Person Held Items</span></label>
+            <label class="j2b-toggle"><input type="checkbox" id="opt-shorten" /> <span>Shorten Deep Texture Paths</span></label>
+          </div>
+          <div class="j2b-field-row" style="margin-top:8px">
+            <label for="opt-icon-size">3D Icon Size</label>
+            <select id="opt-icon-size">
+              <option value="64" selected>64 × 64 (Optimal)</option>
+              <option value="128">128 × 128 (HD)</option>
+              <option value="256">256 × 256 (Ultra)</option>
+            </select>
           </div>
         </div>
-        <div class="j2b-merge-label" id="j2b-bb-label">Auto-detects .bbmodel from Input Sources (exports with J2B)</div>
-        <ul class="j2b-source-list" id="j2b-bb-list" style="margin-top:4px"></ul>
-      </section>
 
-      <section class="j2b-card j2b-stats-card">
-        <div class="j2b-card-head"><span>Pipeline Summary</span></div>
-        <div class="j2b-stats-grid" id="j2b-stats-grid">
-          <div class="j2b-stat"><strong id="st-items">0</strong><span>Items</span></div>
-          <div class="j2b-stat"><strong id="st-3d">0</strong><span>3D Models</span></div>
-          <div class="j2b-stat"><strong id="st-sheets">0</strong><span>Tex Sheets</span></div>
-          <div class="j2b-stat"><strong id="st-anim">0</strong><span>Anim Layers</span></div>
-          <div class="j2b-stat"><strong id="st-armor">0</strong><span>Armor</span></div>
-          <div class="j2b-stat"><strong id="st-blocks">0</strong><span>Blocks</span></div>
-          <div class="j2b-stat"><strong id="st-fonts">0</strong><span>Glyphs</span></div>
-          <div class="j2b-stat"><strong id="st-sounds">0</strong><span>Sounds</span></div>
+        <div class="j2b-ltab-pane" data-lpane="packs">
+          <div class="j2b-sub-section">
+            <div class="j2b-field-row">
+              <label>Vanilla Default Assets</label>
+              <button class="j2b-btn small ghost" id="btn-pick-vanilla" title="Auto-detects local .minecraft client jar, or pick a custom Minecraft .jar / default pack .zip">Change…</button>
+            </div>
+            <div class="j2b-merge-label" id="j2b-vanilla-label">Detecting local .minecraft…</div>
+          </div>
+
+          <div class="j2b-sub-section">
+            <div class="j2b-field-row">
+              <label>Merge Bedrock Packs</label>
+              <button class="j2b-btn small ghost" id="btn-pick-merge" title="Add Bedrock .mcpack/.zip packs to deep-merge on Export">+ Pack…</button>
+            </div>
+            <div class="j2b-merge-label" id="j2b-merge-label">None (deep-merges automatically on Export)</div>
+            <ul class="j2b-source-list" id="j2b-merge-list" style="margin-top:4px"></ul>
+          </div>
+
+          <div class="j2b-sub-section">
+            <div class="j2b-field-row">
+              <label>ModelEngine / BBModel</label>
+              <div style="display:flex;gap:4px">
+                <button class="j2b-btn small ghost" id="btn-bb-folder" title="Add a ModelEngine blueprints / BetterModel folder">+ Folder…</button>
+                <button class="j2b-btn small ghost" id="btn-bb-file" title="Add a .bbmodel file">+ File…</button>
+              </div>
+            </div>
+            <div class="j2b-merge-label" id="j2b-bb-label">Auto-detects .bbmodel from Input Sources</div>
+            <ul class="j2b-source-list" id="j2b-bb-list" style="margin-top:4px"></ul>
+          </div>
+        </div>
+
+        <div class="j2b-ltab-pane" data-lpane="stats">
+          <div class="j2b-stats-grid" id="j2b-stats-grid">
+            <div class="j2b-stat"><strong id="st-items">0</strong><span>Items</span></div>
+            <div class="j2b-stat"><strong id="st-3d">0</strong><span>3D Models</span></div>
+            <div class="j2b-stat"><strong id="st-sheets">0</strong><span>Tex Sheets</span></div>
+            <div class="j2b-stat"><strong id="st-anim">0</strong><span>Anim Layers</span></div>
+            <div class="j2b-stat"><strong id="st-armor">0</strong><span>Armor</span></div>
+            <div class="j2b-stat"><strong id="st-blocks">0</strong><span>Blocks</span></div>
+            <div class="j2b-stat"><strong id="st-fonts">0</strong><span>Glyphs</span></div>
+            <div class="j2b-stat"><strong id="st-sounds">0</strong><span>Sounds</span></div>
+          </div>
+        </div>
+
+        <div class="pane-footer">
+          <span class="pane-footer-info" id="j2b-left-footer">No pack loaded</span>
         </div>
       </section>
     </aside>
 
-    <!-- CENTER: Visual Item Grid / Armor / Report -->
-    <section class="j2b-center">
-      <div class="j2b-toolbar">
+    <div class="kz-resizer-v" id="j2b-left-resizer" title="Drag to resize · Double-click to reset"></div>
+
+    <!-- CENTER: Document Area with Studio Tabs -->
+    <main class="doc-area j2b-center">
+      <div class="doc-tabs j2b-doc-tabs">
         <div class="j2b-tabs" id="j2b-tabs">
-          <button class="active" data-tab="items">Items <span class="badge" id="tab-count-items">0</span></button>
-          <button data-tab="chestgui">Chest GUI <span class="badge" id="tab-count-gui">0</span></button>
-          <button data-tab="emoji">Emoji / Fonts <span class="badge" id="tab-count-emoji">0</span></button>
-          <button data-tab="armor">Armor Layers <span class="badge" id="tab-count-armor">0</span></button>
-          <button data-tab="report">Report &amp; Warnings <span class="badge" id="tab-count-warn">0</span></button>
+          <button class="doc-tab active" data-tab="items"><span>Items</span><span class="badge" id="tab-count-items">0</span></button>
+          <button class="doc-tab" data-tab="chestgui"><span>Chest GUI</span><span class="badge" id="tab-count-gui">0</span></button>
+          <button class="doc-tab" data-tab="emoji"><span>Emoji / Fonts</span><span class="badge" id="tab-count-emoji">0</span></button>
+          <button class="doc-tab" data-tab="armor"><span>Armor</span><span class="badge" id="tab-count-armor">0</span></button>
+          <button class="doc-tab" data-tab="report"><span>Report</span><span class="badge" id="tab-count-warn">0</span></button>
         </div>
+        <div class="doc-tabs-fill"></div>
         <div class="j2b-filters" id="j2b-item-filters">
           <input type="search" id="j2b-search" placeholder="Search items, IDs, models…" />
           <select id="j2b-filter-dim">
@@ -190,10 +268,29 @@
         <span class="j2b-progress-text" id="j2b-progress-text">Working…</span>
       </div>
 
-      <div class="j2b-pane active" data-pane="items">
+      <!-- ITEMS PANE -->
+      <div class="j2b-pane j2b-pasteboard active" data-pane="items">
         <div class="j2b-empty" id="j2b-items-empty">
-          Add a Java resource pack (.zip) or plugin folder on the left to scan custom items, models, armor, blocks, fonts, and sounds.<br />
-          For ModelEngine 4 / BetterModel 3D mobs, include <code>ModelEngine/resource pack.zip</code> (or <code>resource pack/</code>) / <code>BetterModel/build/</code> inside your Java RP or zip.
+          <div class="j2b-empty-card">
+            <div class="j2b-empty-title">Java-to-Bedrock Pack Converter</div>
+            <div class="j2b-empty-desc">
+              Upload your Java resource pack or plugin folder — J2B automatically <strong>scans, converts &amp; renders 3D icons</strong> in one step so you can inspect and export right away.
+            </div>
+            <div class="j2b-empty-steps">
+              <span><strong>1.</strong> Add Pack</span>
+              <span class="j2b-step-arrow">→</span>
+              <span><strong>2.</strong> Auto Convert &amp; Render</span>
+              <span class="j2b-step-arrow">→</span>
+              <span><strong>3.</strong> Inspect &amp; Export</span>
+            </div>
+            <div class="j2b-empty-actions">
+              <button class="primary-btn" id="btn-empty-add-zip"><svg><use href="#j-zip"/></svg><span>Add Pack (.zip)</span></button>
+              <button class="ghost-btn" id="btn-empty-add-folder"><svg><use href="#j-folder"/></svg><span>Add Folder</span></button>
+            </div>
+            <div class="j2b-empty-hint">
+              Supports Nexo · ItemsAdder · Oraxen · CraftEngine · ModelEngine 4 · BetterModel · BedrockHex RGB
+            </div>
+          </div>
         </div>
         <div class="j2b-item-grid" id="j2b-item-grid"></div>
       </div>
@@ -314,16 +411,17 @@
         </div>
 
         <div class="emoji-subpane active" data-epane="glyphs">
-          <div class="j2b-empty" id="emoji-empty">Scan a Java pack with bitmap fonts (`assets/*/font/*.json`) or add custom emojis above.</div>
+          <div class="j2b-empty" id="emoji-empty">Add a Java pack with bitmap fonts (`assets/*/font/*.json`) or add custom emojis above.</div>
           <div class="emoji-grid" id="emoji-grid"></div>
         </div>
 
         <div class="emoji-subpane" data-epane="sheets">
-          <div class="j2b-muted" id="sheets-empty" style="padding:16px">Run "Convert &amp; Render Icons" to compile and preview 16×16 Bedrock <code>font/glyph_XX.png</code> sheets.</div>
+          <div class="j2b-muted" id="sheets-empty" style="padding:16px">Add a pack to compile and preview 16×16 Bedrock <code>font/glyph_XX.png</code> sheets.</div>
           <div class="sheets-grid" id="sheets-grid"></div>
         </div>
       </div>
 
+      <!-- ARMOR LAYERS -->
       <div class="j2b-pane" data-pane="armor">
         <div class="j2b-table-wrap">
           <table class="j2b-table">
@@ -335,71 +433,87 @@
         </div>
       </div>
 
+      <!-- REPORT -->
       <div class="j2b-pane" data-pane="report">
-        <pre class="j2b-report" id="j2b-report-text">Run Convert to generate a conversion report.</pre>
+        <pre class="j2b-report" id="j2b-report-text">Add a pack to generate a conversion report.</pre>
       </div>
-    </section>
+    </main>
 
-    <!-- RIGHT: 3D Orbit Preview & Item Inspector -->
-    <aside class="j2b-inspector">
-      <div class="j2b-card">
-        <div class="j2b-card-head">
-          <span>3D Preview &amp; Icon</span>
-          <div style="display:flex;gap:8px;align-items:center">
-            <button class="j2b-link" id="btn-toggle-anim" hidden>Pause Anim</button>
-            <button class="j2b-link" id="btn-reset-cam">Reset View</button>
-          </div>
-        </div>
-        <div class="j2b-preview-stage">
-          <canvas id="j2b-orbit-canvas" width="280" height="240"></canvas>
-          <div class="j2b-preview-hint">Drag to rotate · Scroll to zoom</div>
-        </div>
-        <div class="j2b-icon-row">
-          <img id="j2b-sel-icon" class="j2b-icon-thumb" alt="" />
-          <div class="j2b-icon-actions">
-            <button class="j2b-btn small ghost" id="btn-rerender-icon" disabled>Re-Render Icon</button>
-            <label class="j2b-btn small ghost j2b-file-btn">
-              Replace PNG…
-              <input type="file" id="inp-replace-icon" accept="image/png" hidden />
-            </label>
-          </div>
-        </div>
-      </div>
+    <div class="kz-resizer-v" id="j2b-dock-resizer" title="Drag to resize · Double-click to reset"></div>
 
-      <div class="j2b-card j2b-prop-card">
-        <div class="j2b-card-head">
-          <span>Item Inspector</span>
-          <span class="j2b-sync-pill ok" id="prop-sync-status" hidden>Auto-synced</span>
-        </div>
-        <div id="j2b-prop-empty" class="j2b-muted">Select an item to inspect or edit its Bedrock mapping, geometry, and attachable.</div>
-        <div id="j2b-prop-body" hidden>
-          <div class="j2b-kv"><span>Bedrock ID</span><code id="prop-bid">-</code></div>
-          <div class="j2b-kv"><span>Source</span><code id="prop-src">-</code></div>
-          <div class="j2b-kv"><span>Base Item</span><code id="prop-base">-</code></div>
-          <div class="j2b-kv"><span>Model Ref</span><code id="prop-model">-</code></div>
-          <div class="j2b-field-row">
-            <label for="prop-name">Display Name</label>
-            <input type="text" id="prop-name" />
+    <!-- RIGHT DOCK: 3D Preview (Top) + Properties Inspector (Bottom) — Matches HUD & GUI #dock -->
+    <aside id="dock" class="j2b-dock">
+      <section class="dock-panel j2b-preview-panel">
+        <div class="dock-head">
+          <div class="dock-tab active"><svg><use href="#j-eye"/></svg>3D Preview</div>
+          <div class="j2b-head-actions">
+            <button class="j2b-link" id="btn-toggle-anim" hidden>Pause</button>
+            <button class="j2b-link" id="btn-reset-cam">Reset</button>
           </div>
-          <label class="j2b-toggle"><input type="checkbox" id="prop-included" checked /> <span>Include in Pack &amp; Mappings</span></label>
-          <label class="j2b-toggle"><input type="checkbox" id="prop-handheld" /> <span>Display Handheld</span></label>
-          <label class="j2b-toggle"><input type="checkbox" id="prop-hide-fp" /> <span>Hide in 1st-Person (Head Slot)</span></label>
-          <div class="j2b-code-tabs">
-            <button class="active" data-code="att">Attachable</button>
-            <button data-code="geo">Geometry</button>
-          </div>
-          <textarea class="j2b-code-editor" id="j2b-code-view" spellcheck="false" placeholder="Run Convert to inspect or live-edit generated JSON."></textarea>
-          <div class="j2b-code-status" id="j2b-code-status"></div>
         </div>
-      </div>
+        <div class="j2b-dock-body">
+          <div class="j2b-preview-stage">
+            <canvas id="j2b-orbit-canvas" width="280" height="220"></canvas>
+            <div class="j2b-preview-hint">Drag to rotate · Scroll to zoom</div>
+          </div>
+          <div class="j2b-icon-row">
+            <img id="j2b-sel-icon" class="j2b-icon-thumb" alt="" />
+            <div class="j2b-icon-actions">
+              <button class="j2b-btn small ghost" id="btn-rerender-icon" disabled>Re-Render Icon</button>
+              <label class="j2b-btn small ghost j2b-file-btn">
+                Replace PNG…
+                <input type="file" id="inp-replace-icon" accept="image/png" hidden />
+              </label>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div class="dock-splitter" id="j2b-dock-splitter" title="Drag to resize"></div>
+
+      <section class="dock-panel j2b-prop-panel">
+        <div class="dock-head">
+          <div class="dock-tab active"><svg><use href="#j-sliders"/></svg>Properties</div>
+          <div class="j2b-head-actions">
+            <span class="j2b-sync-pill ok" id="prop-sync-status" hidden>Auto-synced</span>
+          </div>
+        </div>
+        <div class="j2b-dock-body j2b-prop-scroll">
+          <div id="j2b-prop-empty" class="j2b-muted j2b-no-sel">Select an item to inspect or edit its Bedrock mapping, geometry, and attachable.</div>
+          <div id="j2b-prop-body" hidden>
+            <div class="j2b-kv"><span>Bedrock ID</span><code id="prop-bid">-</code></div>
+            <div class="j2b-kv"><span>Source</span><code id="prop-src">-</code></div>
+            <div class="j2b-kv"><span>Base Item</span><code id="prop-base">-</code></div>
+            <div class="j2b-kv"><span>Model Ref</span><code id="prop-model">-</code></div>
+            <div class="j2b-field-row" style="margin-top:6px">
+              <label for="prop-name">Display Name</label>
+              <input type="text" id="prop-name" />
+            </div>
+            <div class="j2b-toggles" style="margin-top:6px">
+              <label class="j2b-toggle"><input type="checkbox" id="prop-included" checked /> <span>Include in Pack &amp; Mappings</span></label>
+              <label class="j2b-toggle"><input type="checkbox" id="prop-handheld" /> <span>Display Handheld</span></label>
+              <label class="j2b-toggle"><input type="checkbox" id="prop-hide-fp" /> <span>Hide in 1st-Person (Head Slot)</span></label>
+            </div>
+            <div class="j2b-code-tabs">
+              <button class="active" data-code="att">Attachable</button>
+              <button data-code="geo">Geometry</button>
+            </div>
+            <textarea class="j2b-code-editor" id="j2b-code-view" spellcheck="false" placeholder="Select an item to inspect or live-edit generated JSON."></textarea>
+            <div class="j2b-code-status" id="j2b-code-status"></div>
+          </div>
+        </div>
+      </section>
     </aside>
 
-  </main>
+  </div>
 
+  <!-- ═══════════ Status bar (Unified with HUD & GUI) ═══════════ -->
   <footer id="statusbar">
-    <span id="j2b-status">Ready — Offline Rust + WebGL J2B Engine</span>
+    <span class="sb-item"><span class="sb-dot" id="sb-dot"></span><span id="j2b-status">Ready</span></span>
+    <span class="sb-item" id="j2b-sb-counts">0 items</span>
     <span class="sb-spacer"></span>
-    <span id="j2b-status-right">Per-Model Edge-Extruded Sheets · Bedrock 1.21.0 · Geyser V2</span>
+    <span class="sb-item" id="j2b-status-right">Bedrock 1.21.0 · Geyser V2 · BedrockHex V2</span>
+    <span class="sb-item sb-brand">KaizerHUD Studio · J2B</span>
   </footer>
 
   <div class="j2b-toast" id="j2b-toast"></div>
@@ -456,7 +570,7 @@
       </div>
       <div class="j2b-modal-foot">
         <span class="j2b-muted">You can also add each <code>.zip</code> and folder separately via <code>+ Pack (.zip)</code> and <code>+ Folder</code>.</span>
-        <button class="j2b-btn small primary" id="btn-ok-zip-guide">Got it</button>
+        <button class="primary-btn j2b-sm" id="btn-ok-zip-guide">Got it</button>
       </div>
     </div>
   </div>

@@ -28,19 +28,37 @@
         selectedKey: null,
         scanned: false,
         converted: false,
+        optionsDirty: false,
         busy: false,
         inspectData: null,
         codeTab: 'att',
         orbit: null,
     };
 
+    function markOptionsDirty(dirty) {
+        state.optionsDirty = !!dirty && state.scanned;
+        document.body.classList.toggle('is-dirty', state.optionsDirty);
+        const btn = $('#btn-convert');
+        if (btn) btn.classList.toggle('needs-reconvert', state.optionsDirty);
+    }
+
+    function updateSummaryFooters(itemsCount, items3d, sheets, glyphs) {
+        const sb = $('#j2b-sb-counts');
+        if (sb) sb.textContent = `${itemsCount} items · ${items3d} 3D` + (glyphs ? ` · ${glyphs} glyphs` : '');
+        const lf = $('#j2b-left-footer');
+        if (lf) lf.textContent = itemsCount > 0 ? `${itemsCount} items · ${items3d} 3D · ${sheets} sheets` : 'No pack loaded';
+    }
+
     function syncActionButtons() {
         const has = state.sources.length > 0;
+        document.body.classList.toggle('is-busy', !!state.busy);
         $('#btn-scan').disabled = !has || state.busy;
         $('#btn-convert').disabled = !has || !state.scanned || state.busy;
-        $('#btn-export').disabled = !state.converted || state.busy;
+        $('#btn-export').disabled = (!state.converted && !state.scanned) || state.busy;
         $('#btn-add-zip').disabled = state.busy;
         $('#btn-add-folder').disabled = state.busy;
+        if ($('#btn-empty-add-zip')) $('#btn-empty-add-zip').disabled = state.busy;
+        if ($('#btn-empty-add-folder')) $('#btn-empty-add-folder').disabled = state.busy;
     }
 
     let toastTimer = null;
@@ -78,6 +96,7 @@
             convertFonts: $('#opt-fonts').checked,
             convertSounds: $('#opt-sounds').checked,
             moreRows: $('#opt-more-rows') ? $('#opt-more-rows').checked : true,
+            bedrockHex: $('#opt-bedrock-hex') ? $('#opt-bedrock-hex').checked : true,
             hideBackCosmeticsFp: $('#opt-hide-fp').checked,
             normalizeFirstperson: $('#opt-norm-fp') ? $('#opt-norm-fp').checked : true,
             shortenPaths: $('#opt-shorten').checked,
@@ -115,6 +134,7 @@
         $$('button.src-rm', ul).forEach(b => b.addEventListener('click', () => {
             state.mergePacks.splice(Number(b.dataset.mrm), 1);
             renderMergeSidebar();
+            if (state.converted) markOptionsDirty(true);
         }));
     }
 
@@ -142,6 +162,7 @@
         $$('button.src-rm', ul).forEach(b => b.addEventListener('click', () => {
             state.extraBbmodels.splice(Number(b.dataset.brm), 1);
             renderBbmodelSidebar();
+            if (state.converted) markOptionsDirty(true);
         }));
     }
 
@@ -153,20 +174,23 @@
                 state.sources.push(picked);
             }
             renderSources();
-            await scanSources();
+            await scanSources({ autoConvert: true });
         } catch (err) {
             toast(String(err), 'error');
         }
     }
 
-    async function scanSources() {
+    async function scanSources(optsArg) {
+        const autoConvert = !optsArg || optsArg.autoConvert !== false;
         if (!state.sources.length || state.busy) return;
         state.busy = true;
         state.scanned = false;
         state.converted = false;
+        markOptionsDirty(false);
         syncActionButtons();
-        setProgress(true, 10, 'Scanning Java resource packs & plugin configs in Rust…');
+        setProgress(true, 6, 'Step 1/3 · Scanning Java resource packs & plugin configs…');
         setStatus('Scanning pack sources…');
+        let scanOk = false;
         try {
             const res = await invoke('j2b_scan_sources', { paths: state.sources });
             state.items = res.items || [];
@@ -188,6 +212,7 @@
             $('#st-blocks').textContent = res.stats.blocksCount;
             $('#st-fonts').textContent = res.stats.fontProviders;
             $('#st-sounds').textContent = res.stats.soundEvents;
+            updateSummaryFooters(res.stats.itemsCount, res.stats.items3d, 0, res.stats.fontProviders);
 
             $('#tab-count-items').textContent = state.items.length;
             $('#tab-count-armor').textContent = state.armorLayers.length;
@@ -196,37 +221,48 @@
             renderItemGrid();
             renderArmorTable();
             if (window.J2BGuiEmoji) {
-                setProgress(true, 96, 'Auto-positioning detected Chest GUIs…');
+                setProgress(true, 22, 'Step 1/3 · Auto-positioning detected Chest GUIs…');
                 await window.J2BGuiEmoji.refresh({ autoPopulate: true });
             }
-            setStatus(`Scanned ${res.stats.totalFiles} files — ${state.items.length} valid items (${res.stats.items3d} 3D, ${res.stats.items2d} 2D)`);
-            toast(`Scanned ${state.items.length} items — Chest GUIs auto-positioned`, 'ok');
+            scanOk = true;
+            if (!autoConvert) {
+                setStatus(`Scanned ${res.stats.totalFiles} files — ${state.items.length} valid items`);
+                toast(`Scanned ${state.items.length} items`, 'ok');
+            }
         } catch (err) {
             toast(`Scan failed: ${err}`, 'error');
             setStatus('Scan failed');
         } finally {
-            state.busy = false;
-            syncActionButtons();
-            setProgress(false, 0, '');
+            if (!scanOk || !autoConvert) {
+                state.busy = false;
+                syncActionButtons();
+                setProgress(false, 0, '');
+            }
+        }
+        if (scanOk && autoConvert) {
+            await runConvertAndRender({ chained: true });
         }
     }
 
     /* ══════════════ Conversion & WebGL Batch Icon Rendering ══════════════ */
 
-    async function runConvertAndRender() {
-        if (!state.sources.length || !state.scanned || state.busy) return;
+    async function runConvertAndRender(optsArg) {
+        const chained = !!(optsArg && optsArg.chained);
+        if (!state.sources.length || !state.scanned) return;
+        if (!chained && state.busy) return;
         if (window.J2BGuiEmoji && window.J2BGuiEmoji.flushPending) {
             await window.J2BGuiEmoji.flushPending();
         }
         const opts = readOptions();
         state.busy = true;
         syncActionButtons();
-        setProgress(true, 8, 'Compiling Bedrock 1.21.0 geometries, sheets & Geyser mappings (Rust)…');
-        setStatus('Converting pack in Rust…');
+        setProgress(true, chained ? 28 : 10, 'Step 2/3 · Compiling Bedrock geometries, BedrockHex RGB & mappings…');
+        setStatus('Converting pack & BedrockHex…');
         try {
             const summary = await invoke('j2b_convert', { options: opts });
             state.items = summary.items || [];
             state.converted = true;
+            markOptionsDirty(false);
 
             $('#st-items').textContent = summary.itemsConverted;
             $('#st-3d').textContent = summary.items3d;
@@ -236,6 +272,7 @@
             $('#st-blocks').textContent = summary.blocksConverted;
             $('#st-fonts').textContent = summary.fontGlyphs;
             $('#st-sounds').textContent = summary.soundsConverted;
+            updateSummaryFooters(summary.itemsConverted, summary.items3d, summary.atlasesGenerated, summary.fontGlyphs);
             $('#tab-count-warn').textContent = summary.warnings + summary.errors;
             $('#j2b-report-text').textContent = summary.reportText || '';
 
@@ -246,8 +283,8 @@
                 let done = 0;
                 for (let i = 0; i < toRender.length; i += BATCH) {
                     const chunk = toRender.slice(i, i + BATCH);
-                    const pct = 30 + Math.round((done / toRender.length) * 68);
-                    setProgress(true, pct, `Rendering 3D WebGL icons (${done}/${toRender.length})…`);
+                    const pct = 55 + Math.round((done / toRender.length) * 43);
+                    setProgress(true, pct, `Step 3/3 · Rendering 3D WebGL icons (${done}/${toRender.length})…`);
                     const payloads = await invoke('j2b_get_preview_models', {
                         keys: chunk.map(c => c.key),
                     });
@@ -276,8 +313,8 @@
             if (state.selectedKey) {
                 await selectItem(state.selectedKey);
             }
-            setStatus(`Converted ${summary.itemsConverted} items (${summary.atlasesGenerated} texture sheets, ${summary.warnings} warnings)`);
-            toast(`Conversion complete — ready to export`, 'ok');
+            setStatus(`Ready · ${summary.itemsConverted} items converted (${summary.atlasesGenerated} sheets, ${summary.warnings} warnings)`);
+            toast(`Ready! Converted ${summary.itemsConverted} items — inspect & click Export`, 'ok');
         } catch (err) {
             toast(`Conversion failed: ${err}`, 'error');
             setStatus('Conversion failed');
@@ -290,6 +327,10 @@
 
     async function exportZip() {
         try {
+            if (state.scanned && (!state.converted || state.optionsDirty)) {
+                await runConvertAndRender();
+                if (!state.converted) return;
+            }
             if (window.J2BGuiEmoji && window.J2BGuiEmoji.flushPending) {
                 await window.J2BGuiEmoji.flushPending();
             }
@@ -505,7 +546,14 @@
             else if (b.dataset.ws === 'gui') window.location.href = 'gui.html';
         });
 
-        // Menu commands
+        function switchMainTab(tab) {
+            $$('#j2b-tabs [data-tab]').forEach(x => x.classList.toggle('active', x.dataset.tab === tab));
+            $$('#toolstrip [data-tool-tab]').forEach(x => x.classList.toggle('active', x.dataset.toolTab === tab));
+            $$('.j2b-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === tab));
+            $('#j2b-item-filters').hidden = tab !== 'items';
+        }
+
+        // Menu & toolstrip commands
         document.addEventListener('click', (e) => {
             const btn = e.target.closest('[data-cmd]');
             if (!btn) return;
@@ -514,9 +562,66 @@
             else if (cmd === 'add-folder') addSource('folder');
             else if (cmd === 'convert') runConvertAndRender();
             else if (cmd === 'export') exportZip();
+            else if (cmd === 'zip-guide') { const m = $('#j2b-zip-guide-modal'); if (m) m.hidden = false; }
+            else if (cmd.startsWith('tab-')) switchMainTab(cmd.slice(4));
             else if (cmd === 'to-hud') window.location.href = 'index.html';
             else if (cmd === 'to-gui') window.location.href = 'gui.html';
             else if (cmd === 'exit' && appWindow) appWindow.close();
+        });
+
+        $$('#toolstrip [data-tool-tab]').forEach(b => b.addEventListener('click', () => {
+            switchMainTab(b.dataset.toolTab);
+        }));
+
+        // Left dock lower tabs (Features / Packs / Stats)
+        $('#j2b-left-tabs')?.addEventListener('click', (e) => {
+            const b = e.target.closest('[data-ltab]');
+            if (!b) return;
+            const ltab = b.dataset.ltab;
+            $$('#j2b-left-tabs [data-ltab]').forEach(x => x.classList.toggle('active', x === b));
+            $$('.j2b-ltab-pane').forEach(p => p.classList.toggle('active', p.dataset.lpane === ltab));
+        });
+
+        // Resizable vertical dock dividers (matching HUD & GUI Studio)
+        function wireVerticalResizer(resizerSel, targetSel, side, minW, maxW, defW) {
+            const resizer = $(resizerSel);
+            const target = $(targetSel);
+            if (!resizer || !target) return;
+            resizer.addEventListener('dblclick', () => {
+                target.style.width = `${defW}px`;
+            });
+            resizer.addEventListener('mousedown', (e) => {
+                if (e.button !== 0) return;
+                e.preventDefault();
+                const startX = e.clientX;
+                const startW = target.getBoundingClientRect().width;
+                resizer.classList.add('dragging');
+                document.body.classList.add('kz-resizing-col');
+                const onMove = (ev) => {
+                    const dx = ev.clientX - startX;
+                    const next = side === 'left' ? startW + dx : startW - dx;
+                    target.style.width = `${Math.max(minW, Math.min(maxW, Math.round(next)))}px`;
+                };
+                const onUp = () => {
+                    resizer.classList.remove('dragging');
+                    document.body.classList.remove('kz-resizing-col');
+                    window.removeEventListener('mousemove', onMove);
+                    window.removeEventListener('mouseup', onUp);
+                };
+                window.addEventListener('mousemove', onMove);
+                window.addEventListener('mouseup', onUp);
+            });
+        }
+        wireVerticalResizer('#j2b-left-resizer', '#j2b-left-dock', 'left', 220, 400, 276);
+        wireVerticalResizer('#j2b-dock-resizer', '#dock', 'right', 260, 460, 320);
+
+        // Track option changes so Export auto-re-converts cleanly if user tweaks features after auto-convert
+        ['#j2b-pack-name', '#j2b-namespace', '#j2b-mapping-ver', '#j2b-geyser-platform',
+         '#opt-anim', '#opt-armor', '#opt-blocks', '#opt-fonts', '#opt-sounds',
+         '#opt-more-rows', '#opt-bedrock-hex', '#opt-hide-fp', '#opt-norm-fp',
+         '#opt-shorten', '#opt-icon-size'].forEach(sel => {
+            const el = $(sel);
+            if (el) el.addEventListener('change', () => { if (state.converted) markOptionsDirty(true); });
         });
 
         // Buttons
@@ -528,21 +633,23 @@
             state.inspectData = null;
             state.scanned = false;
             state.converted = false;
+            markOptionsDirty(false);
             state.mergePacks = [];
             state.extraBbmodels = [];
             state.autoBbmodels = [];
 
             await invoke('j2b_clear_session').catch(() => {});
 
-            $('#j2b-pack-title').textContent = 'No pack loaded';
+            $('#j2b-pack-title').textContent = 'Java-to-Bedrock Converter';
             $('#j2b-eco-badges').innerHTML = '';
             renderMergeSidebar();
             renderBbmodelSidebar();
             ['#st-items', '#st-3d', '#st-sheets', '#st-anim', '#st-armor', '#st-blocks', '#st-fonts', '#st-sounds']
                 .forEach(s => { if ($(s)) $(s).textContent = '0'; });
+            updateSummaryFooters(0, 0, 0, 0);
             ['#tab-count-items', '#tab-count-gui', '#tab-count-emoji', '#tab-count-armor', '#tab-count-warn']
                 .forEach(s => { if ($(s)) $(s).textContent = '0'; });
-            $('#j2b-report-text').textContent = 'Run Convert to generate a conversion report.';
+            $('#j2b-report-text').textContent = 'Add a pack to generate a conversion report.';
             $('#j2b-search').value = '';
             $('#j2b-filter-dim').value = 'all';
 
@@ -570,6 +677,8 @@
 
         $('#btn-add-zip').addEventListener('click', () => addSource('zip'));
         $('#btn-add-folder').addEventListener('click', () => addSource('folder'));
+        $('#btn-empty-add-zip')?.addEventListener('click', () => addSource('zip'));
+        $('#btn-empty-add-folder')?.addEventListener('click', () => addSource('folder'));
         $('#btn-clear-sources').addEventListener('click', () => { clearAllSession(); });
         $('#j2b-source-list').addEventListener('click', (e) => {
             const rm = e.target.closest('[data-rm]');
@@ -579,12 +688,12 @@
                 clearAllSession();
             } else {
                 renderSources();
-                scanSources();
+                scanSources({ autoConvert: true });
             }
         });
 
-        $('#btn-scan').addEventListener('click', scanSources);
-        $('#btn-convert').addEventListener('click', runConvertAndRender);
+        $('#btn-scan').addEventListener('click', () => scanSources({ autoConvert: true }));
+        $('#btn-convert').addEventListener('click', () => runConvertAndRender());
         $('#btn-export').addEventListener('click', exportZip);
 
         $('#btn-pick-merge').addEventListener('click', async () => {
@@ -592,6 +701,7 @@
             if (picked && !state.mergePacks.includes(picked)) {
                 state.mergePacks.push(picked);
                 renderMergeSidebar();
+                if (state.converted) markOptionsDirty(true);
             }
         });
 
@@ -600,6 +710,7 @@
             if (picked && !state.extraBbmodels.includes(picked)) {
                 state.extraBbmodels.push(picked);
                 renderBbmodelSidebar();
+                if (state.converted) markOptionsDirty(true);
             }
         });
 
@@ -608,6 +719,7 @@
             if (picked && !state.extraBbmodels.includes(picked)) {
                 state.extraBbmodels.push(picked);
                 renderBbmodelSidebar();
+                if (state.converted) markOptionsDirty(true);
             }
         });
 
@@ -640,7 +752,7 @@
                             el.title = res.path || res.label;
                         }
                         toast(`Loaded vanilla default assets: ${res.label}`, 'ok');
-                        if (state.sources.length) await scanSources();
+                        if (state.sources.length) await scanSources({ autoConvert: true });
                     }
                 } catch (err) {
                     toast(`Failed to load vanilla pack: ${err}`, 'error');
@@ -652,10 +764,7 @@
         $('#j2b-tabs').addEventListener('click', (e) => {
             const b = e.target.closest('[data-tab]');
             if (!b) return;
-            const tab = b.dataset.tab;
-            $$('#j2b-tabs button').forEach(x => x.classList.toggle('active', x === b));
-            $$('.j2b-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === tab));
-            $('#j2b-item-filters').hidden = tab !== 'items';
+            switchMainTab(b.dataset.tab);
         });
 
         $('#j2b-search').addEventListener('input', renderItemGrid);
@@ -836,6 +945,7 @@
         // Keyboard shortcuts
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape' && guideModal && !guideModal.hidden) { closeGuide(); return; }
+            if (e.key === 'F1') { e.preventDefault(); if (guideModal) guideModal.hidden = false; return; }
             if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); addSource('zip'); }
             else if (e.ctrlKey && e.key.toLowerCase() === 'e' && !$('#btn-export').disabled) { e.preventDefault(); exportZip(); }
             else if (e.key === 'F5' && !$('#btn-convert').disabled) { e.preventDefault(); runConvertAndRender(); }
