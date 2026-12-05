@@ -2,6 +2,22 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.1.5 (2026-12-05)
+
+### English
+- Update **`KaizerCore-1.0.5.jar`** to match `KaizerHUD Studio 1.1.5`
+- **BedrockHex Native `128×128` Font Sheets (Windowed / GUI Scale 1× Fix)**:
+  - J2B now generates BedrockHex `font/glyph_XX.png` sheets at Minecraft's native **`128×128` (`8×8` px/char)** resolution with crisp 2×2 opaque sampling, completely fixing Bedrock's `MCPE-184059` RGB channel-splitting glitch when resizing windows or playing at GUI Scale 1× / small mobile screens — while cutting font VRAM usage by **4×** with zero sharpness loss
+- **KaizerCore 1.0.5 Chat Legacy Color Fix**:
+  - `BedrockHex.onAsyncChat` now parses standard legacy `&0–&f` and `&l`/`&o`/`&n`/`&m`/`&k`/`&r` codes in player chat alongside `&#RRGGBB` / `&x` Hex gradients (so servers without a separate chat plugin can use both normal and Hex colors seamlessly on Java & Bedrock)
+
+### ภาษาไทย
+- อัปเดต **`KaizerCore-1.0.5.jar`** ให้ตรงกับ **KaizerHUD Studio 1.1.5**
+- **แก้บั๊กสีฟอนต์แตกตอนย่อหน้าต่าง / GUI Scale 1× (`128×128` Native Font Sheets)**:
+  - ปรับให้ J2B เจนแผ่นฟอนต์ `font/glyph_XX.png` ของ BedrockHex ที่ขนาดมาตรฐานดั้งเดิม **`128×128` (8×8 พิกเซล/ตัว)** แก้อาการสีแตกเป็นแดง/เขียว/ขาวเวลาลดขนาดหน้าต่างบน Windows หรือเล่นบนมือถือจอเล็ก (`MCPE-184059`) หายขาด พร้อมลดการใช้ VRAM ลง **4 เท่า** โดยความคมชัดของตัวอักษรเท่าเดิม 100%
+- **KaizerCore 1.0.5 รองรับโค้ดสีปกติในแชท (`&0–&f` / `&l–&r`)**:
+  - แก้ `BedrockHex.onAsyncChat` ให้แปลงโค้ดสีปกติอย่าง `&a`, `&b`, `&l` ในแชทผู้เล่นได้พร้อมกับสี Hex (`&#`, `&x`) ทั้งฝั่ง Java และ Bedrock แม้ไม่ได้ลงปลั๊กอินแชทแยก
+
 ## v1.1.4 (2026-12-05)
 
 ### English
