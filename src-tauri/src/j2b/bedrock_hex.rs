@@ -335,7 +335,8 @@ pub fn inject_bedrock_hex(
     // 4. Optimize `max_bases` High-Key Bright-Shell base colors in luminance-weighted CIELAB
     let (base_colors, unique_shades) = build_optimal_base_colors(max_bases);
 
-    // 5. Load base 16x16 glyph masks from embedded atlas, optionally overriding ASCII from the pack's own font
+    // 5. Load base 8x8 glyph masks (native vanilla 128x128 sheet resolution — prevents Bedrock MCPE-184059
+    //    RGB channel-splitting bug when downscaling 256x256 sheets at GUI Scale 1x / windowed mode, and uses 4x less VRAM)
     let base_atlas = image::load_from_memory(BASE_ATLAS_PNG)
         .map_err(|e| format!("Failed to decode bundled bedrockhex_atlas.png: {}", e))?
         .to_rgba8();
@@ -343,7 +344,7 @@ pub fn inject_bedrock_hex(
 
     let mut mask_cache: HashMap<char, RgbaImage> = HashMap::with_capacity(total_mapped_chars);
     for (&ch, &atlas_idx) in &atlas_index_map {
-        let mut cell16 = ImageBuffer::from_pixel(16, 16, Rgba([0, 0, 0, 0]));
+        let mut cell8 = ImageBuffer::from_pixel(8, 8, Rgba([0, 0, 0, 0]));
         let code = ch as u32;
         if (ASCII_START..=ASCII_END).contains(&code) {
             if let Some(ref custom) = custom_ascii_img {
@@ -351,30 +352,46 @@ pub fn inject_bedrock_hex(
                 let ch_h = (custom.height() / 16).max(1);
                 let scol = (code & 0x0F) * cw;
                 let srow = ((code >> 4) & 0x0F) * ch_h;
-                for y in 0..16u32 {
-                    let sy = srow + (y * ch_h) / 16;
-                    for x in 0..16u32 {
-                        let sx = scol + (x * cw) / 16;
+                for y in 0..8u32 {
+                    let sy = srow + (y * ch_h) / 8;
+                    for x in 0..8u32 {
+                        let sx = scol + (x * cw) / 8;
                         if sx < custom.width() && sy < custom.height() {
-                            cell16.put_pixel(x, y, *custom.get_pixel(sx, sy));
+                            let px = *custom.get_pixel(sx, sy);
+                            if px[3] > 0 {
+                                cell8.put_pixel(x, y, Rgba([px[0], px[1], px[2], 255]));
+                            }
                         }
                     }
                 }
-                mask_cache.insert(ch, cell16);
+                mask_cache.insert(ch, cell8);
                 continue;
             }
         }
         let acol = ((atlas_idx % 16) as u32) * 16;
         let arow = ((atlas_idx / 16) as u32) * 16;
-        for y in 0..16u32 {
-            for x in 0..16u32 {
-                cell16.put_pixel(x, y, *base_atlas.get_pixel(acol + x, arow + y));
+        for y in 0..8u32 {
+            for x in 0..8u32 {
+                // Sample 2x2 block cleanly so thin 1px strokes in symbols never vanish
+                let mut picked = *base_atlas.get_pixel(acol + x * 2, arow + y * 2);
+                if picked[3] == 0 {
+                    for &(ox, oy) in &[(1u32, 0u32), (0, 1), (1, 1)] {
+                        let cand = *base_atlas.get_pixel(acol + x * 2 + ox, arow + y * 2 + oy);
+                        if cand[3] > 0 {
+                            picked = cand;
+                            break;
+                        }
+                    }
+                }
+                if picked[3] > 0 {
+                    cell8.put_pixel(x, y, Rgba([picked[0], picked[1], picked[2], 255]));
+                }
             }
         }
-        mask_cache.insert(ch, cell16);
+        mask_cache.insert(ch, cell8);
     }
 
-    // 6. Partition `all_slots` cleanly across the 3 tiers and render tinted 256x256 `font/glyph_XX.png` sheets
+    // 6. Partition `all_slots` cleanly across the 3 tiers and render tinted 128x128 `font/glyph_XX.png` sheets
     let tier_defs: [(&str, &[char], usize); 3] = [
         ("core", &core_chars, core_bases),
         ("smallcaps", &smallcaps_chars, smallcaps_bases),
@@ -396,16 +413,16 @@ pub fn inject_bedrock_hex(
                 let cp = tier_slots[color_idx * chars.len() + ci];
                 let page = ((cp >> 8) & 0xFF) as u8;
                 let local = (cp & 0xFF) as u32;
-                let dst_x = (local & 0x0F) * 16;
-                let dst_y = ((local >> 4) & 0x0F) * 16;
+                let dst_x = (local & 0x0F) * 8;
+                let dst_y = ((local >> 4) & 0x0F) * 8;
 
                 let sheet = page_sheets
                     .entry(page)
-                    .or_insert_with(|| ImageBuffer::from_pixel(256, 256, Rgba([0, 0, 0, 0])));
+                    .or_insert_with(|| ImageBuffer::from_pixel(128, 128, Rgba([0, 0, 0, 0])));
                 let mask = &mask_cache[&ch];
 
-                for y in 0..16u32 {
-                    for x in 0..16u32 {
+                for y in 0..8u32 {
+                    for x in 0..8u32 {
                         let px = mask.get_pixel(x, y);
                         if px[3] == 0 {
                             continue;
@@ -413,7 +430,7 @@ pub fn inject_bedrock_hex(
                         let nr = ((px[0] as u32 * br as u32) / 255) as u8;
                         let ng = ((px[1] as u32 * bg as u32) / 255) as u8;
                         let nb = ((px[2] as u32 * bb as u32) / 255) as u8;
-                        sheet.put_pixel(dst_x + x, dst_y + y, Rgba([nr, ng, nb, px[3]]));
+                        sheet.put_pixel(dst_x + x, dst_y + y, Rgba([nr, ng, nb, 255]));
                     }
                 }
             }
@@ -769,5 +786,7 @@ mod tests {
         );
         assert!(res.base_colors_count >= 64, "expected >=64 core base colors, got {}", res.base_colors_count);
         assert!(res.unique_shades >= 1300, "expected >=1300 unique shades, got {}", res.unique_shades);
+        let sheet14 = image::load_from_memory(rp.get("font/glyph_14.png").unwrap()).unwrap();
+        assert_eq!(sheet14.dimensions(), (128, 128), "BedrockHex sheets must be native 128x128");
     }
 }

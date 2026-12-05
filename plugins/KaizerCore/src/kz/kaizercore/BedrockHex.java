@@ -75,6 +75,7 @@ final class BedrockHex implements Listener {
 
     static final String MANIFEST_FILE = "bedrockhex.json";
     private static final Pattern HUD_BANK = Pattern.compile("@kz\\d+:");
+    private static final Pattern LEGACY_AMP_CODE = Pattern.compile("&[0-9a-fA-Fk-oK-OrR]");
 
     private final KaizerCorePlugin plugin;
     private final BedrockHexEngine engine = new BedrockHexEngine();
@@ -225,7 +226,8 @@ final class BedrockHex implements Listener {
                 || event.getPlayer().hasPermission("kaizerui.admin"))) {
             String raw = PlainTextComponentSerializer.plainText().serialize(event.message());
             if (!raw.isEmpty() && (raw.contains("&#") || raw.contains("&x") || raw.contains("&X")
-                    || raw.contains("§x") || raw.contains("§X"))) {
+                    || raw.contains("§x") || raw.contains("§X")
+                    || (raw.indexOf('&') >= 0 && LEGACY_AMP_CODE.matcher(raw).find()))) {
                 event.message(BedrockHexConverter.parseHexToAdventure(raw));
             }
         }
