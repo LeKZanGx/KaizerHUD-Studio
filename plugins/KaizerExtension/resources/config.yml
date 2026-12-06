@@ -12,6 +12,11 @@ display-entities: true
 # and native RenderDragon red hurt flashes. Auto-yields if GeyserModelEngine is installed.
 native-models: true
 
+# Register `kaizer:elytra` integer property on `minecraft:player` so custom 2D, animated, and 3D
+# Elytras (CraftEngine, ItemsAdder, Nexo, Oraxen, 1.21.4+ gliders) render on the wearer's back
+# with 100% native Bedrock gliding.
+custom-elytras: true
+
 # Automatically detect installed Geyser extensions (CraftEngine Bedrock, GeyserDisplayEntity,
 # GeyserModelEngine) and yield overlapping features so nothing collides.
 auto-detect-conflicts: true

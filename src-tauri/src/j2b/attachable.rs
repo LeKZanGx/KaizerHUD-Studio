@@ -1099,7 +1099,7 @@ pub fn build_armor_player_attachable(
     })
 }
 
-/// Build a Bedrock `format_version: "1.10.0"` Elytra attachable.
+/// Build a Bedrock `format_version: "1.10.0"` Elytra attachable (static 2D wings texture).
 pub fn build_elytra_attachable(ns: &str, bedrock_id: &str, wings_texture_path: &str) -> Value {
     json!({
         "format_version": "1.10.0",
@@ -1112,7 +1112,7 @@ pub fn build_elytra_attachable(ns: &str, bedrock_id: &str, wings_texture_path: &
                 },
                 "textures": {
                     "default": wings_texture_path,
-                    "enchanted": "textures/misc/enchanted_item_glint"
+                    "enchanted": "textures/misc/enchanted_actor_glint"
                 },
                 "geometry": {
                     "default": "geometry.elytra"
@@ -1133,6 +1133,339 @@ pub fn build_elytra_attachable(ns: &str, bedrock_id: &str, wings_texture_path: &
             }
         }
     })
+}
+
+/// Build an animated Bedrock Elytra attachable + render controller for a single custom item ID
+/// (used when other Bedrock players receive the custom item directly via `MobArmorEquipmentPacket`).
+pub fn build_animated_elytra_attachable(
+    ns: &str,
+    bedrock_id: &str,
+    frame_paths: &[String],
+    ticks_per_frame: u32,
+) -> (Value, String, Value) {
+    let mut textures = Map::new();
+    let mut skin_refs = Vec::with_capacity(frame_paths.len());
+    for (i, path) in frame_paths.iter().enumerate() {
+        let k = if i == 0 { "default".to_string() } else { format!("f{}", i) };
+        textures.insert(k.clone(), json!(path));
+        skin_refs.push(json!(format!("Texture.{}", k)));
+    }
+    textures.insert("enchanted".into(), json!("textures/misc/enchanted_actor_glint"));
+
+    let n = frame_paths.len().max(1);
+    let fps = 20.0 / (ticks_per_frame.max(1) as f64);
+    let rc_id = format!("controller.render.{}.ew_{}", ns, bedrock_id);
+
+    let att = json!({
+        "format_version": "1.10.0",
+        "minecraft:attachable": {
+            "description": {
+                "identifier": format!("{}:{}", ns, bedrock_id),
+                "materials": {
+                    "default": "elytra",
+                    "enchanted": "elytra_glint"
+                },
+                "textures": Value::Object(textures),
+                "geometry": {
+                    "default": "geometry.elytra"
+                },
+                "animations": {
+                    "default_controller": "controller.animation.elytra.default",
+                    "default": "animation.elytra.default",
+                    "gliding": "animation.elytra.gliding",
+                    "sneaking": "animation.elytra.sneaking",
+                    "sleeping": "animation.elytra.sleeping",
+                    "swimming": "animation.elytra.swimming"
+                },
+                "scripts": {
+                    "parent_setup": "variable.chest_layer_visible = 0.0;",
+                    "pre_animation": [
+                        format!("v.kz_ef = math.mod(math.floor(q.life_time * {:.4}), {});", fps, n)
+                    ],
+                    "animate": ["default_controller"]
+                },
+                "render_controllers": [rc_id]
+            }
+        }
+    });
+
+    let rc = json!({
+        "format_version": "1.10.0",
+        "render_controllers": {
+            rc_id.clone(): {
+                "arrays": {
+                    "textures": {
+                        "Array.skins": Value::Array(skin_refs)
+                    }
+                },
+                "geometry": "Geometry.default",
+                "materials": [
+                    { "*": "variable.is_enchanted ? Material.enchanted : Material.default" }
+                ],
+                "textures": [
+                    "Array.skins[v.kz_ef]",
+                    "Texture.enchanted"
+                ]
+            }
+        }
+    });
+
+    (att, rc_id, rc)
+}
+
+/// Entry registered into the overridden vanilla `attachables/elytra.json` and `kaizer_elytras.json`.
+/// Index `id` is 1-based (`0` is always reserved for vanilla `minecraft:elytra`).
+#[derive(Debug, Clone)]
+pub struct ElytraOverrideEntry {
+    pub id: u32,
+    pub key: String,
+    pub item_model: Option<String>,
+    pub equipment_asset: Option<String>,
+    pub custom_model_data: Option<i64>,
+    pub base_item: String,
+    /// Texture path(s) for this Elytra (1 entry for static, N entries for animated wings/3D sheets).
+    pub frame_textures: Vec<String>,
+    pub ticks_per_frame: u32,
+    /// Optional custom 3D worn-elytra geometry identifier (`None` = vanilla `geometry.elytra`).
+    pub custom_geo_id: Option<String>,
+    /// Optional 2D item icon texture path (without `.png`) for displaying in the chestplate armor slot UI.
+    pub icon_texture: Option<String>,
+}
+
+/// Build the overridden vanilla `attachables/elytra.json` (`identifier: "minecraft:elytra"`)
+/// and `render_controllers/kaizer_elytra.render_controllers.json` driven by the official Geyser
+/// player entity property `kaizer:elytra` (`0` = vanilla elytra, `1..=N` = custom 2D/animated/3D elytras).
+///
+/// Uses ONE single render controller so Bedrock animates every bone and frame cleanly in F5 self-view,
+/// inventory character preview, and other players' view while keeping 100% native Bedrock gliding.
+pub fn build_vanilla_elytra_override(entries: &[ElytraOverrideEntry]) -> (Value, Value) {
+    let max_id = entries.iter().map(|e| e.id).max().unwrap_or(0);
+
+    let mut textures = Map::new();
+    textures.insert("default".into(), json!("textures/models/armor/elytra"));
+    textures.insert("enchanted".into(), json!("textures/misc/enchanted_actor_glint"));
+
+    let mut geometries = Map::new();
+    geometries.insert("default".into(), json!("geometry.elytra"));
+
+    // Array.skins[0..=max_id]: index 0 = vanilla, index k = entry k's frame 0
+    // Array.geos[0..=max_id]:  index 0 = vanilla geometry.elytra, index k = Geometry.default or Geometry.e<k>
+    let mut skin_array: Vec<Value> = vec![json!("Texture.default"); (max_id as usize) + 1];
+    let mut geo_array: Vec<Value> = vec![json!("Geometry.default"); (max_id as usize) + 1];
+
+    // Pre-animation MoLang:
+    //   v.kz_e  = clamped integer property kaizer:elytra in [0, max_id] (defaults safely to 0 if unregistered)
+    //   v.kz_et = skin array index (equals v.kz_e for all static entries; overridden per animated entry)
+    let mut pre_anim: Vec<String> = vec![
+        format!("v.kz_e = math.clamp(math.floor(q.property('kaizer:elytra')), 0, {});", max_id),
+        "v.kz_et = v.kz_e;".into(),
+    ];
+
+    // First populate slot 1..=max_id (frame 0 + geometry)
+    for e in entries {
+        let idx = e.id as usize;
+        if let Some(first_tex) = e.frame_textures.first() {
+            let tkey = format!("e{}", e.id);
+            textures.insert(tkey.clone(), json!(first_tex));
+            skin_array[idx] = json!(format!("Texture.{}", tkey));
+        }
+        if let Some(ref gid) = e.custom_geo_id {
+            let gkey = format!("e{}", e.id);
+            geometries.insert(gkey.clone(), json!(gid));
+            geo_array[idx] = json!(format!("Geometry.{}", gkey));
+        }
+    }
+
+    // Then append contiguous frame blocks for animated elytras so pre_animation computes
+    // `base + math.mod(math.floor(q.life_time * fps), N)` in a single expression.
+    for e in entries {
+        if e.frame_textures.len() <= 1 {
+            continue;
+        }
+        let base_idx = skin_array.len();
+        let n = e.frame_textures.len();
+        for (fi, fpath) in e.frame_textures.iter().enumerate() {
+            if fi == 0 {
+                // Reuse Texture.e<id> so we don't duplicate keys
+                skin_array.push(json!(format!("Texture.e{}", e.id)));
+            } else {
+                let fkey = format!("e{}_{}", e.id, fi);
+                textures.insert(fkey.clone(), json!(fpath));
+                skin_array.push(json!(format!("Texture.{}", fkey)));
+            }
+        }
+        let fps = 20.0 / (e.ticks_per_frame.max(1) as f64);
+        pre_anim.push(format!(
+            "v.kz_et = (v.kz_e == {}) ? ({} + math.mod(math.floor(q.life_time * {:.4}), {})) : v.kz_et;",
+            e.id, base_idx, fps, n
+        ));
+    }
+
+    let att = json!({
+        "format_version": "1.10.0",
+        "minecraft:attachable": {
+            "description": {
+                "identifier": "minecraft:elytra",
+                "materials": {
+                    "default": "elytra",
+                    "enchanted": "elytra_glint"
+                },
+                "textures": Value::Object(textures),
+                "geometry": Value::Object(geometries),
+                "animations": {
+                    "default_controller": "controller.animation.elytra.default",
+                    "default": "animation.elytra.default",
+                    "gliding": "animation.elytra.gliding",
+                    "sneaking": "animation.elytra.sneaking",
+                    "sleeping": "animation.elytra.sleeping",
+                    "swimming": "animation.elytra.swimming"
+                },
+                "scripts": {
+                    "parent_setup": "variable.chest_layer_visible = 0.0;",
+                    "pre_animation": pre_anim,
+                    "animate": ["default_controller"]
+                },
+                "render_controllers": ["controller.render.kaizer_elytra"]
+            }
+        }
+    });
+
+    let rc = json!({
+        "format_version": "1.10.0",
+        "render_controllers": {
+            "controller.render.kaizer_elytra": {
+                "arrays": {
+                    "textures": {
+                        "Array.skins": Value::Array(skin_array)
+                    },
+                    "geometries": {
+                        "Array.geos": Value::Array(geo_array)
+                    }
+                },
+                "geometry": "Array.geos[v.kz_e]",
+                "materials": [
+                    { "*": "variable.is_enchanted ? Material.enchanted : Material.default" }
+                ],
+                "textures": [
+                    "Array.skins[v.kz_et]",
+                    "Texture.enchanted"
+                ]
+            }
+        }
+    });
+
+    (att, rc)
+}
+
+/// Format the 0-width invisible Bedrock UI marker for a 1-based custom Elytra ID (`1..=4095`).
+/// Uses ONLY non-color, non-decoration letters (`w/x/y/z`, base-4) so Geyser's `MessageTranslator`
+/// NEVER splits or injects `§r` between codes, while Bedrock renders every `§<letter>` as 0-width.
+/// Matches `BedrockElytraBridge.encodeMarker(id)` in `KaizerCore`.
+pub fn elytra_ui_marker(id: u32) -> String {
+    const DIGITS: [char; 4] = ['w', 'x', 'y', 'z'];
+    let v = id & 0xFFF;
+    let mut out = String::from("§z§y");
+    for shift in (0..6).rev() {
+        let d = ((v >> (shift * 2)) & 3) as usize;
+        out.push('§');
+        out.push(DIGITS[d]);
+    }
+    out
+}
+
+/// Build `ui/ui_common.json` override that swaps the chestplate armor slot's 2D icon from vanilla
+/// gray `minecraft:elytra` to each custom Elytra's real icon whenever `KaizerCore`'s
+/// `BedrockElytraBridge` tags slot 6 with its invisible `§z§y...` marker.
+///
+/// Only activates on `$item_collection_name = 'armor_items'` so hotbar/chests/menus have zero overhead,
+/// works identically on Classic PC, Pocket/Mobile, and Recipe Book inventories, and keeps the
+/// durability bar rendering on top of the custom icon while preserving 100% native Bedrock gliding.
+pub fn build_elytra_slot_ui_json(entries: &[ElytraOverrideEntry]) -> Option<Value> {
+    let with_icons: Vec<&ElytraOverrideEntry> = entries
+        .iter()
+        .filter(|e| e.icon_texture.is_some())
+        .collect();
+    if with_icons.is_empty() {
+        return None;
+    }
+
+    let mut controls: Vec<Value> = Vec::with_capacity(with_icons.len() + 1);
+    // Wrap `common.item_renderer` inside a panel with direct `#visible` bindings so Bedrock hides
+    // the gray vanilla `minecraft:elytra` cleanly behind the custom icon without touching vanilla bindings.
+    controls.push(json!({
+        "kz_vanilla_wrap": {
+            "type": "panel",
+            "size": "$item_renderer_size",
+            "bindings": [
+                {
+                    "binding_type": "collection",
+                    "binding_collection_name": "$item_collection_name",
+                    "binding_name": "#hover_text"
+                },
+                {
+                    "binding_type": "view",
+                    "source_property_name": "((#hover_text - '§z§y') = #hover_text)",
+                    "target_property_name": "#visible"
+                }
+            ],
+            "controls": [
+                {
+                    "kz_vanilla_item@common.item_renderer": {}
+                }
+            ]
+        }
+    }));
+
+    for e in with_icons {
+        let Some(ref icon_tex) = e.icon_texture else { continue };
+        let marker = elytra_ui_marker(e.id);
+        controls.push(json!({
+            format!("kz_elytra_icon_{}", e.id): {
+                "type": "image",
+                "texture": icon_tex,
+                "size": [16, 16],
+                "layer": 5,
+                "anchor_from": "center",
+                "anchor_to": "center",
+                "bilinear": false,
+                "bindings": [
+                    {
+                        "binding_type": "collection",
+                        "binding_collection_name": "$item_collection_name",
+                        "binding_name": "#hover_text"
+                    },
+                    {
+                        "binding_type": "view",
+                        "source_property_name": format!("(not ((#hover_text - '{}') = #hover_text))", marker),
+                        "target_property_name": "#visible"
+                    }
+                ]
+            }
+        }));
+    }
+
+    Some(json!({
+        "namespace": "common",
+        "container_item": {
+            "modifications": [
+                {
+                    "array_name": "variables",
+                    "operation": "insert_back",
+                    "value": [
+                        {
+                            "requires": "($item_collection_name = 'armor_items')",
+                            "$item_renderer": "common.kz_elytra_item_renderer"
+                        }
+                    ]
+                }
+            ]
+        },
+        "kz_elytra_item_renderer": {
+            "type": "panel",
+            "size": "$item_renderer_size",
+            "controls": Value::Array(controls)
+        }
+    }))
 }
 
 /// Normalize an armor item or equipment-layer stem by stripping slot/armor suffixes (with or without `_`).
@@ -1242,6 +1575,7 @@ pub fn build_player_animation_controllers(
     shield_ids: &[String],
     trident_ids: &[String],
     spear_ids: &[String],
+    has_2d_spears: bool,
 ) -> Value {
     fn item_name_any_expr(slot: &str, vanilla: &str, custom_ids: &[String]) -> String {
         let mut all: Vec<&str> = Vec::with_capacity(1 + custom_ids.len());
@@ -1301,6 +1635,9 @@ pub fn build_player_animation_controllers(
         "( variable.use_item_interval_progress > 0.0 ) || ( variable.use_item_startup_progress > 0.0 ) && !variable.is_brandishing_spear && !variable.is_holding_spyglass && !variable.is_tooting_goat_horn && !variable.is_using_brush && !{}",
         is_bow_main
     );
+    if has_2d_spears {
+        use_item_cond.push_str(" && !v.kz_spear_2d");
+    }
     if !trident_ids.is_empty() {
         use_item_cond.push_str(&format!(" && !{}", is_trident_main));
     }
@@ -1309,10 +1646,9 @@ pub fn build_player_animation_controllers(
     }
 
     // Preserve Mojang Bedrock 1.21.130+ / 1.26.x vanilla melee-spear animations for all vanilla spears
-    // (`minecraft:wooden_spear`..`minecraft:netherite_spear`) and 2D custom spears, while excluding
-    // 3D custom spear attachables (`spear_ids`) so they don't double-rotate `rightitem` on top of
-    // their own display/charge attachable animations. On older clients (<1.21.130), unknown
-    // `variable.melee_spear_equipped` evaluates to 0.0 (false), remaining 100% backwards-compatible.
+    // (`minecraft:wooden_spear`..`minecraft:netherite_spear`), route 2D custom spears (`v.kz_spear_2d`)
+    // through `kz_spear_2d_*` player controllers so spin/charge/stab animations run with exact tier timings,
+    // and exclude 3D custom spear attachables (`spear_ids`) so they don't double-rotate `rightitem`.
     let (
         melee_spear_ctrl_cond,
         fp_attack_cond,
@@ -1321,22 +1657,48 @@ pub fn build_player_animation_controllers(
         tp_swim_no_arm_cond,
         tp_crawl_cond,
         tp_crawl_no_arm_cond,
-    ) = if let Some(ref sp_expr) = is_spear_main_opt {
-        let vanilla_melee_spear = format!("variable.melee_spear_equipped && !({})", sp_expr);
-        (
-            vanilla_melee_spear.clone(),
-            format!(
-                "variable.attack_time > 0.0 && query.get_equipped_item_name != 'filled_map' && !({})",
-                vanilla_melee_spear
-            ),
-            format!("variable.attack_time >= 0.0 && !({})", vanilla_melee_spear),
-            format!("variable.swim_amount > 0.0 && !({})", vanilla_melee_spear),
-            format!("variable.swim_amount > 0.0 && ({})", vanilla_melee_spear),
-            format!("query.is_crawling && !({})", vanilla_melee_spear),
-            format!("query.is_crawling && ({})", vanilla_melee_spear),
-        )
-    } else {
-        (
+    ) = match (is_spear_main_opt.as_deref(), has_2d_spears) {
+        (Some(sp_expr), true) => {
+            let vanilla_melee_spear = format!("variable.melee_spear_equipped && !v.kz_spear_2d && !({})", sp_expr);
+            let any_melee_spear = format!("(variable.melee_spear_equipped || v.kz_spear_2d) && !({})", sp_expr);
+            (
+                vanilla_melee_spear,
+                format!(
+                    "variable.attack_time > 0.0 && query.get_equipped_item_name != 'filled_map' && !({})",
+                    any_melee_spear
+                ),
+                format!("variable.attack_time >= 0.0 && !({})", any_melee_spear),
+                format!("variable.swim_amount > 0.0 && !({})", any_melee_spear),
+                format!("variable.swim_amount > 0.0 && ({})", any_melee_spear),
+                format!("query.is_crawling && !({})", any_melee_spear),
+                format!("query.is_crawling && ({})", any_melee_spear),
+            )
+        }
+        (Some(sp_expr), false) => {
+            let vanilla_melee_spear = format!("variable.melee_spear_equipped && !({})", sp_expr);
+            (
+                vanilla_melee_spear.clone(),
+                format!(
+                    "variable.attack_time > 0.0 && query.get_equipped_item_name != 'filled_map' && !({})",
+                    vanilla_melee_spear
+                ),
+                format!("variable.attack_time >= 0.0 && !({})", vanilla_melee_spear),
+                format!("variable.swim_amount > 0.0 && !({})", vanilla_melee_spear),
+                format!("variable.swim_amount > 0.0 && ({})", vanilla_melee_spear),
+                format!("query.is_crawling && !({})", vanilla_melee_spear),
+                format!("query.is_crawling && ({})", vanilla_melee_spear),
+            )
+        }
+        (None, true) => (
+            "variable.melee_spear_equipped && !v.kz_spear_2d".to_string(),
+            "variable.attack_time > 0.0 && query.get_equipped_item_name != 'filled_map' && !variable.melee_spear_equipped && !v.kz_spear_2d".to_string(),
+            "variable.attack_time >= 0.0 && !variable.melee_spear_equipped && !v.kz_spear_2d".to_string(),
+            "variable.swim_amount > 0.0 && !variable.melee_spear_equipped && !v.kz_spear_2d".to_string(),
+            "variable.swim_amount > 0.0 && (variable.melee_spear_equipped || v.kz_spear_2d)".to_string(),
+            "query.is_crawling && !variable.melee_spear_equipped && !v.kz_spear_2d".to_string(),
+            "query.is_crawling && (variable.melee_spear_equipped || v.kz_spear_2d)".to_string(),
+        ),
+        (None, false) => (
             "variable.melee_spear_equipped".to_string(),
             "variable.attack_time > 0.0 && query.get_equipped_item_name != 'filled_map' && !variable.melee_spear_equipped".to_string(),
             "variable.attack_time >= 0.0 && !variable.melee_spear_equipped".to_string(),
@@ -1344,8 +1706,64 @@ pub fn build_player_animation_controllers(
             "variable.swim_amount > 0.0 && variable.melee_spear_equipped".to_string(),
             "query.is_crawling && !variable.melee_spear_equipped".to_string(),
             "query.is_crawling && variable.melee_spear_equipped".to_string(),
-        )
+        ),
     };
+
+    let mut fp_anims = vec![
+        json!("first_person_base_pose"),
+        json!("first_person_breathing_bob"),
+        json!({ "first_person_swap_item": "!query.blocking" }),
+        json!({ "first_person_shield_block": "query.blocking" }),
+        json!({ "first_person_attack_controller": fp_attack_cond }),
+        json!({ "first_person_empty_hand": "query.get_equipped_item_name(0, 1) != 'filled_map'" }),
+        json!({ "first_person_walk": "variable.bob_animation" }),
+        json!({ "first_person_map_controller": "query.get_equipped_item_name(0, 1) == 'filled_map' || query.get_equipped_item_name('off_hand') == 'filled_map'" }),
+        json!({ "first_person_crossbow_equipped": format!("{} && variable.item_use_normalized > 0.0 && variable.item_use_normalized < 1.0", is_xbow_main) }),
+        json!({ "first_person_melee_spear_controller": melee_spear_ctrl_cond }),
+    ];
+    if has_2d_spears {
+        fp_anims.push(json!({ "kz_spear_2d_first_person_controller": "v.kz_spear_2d" }));
+    }
+
+    let mut tp_anims = vec![
+        json!("humanoid_base_pose"),
+        json!({ "look_at_target": "!query.is_sleeping && !query.is_emoting" }),
+        json!("move.arms"),
+        json!("move.legs"),
+        json!("cape"),
+        json!({ "riding.root": "query.is_riding" }),
+        json!({ "riding.arms": "query.is_riding" }),
+        json!({ "riding.legs": "query.is_riding" }),
+        json!("holding"),
+        json!({ "brandish_spear": brandish_cond }),
+        json!({ "holding_spyglass": "variable.is_holding_spyglass" }),
+        json!({ "charging": "query.is_charging" }),
+        json!({ "sneaking": "query.is_sneaking && !query.is_sleeping" }),
+        json!({ "bob": "!variable.is_holding_spyglass && !variable.is_tooting_goat_horn && !variable.is_using_brush" }),
+        json!({ "damage_nearby_mobs": "variable.damage_nearby_mobs" }),
+        json!({ "swimming": tp_swim_cond }),
+        json!({ "swimming.no_right_arm": tp_swim_no_arm_cond }),
+        json!({ "swimming.legs": "variable.swim_amount > 0.0" }),
+        json!({ "crawling": tp_crawl_cond }),
+        json!({ "crawling.no_right_arm": tp_crawl_no_arm_cond }),
+        json!({ "crawling.legs": "query.is_crawling" }),
+        json!({ "use_item_progress": use_item_cond }),
+        json!({ "sleeping": "query.is_sleeping && query.is_alive" }),
+        json!({ "attack.positions": tp_attack_cond }),
+        json!({ "attack.rotations": tp_attack_cond }),
+        json!({ "shield_block_main_hand": format!("query.blocking && !{} && {}", is_shield_off, is_shield_main) }),
+        json!({ "shield_block_off_hand": format!("query.blocking && {}", is_shield_off) }),
+        json!({ "crossbow_controller": is_xbow_main }),
+        json!({ "third_person_bow_equipped": format!("{} && q.is_using_item", is_bow_main) }),
+        json!({ "tooting_goat_horn": "variable.is_tooting_goat_horn" }),
+        json!({ "holding_brush": "query.get_equipped_item_name == 'brush'" }),
+        json!({ "brushing": "variable.is_using_brush" }),
+        json!({ "holding_heavy_core": "query.is_item_name_any('slot.weapon.mainhand', 'minecraft:heavy_core')" }),
+        json!({ "third_person_melee_spear_controller": melee_spear_ctrl_cond }),
+    ];
+    if has_2d_spears {
+        tp_anims.push(json!({ "kz_spear_2d_third_person_controller": "v.kz_spear_2d" }));
+    }
 
     json!({
         "format_version": "1.10.0",
@@ -1379,18 +1797,7 @@ pub fn build_player_animation_controllers(
                 "initial_state": "first_person",
                 "states": {
                     "first_person": {
-                        "animations": [
-                            "first_person_base_pose",
-                            "first_person_breathing_bob",
-                            { "first_person_swap_item": "!query.blocking" },
-                            { "first_person_shield_block": "query.blocking" },
-                            { "first_person_attack_controller": fp_attack_cond },
-                            { "first_person_empty_hand": "query.get_equipped_item_name(0, 1) != 'filled_map'" },
-                            { "first_person_walk": "variable.bob_animation" },
-                            { "first_person_map_controller": "query.get_equipped_item_name(0, 1) == 'filled_map' || query.get_equipped_item_name('off_hand') == 'filled_map'" },
-                            { "first_person_crossbow_equipped": format!("{} && variable.item_use_normalized > 0.0 && variable.item_use_normalized < 1.0", is_xbow_main) },
-                            { "first_person_melee_spear_controller": melee_spear_ctrl_cond }
-                        ],
+                        "animations": fp_anims,
                         "transitions": [
                             { "paperdoll": "variable.is_paperdoll" },
                             { "map_player": "variable.map_face_icon" },
@@ -1413,42 +1820,7 @@ pub fn build_player_animation_controllers(
                         ]
                     },
                     "third_person": {
-                        "animations": [
-                            "humanoid_base_pose",
-                            { "look_at_target": "!query.is_sleeping && !query.is_emoting" },
-                            "move.arms",
-                            "move.legs",
-                            "cape",
-                            { "riding.root": "query.is_riding" },
-                            { "riding.arms": "query.is_riding" },
-                            { "riding.legs": "query.is_riding" },
-                            "holding",
-                            { "brandish_spear": brandish_cond },
-                            { "holding_spyglass": "variable.is_holding_spyglass" },
-                            { "charging": "query.is_charging" },
-                            { "sneaking": "query.is_sneaking && !query.is_sleeping" },
-                            { "bob": "!variable.is_holding_spyglass && !variable.is_tooting_goat_horn && !variable.is_using_brush" },
-                            { "damage_nearby_mobs": "variable.damage_nearby_mobs" },
-                            { "swimming": tp_swim_cond },
-                            { "swimming.no_right_arm": tp_swim_no_arm_cond },
-                            { "swimming.legs": "variable.swim_amount > 0.0" },
-                            { "crawling": tp_crawl_cond },
-                            { "crawling.no_right_arm": tp_crawl_no_arm_cond },
-                            { "crawling.legs": "query.is_crawling" },
-                            { "use_item_progress": use_item_cond },
-                            { "sleeping": "query.is_sleeping && query.is_alive" },
-                            { "attack.positions": tp_attack_cond },
-                            { "attack.rotations": tp_attack_cond },
-                            { "shield_block_main_hand": format!("query.blocking && !{} && {}", is_shield_off, is_shield_main) },
-                            { "shield_block_off_hand": format!("query.blocking && {}", is_shield_off) },
-                            { "crossbow_controller": is_xbow_main },
-                            { "third_person_bow_equipped": format!("{} && q.is_using_item", is_bow_main) },
-                            { "tooting_goat_horn": "variable.is_tooting_goat_horn" },
-                            { "holding_brush": "query.get_equipped_item_name == 'brush'" },
-                            { "brushing": "variable.is_using_brush" },
-                            { "holding_heavy_core": "query.is_item_name_any('slot.weapon.mainhand', 'minecraft:heavy_core')" },
-                            { "third_person_melee_spear_controller": melee_spear_ctrl_cond }
-                        ],
+                        "animations": tp_anims,
                         "transitions": [
                             { "paperdoll": "variable.is_paperdoll" },
                             { "first_person": "variable.is_first_person" },
@@ -1580,6 +1952,617 @@ pub fn build_player_first_person_animations(shield_ids: &[String]) -> Value {
         "format_version": "1.8.0",
         "animations": Value::Object(anims)
     })
+}
+
+/// Build a Bedrock `format_version: "1.10.0"` attachable for a 2D custom Spear (`ItemKind::Spear`,
+/// `kaizer:spear_2d` tag) using the 32x32 `texture_meshes` spear geometry and vanilla-matching
+/// hold / spin-charge / jab / kinetic-hit-recoil animations (100% pure Resource Pack, zero extension).
+pub fn build_2d_spear_attachable(ns: &str, bedrock_id: &str, texture_path: &str) -> Value {
+    json!({
+        "format_version": "1.10.0",
+        "minecraft:attachable": {
+            "description": {
+                "identifier": format!("{}:{}", ns, bedrock_id),
+                "materials": {
+                    "default": "entity_alphatest",
+                    "enchanted": "entity_alphatest_glint"
+                },
+                "textures": {
+                    "default": texture_path,
+                    "enchanted": "textures/misc/enchanted_actor_glint"
+                },
+                "geometry": {
+                    "default": "geometry.kaizer.spear_2d"
+                },
+                "animations": {
+                    "held_controller": "controller.animation.kz_spear_2d.held",
+                    "hit_controller": "controller.animation.kz_spear_2d.hit",
+                    "held_first_person": "animation.kz_spear_2d.held_first_person",
+                    "held_third_person": "animation.kz_spear_2d.held_third_person",
+                    "hit": "animation.kz_spear_2d.hit"
+                },
+                "scripts": {
+                    "pre_animation": [
+                        "v.is_enchanted = c.is_enchanted;"
+                    ],
+                    "animate": [
+                        "held_controller",
+                        "hit_controller"
+                    ]
+                },
+                "render_controllers": [
+                    "controller.render.kz_spear_2d"
+                ]
+            }
+        }
+    })
+}
+
+/// Build the shared pure-Resource-Pack files for 2D custom Spears (Bedrock 1.21.130+ / 1.26.x):
+/// - `models/entity/kz_spear_2d.geo.json` (32x32 `texture_meshes` spear blade)
+/// - `render_controllers/kz_spear_2d.render_controllers.json` (glint-aware spear renderer)
+/// - `animations/kz_spear_2d.held.json` & `animation_controllers/kz_spear_2d.held.json`
+/// - `animations/kz_spear_2d.player.json` & `animation_controllers/kz_spear_2d.player.json`
+/// - `entity/player.entity.json` (computes exact vanilla Mojang spear hold/spin/sway/lower/stab public variables)
+pub fn build_2d_spear_pack_files() -> Vec<(String, Value)> {
+    let spear_geo = json!({
+        "format_version": "1.16.0",
+        "minecraft:geometry": [
+            {
+                "description": {
+                    "identifier": "geometry.kaizer.spear_2d",
+                    "texture_width": 32.0,
+                    "texture_height": 32.0
+                },
+                "bones": [
+                    {
+                        "name": "spear",
+                        "binding": "c.item_slot == 'head' ? 'head' : q.item_slot_to_bone_name(c.item_slot)",
+                        "texture_meshes": [
+                            {
+                                "local_pivot": [0.0, 0.5, 0.0],
+                                "rotation": [0.0, -45.0, 90.0],
+                                "use_pixel_depth": false,
+                                "texture": "default"
+                            }
+                        ]
+                    }
+                ]
+            }
+        ]
+    });
+
+    let spear_rc = json!({
+        "format_version": "1.10.0",
+        "render_controllers": {
+            "controller.render.kz_spear_2d": {
+                "geometry": "Geometry.default",
+                "materials": [
+                    { "*": "variable.is_enchanted ? Material.enchanted : Material.default" }
+                ],
+                "textures": [
+                    "Texture.default",
+                    "Texture.enchanted"
+                ]
+            }
+        }
+    });
+
+    let held_anims = json!({
+        "format_version": "1.10.0",
+        "animations": {
+            "animation.kz_spear_2d.held_first_person": {
+                "loop": true,
+                "bones": {
+                    "spear": {
+                        "position": [0.0, 24.0, -27.0],
+                        "rotation": [
+                            0.0,
+                            0.0,
+                            "-20.0 + c.owning_entity->v.fp_melee_spear_use_attachable_rotation_z + c.owning_entity->v.fp_melee_spear_attack_attachable_rotation_z"
+                        ]
+                    }
+                }
+            },
+            "animation.kz_spear_2d.held_third_person": {
+                "loop": true,
+                "bones": {
+                    "spear": {
+                        "position": [
+                            0.0,
+                            24.0,
+                            "-27.0 + c.owning_entity->v.tp_melee_spear_attack_attachable_position_z"
+                        ],
+                        "rotation": [
+                            0.0,
+                            0.0,
+                            "-c.owning_entity->v.tp_melee_spear_use_attachable_rotation_z"
+                        ]
+                    }
+                }
+            },
+            "animation.kz_spear_2d.hit": {
+                "loop": false,
+                "animation_length": 0.5,
+                "override_previous_animation": false,
+                "bones": {
+                    "spear": {
+                        "position": {
+                            "0.0": [0.0, 0.0, 0.0],
+                            "0.05": [0.0, 0.0, 1.5],
+                            "0.1": [0.0, 0.0, 7.5],
+                            "0.2": [0.0, 0.0, 6.0],
+                            "0.5": [0.0, 0.0, 0.0]
+                        }
+                    }
+                }
+            }
+        }
+    });
+
+    let held_ac = json!({
+        "format_version": "1.10.0",
+        "animation_controllers": {
+            "controller.animation.kz_spear_2d.held": {
+                "initial_state": "first_person",
+                "states": {
+                    "first_person": {
+                        "animations": ["held_first_person"],
+                        "transitions": [
+                            { "third_person": "!c.is_first_person" }
+                        ]
+                    },
+                    "third_person": {
+                        "animations": ["held_third_person"],
+                        "transitions": [
+                            { "first_person": "c.is_first_person" }
+                        ]
+                    }
+                }
+            },
+            "controller.animation.kz_spear_2d.hit": {
+                "initial_state": "default",
+                "states": {
+                    "default": {
+                        "transitions": [
+                            {
+                                "hit": "c.owning_entity->query.ticks_since_last_kinetic_weapon_hit >= 0.0 && c.owning_entity->query.ticks_since_last_kinetic_weapon_hit <= 5.0"
+                            }
+                        ]
+                    },
+                    "hit": {
+                        "animations": ["hit"],
+                        "transitions": [
+                            { "default": "query.all_animations_finished" }
+                        ]
+                    }
+                }
+            }
+        }
+    });
+
+    let player_anims = json!({
+        "format_version": "1.10.0",
+        "animations": {
+            "animation.kz_spear_2d_player.first_hold": {
+                "loop": true,
+                "override_previous_animation": false,
+                "bones": {
+                    "rightitem": {
+                        "position": [-1.5, 2.0, 3.5],
+                        "rotation": [45.0, 55.0, -12.5]
+                    }
+                }
+            },
+            "animation.kz_spear_2d_player.first_use": {
+                "loop": true,
+                "override_previous_animation": false,
+                "bones": {
+                    "rightitem": {
+                        "position": [
+                            "-1.5 + v.fp_melee_spear_use_item_position_x",
+                            "2.0 + v.fp_melee_spear_use_item_position_y",
+                            "3.5 + v.fp_melee_spear_use_item_position_z"
+                        ],
+                        "rotation": [
+                            45.0,
+                            "55.0 + v.fp_melee_spear_use_item_rotation_y",
+                            "-12.5 + v.fp_melee_spear_use_item_rotation_z"
+                        ]
+                    }
+                }
+            },
+            "animation.kz_spear_2d_player.first_attack": {
+                "loop": true,
+                "override_previous_animation": false,
+                "bones": {
+                    "rightitem": {
+                        "position": [
+                            "-1.5 + v.fp_melee_spear_attack_item_position_x",
+                            "2.0 + v.fp_melee_spear_attack_item_position_y",
+                            "3.5 + v.fp_melee_spear_attack_item_position_z"
+                        ],
+                        "rotation": [
+                            45.0,
+                            "55.0 + v.fp_melee_spear_attack_item_rotation_y",
+                            "-12.5 + v.fp_melee_spear_attack_item_rotation_z"
+                        ]
+                    }
+                }
+            },
+            "animation.kz_spear_2d_player.third_hold": {
+                "loop": true,
+                "bones": {
+                    "rightarm": {
+                        "rotation": [
+                            "v.tp_melee_spear_base_arm_rotation_x + q.target_x_rotation - q.is_sneaking * 27.0 - this",
+                            "math.clamp(q.target_y_rotation, -60.0, 45.0) - this",
+                            0.0
+                        ]
+                    },
+                    "rightitem": {
+                        "position": [0.0, -1.5, -1.5]
+                    }
+                }
+            },
+            "animation.kz_spear_2d_player.third_use": {
+                "loop": true,
+                "bones": {
+                    "rightarm": {
+                        "rotation": [
+                            "v.tp_melee_spear_base_arm_rotation_x + q.target_x_rotation - q.is_sneaking * 27.0 - this + v.tp_melee_spear_use_arm_rotation_x",
+                            "math.clamp(q.target_y_rotation, -60.0, 45.0) - this + v.tp_melee_spear_use_arm_rotation_y",
+                            "v.tp_melee_spear_use_arm_rotation_z"
+                        ]
+                    },
+                    "rightitem": {
+                        "position": [0.0, -1.5, -1.5],
+                        "rotation": ["v.tp_melee_spear_use_item_rotation_x", 0.0, 0.0]
+                    }
+                }
+            },
+            "animation.kz_spear_2d_player.third_attack": {
+                "loop": true,
+                "bones": {
+                    "body": {
+                        "rotation": [0.0, "v.attack_body_rot_y", 0.0]
+                    },
+                    "rightarm": {
+                        "rotation": [
+                            "v.tp_melee_spear_base_arm_rotation_x + q.target_x_rotation - q.is_sneaking * 27.0 - this + v.tp_melee_spear_attack_arm_rotation_x",
+                            "math.clamp(q.target_y_rotation, -60.0, 45.0) - this - v.attack_body_rot_y",
+                            0.0
+                        ]
+                    },
+                    "rightitem": {
+                        "position": [0.0, -1.5, -1.5],
+                        "rotation": ["v.tp_melee_spear_attack_item_rotation_x", 0.0, 0.0]
+                    }
+                }
+            }
+        }
+    });
+
+    let player_ac = json!({
+        "format_version": "1.10.0",
+        "animation_controllers": {
+            "controller.animation.kz_spear_2d_player.first": {
+                "initial_state": "hold",
+                "states": {
+                    "hold": {
+                        "animations": ["kz_spear_2d_first_person_hold"],
+                        "transitions": [
+                            { "use": "variable.item_use_normalized > 0.0" },
+                            { "attack": "variable.attack_time > 0.0" }
+                        ]
+                    },
+                    "use": {
+                        "animations": ["kz_spear_2d_first_person_use"],
+                        "transitions": [
+                            { "hold": "variable.item_use_normalized == 0.0" }
+                        ]
+                    },
+                    "attack": {
+                        "animations": ["kz_spear_2d_first_person_attack"],
+                        "transitions": [
+                            { "hold": "variable.attack_time == 0.0" },
+                            { "use": "variable.item_use_normalized > 0.0" }
+                        ],
+                        "blend_transition": 0.2,
+                        "blend_via_shortest_path": true
+                    }
+                }
+            },
+            "controller.animation.kz_spear_2d_player.third": {
+                "initial_state": "hold",
+                "states": {
+                    "hold": {
+                        "animations": ["kz_spear_2d_third_person_hold"],
+                        "transitions": [
+                            { "use": "variable.item_use_normalized > 0.0" },
+                            { "attack": "variable.attack_time > 0.0" }
+                        ]
+                    },
+                    "use": {
+                        "animations": ["kz_spear_2d_third_person_use"],
+                        "transitions": [
+                            { "hold": "variable.item_use_normalized == 0.0" }
+                        ]
+                    },
+                    "attack": {
+                        "animations": ["kz_spear_2d_third_person_attack"],
+                        "transitions": [
+                            { "hold": "variable.attack_time == 0.0" },
+                            { "use": "variable.item_use_normalized > 0.0" }
+                        ]
+                    }
+                }
+            }
+        }
+    });
+
+    let player_entity: Value = serde_json::from_str(r#"{
+        "format_version": "1.26.0",
+        "minecraft:client_entity": {
+            "description": {
+                "identifier": "minecraft:player",
+                "materials": {
+                    "default": "entity_alphatest",
+                    "cape": "entity_alphatest",
+                    "animated": "player_animated",
+                    "spectator": "player_spectator"
+                },
+                "textures": {
+                    "default": "textures/entity/steve",
+                    "cape": "textures/entity/cape_invisible"
+                },
+                "geometry": {
+                    "default": "geometry.humanoid.custom",
+                    "cape": "geometry.cape"
+                },
+                "scripts": {
+                    "scale": "0.9375",
+                    "initialize": [
+                        "v.is_holding_right = 0.0;",
+                        "v.is_blinking = 0.0;",
+                        "v.last_blink_time = 0.0;",
+                        "v.hand_bob = 0.0;",
+                        "v.melee_spear_java_to_bedrock_scale = 40.0;",
+                        "v.kz_spear_2d = 0.0;",
+                        "v.kz_spear_was_using = 0.0;",
+                        "v.kz_spear_charge_ticks = 0.0;",
+                        "v.kz_spear_charge_start = 0.0;",
+                        "v.melee_spear_equipped = 0.0;",
+                        "v.attack_body_rot_y = 0.0;",
+                        "v.tp_melee_spear_base_arm_rotation_x = 0.0;",
+                        "v.tp_melee_spear_use_arm_rotation_x = 0.0;",
+                        "v.tp_melee_spear_use_arm_rotation_y = 0.0;",
+                        "v.tp_melee_spear_use_arm_rotation_z = 0.0;",
+                        "v.tp_melee_spear_use_item_rotation_x = 0.0;",
+                        "v.tp_melee_spear_use_attachable_rotation_z = 0.0;",
+                        "v.tp_melee_spear_attack_arm_rotation_x = 0.0;",
+                        "v.tp_melee_spear_attack_item_rotation_x = 0.0;",
+                        "v.tp_melee_spear_attack_attachable_position_z = 0.0;",
+                        "v.fp_melee_spear_use_item_position_x = 0.0;",
+                        "v.fp_melee_spear_use_item_position_y = 0.0;",
+                        "v.fp_melee_spear_use_item_position_z = 0.0;",
+                        "v.fp_melee_spear_use_item_rotation_y = 0.0;",
+                        "v.fp_melee_spear_use_item_rotation_z = 0.0;",
+                        "v.fp_melee_spear_use_attachable_rotation_z = 0.0;",
+                        "v.fp_melee_spear_attack_item_position_x = 0.0;",
+                        "v.fp_melee_spear_attack_item_position_y = 0.0;",
+                        "v.fp_melee_spear_attack_item_position_z = 0.0;",
+                        "v.fp_melee_spear_attack_item_rotation_y = 0.0;",
+                        "v.fp_melee_spear_attack_item_rotation_z = 0.0;",
+                        "v.fp_melee_spear_attack_attachable_rotation_z = 0.0;"
+                    ],
+                    "pre_animation": [
+                        "v.kz_spear_2d = q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_2d');",
+                        "v.kz_spear_2d_swing_seconds = q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_wooden') ? 0.65 : q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_stone') ? 0.75 : q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_copper') ? 0.85 : q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_iron') ? 0.95 : q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_golden') ? 0.95 : q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_diamond') ? 1.05 : 1.15;",
+                        "v.helmet_layer_visible = !query.has_head_gear;",
+                        "v.leg_layer_visible = 1.0;",
+                        "v.boot_layer_visible = 1.0;",
+                        "v.chest_layer_visible = 1.0;",
+                        "v.melee_spear_equipped = v.kz_spear_2d || query.equipped_item_any_tag('slot.weapon.mainhand', 'minecraft:is_spear');",
+                        "v.kz_spear_using = query.main_hand_item_use_duration > 0.0 || query.is_using_item || query.item_remaining_use_duration > 0.0;",
+                        "v.kz_spear_charge_start = v.kz_spear_2d && v.kz_spear_using ? (v.kz_spear_was_using ? v.kz_spear_charge_start : query.life_time) : 0.0;",
+                        "v.kz_spear_charge_ticks = v.kz_spear_2d && v.kz_spear_using ? math.min((query.life_time - v.kz_spear_charge_start) * 20.0, 400.0) : 0.0;",
+                        "v.attack_body_rot_y = Math.sin(360 * Math.sqrt(v.attack_time)) * 10.0;",
+                        "variable.attack_body_rot_y = v.attack_body_rot_y;",
+                        "variable.tcos0 = math.cos(query.modified_distance_moved * 38.17) * query.modified_move_speed / variable.gliding_speed_value * 57.3;",
+                        "v.tcos0 = variable.tcos0;",
+                        "v.first_person_rotation_factor = math.sin((1 - v.attack_time) * 180.0);",
+                        "v.first_person_item_rotation_factor = math.sin((1 - v.attack_time) * 180.0);",
+                        "v.hand_bob = query.life_time < 0.01 ? 0.0 : v.hand_bob + ((query.is_on_ground && query.is_alive ? math.clamp(math.sqrt(math.pow(query.position_delta(0), 2.0) + math.pow(query.position_delta(2), 2.0)), 0.0, 0.1) : 0.0) - v.hand_bob) * 0.02;",
+                        "v.map_angle = math.clamp(1 - v.player_x_rotation / 45.1, 0.0, 1.0);",
+                        "v.item_use_duration = v.kz_spear_2d ? (v.kz_spear_using ? v.kz_spear_charge_ticks : 0.0) : (query.main_hand_item_use_duration > 0.0 ? (query.main_hand_item_max_duration - (query.main_hand_item_use_duration - query.frame_alpha + 1.0)) : 0.0);",
+                        "v.item_use_normalized = v.kz_spear_2d ? (v.kz_spear_using ? math.clamp(v.kz_spear_charge_ticks / 100.0, 0.0, 1.0) : 0.0) : (query.main_hand_item_max_duration > 0.0 ? (query.main_hand_item_use_duration / query.main_hand_item_max_duration) : 0.0);",
+                        "v.riding_y_offset = query.is_riding_any_entity_of_type('minecraft:minecart', 'minecraft:boat', 'minecraft:chest_boat', 'minecraft:strider') ? -3.0 : 0.0;",
+                        "v.kz_spear_kinetic_hit = v.kz_spear_2d && q.ticks_since_last_kinetic_weapon_hit >= 0.0 && q.ticks_since_last_kinetic_weapon_hit <= 8.0;",
+                        "v.kz_spear_attack_driver = math.max(v.attack_time, v.kz_spear_kinetic_hit ? q.ticks_since_last_kinetic_weapon_hit / 8.0 : 0.0);",
+                        "v.tp_melee_spear_base_arm_rotation_x = (query.is_swimming || query.is_gliding) ? (-115.0 - query.target_x_rotation) : (query.is_crawling ? -115.0 : -30.0);",
+                        "t.melee_spear_kw_delay = v.kz_spear_2d ? (q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_wooden') ? 15 : q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_stone') ? 14 : q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_copper') ? 13 : q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_iron') ? 12 : q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_golden') ? 14 : q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_diamond') ? 10 : 8.0) : query.kinetic_weapon_delay;",
+                        "t.melee_spear_kw_dismount = v.kz_spear_2d ? (q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_wooden') ? 100 : q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_stone') ? 90 : q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_copper') ? 80 : q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_iron') ? 50 : q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_golden') ? 70 : q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_diamond') ? 60 : 50.0) : query.kinetic_weapon_dismount_duration;",
+                        "t.melee_spear_kw_knockback = v.kz_spear_2d ? (q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_wooden') ? 200 : q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_stone') ? 180 : q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_copper') ? 165 : q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_iron') ? 135 : q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_golden') ? 170 : q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_diamond') ? 130 : 110.0) : query.kinetic_weapon_knockback_duration;",
+                        "t.melee_spear_kw_damage = v.kz_spear_2d ? (q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_wooden') ? 300 : q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_stone') ? 275 : q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_copper') ? 250 : q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_iron') ? 225 : q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_golden') ? 275 : q.equipped_item_any_tag('slot.weapon.mainhand', 'kaizer:spear_diamond') ? 200 : 175.0) : query.kinetic_weapon_damage_duration;",
+                        "t.melee_spear_use_finish_raise_tick = v.melee_spear_equipped ? t.melee_spear_kw_delay : 0.0;",
+                        "t.melee_spear_use_finish_sway_tick = t.melee_spear_use_finish_raise_tick + t.melee_spear_kw_dismount;",
+                        "t.melee_spear_use_finish_raise_back_tick = t.melee_spear_use_finish_raise_tick + t.melee_spear_kw_damage;",
+                        "t.melee_spear_use_start_raise_back_tick = t.melee_spear_use_finish_raise_back_tick - 5.0;",
+                        "t.melee_spear_use_start_sway_tick = t.melee_spear_use_finish_sway_tick - 20.0;",
+                        "t.melee_spear_use_start_lower_tick = t.melee_spear_use_finish_raise_tick + t.melee_spear_kw_knockback - 40.0;",
+                        "t.melee_spear_use_finish_lower_tick = t.melee_spear_use_finish_raise_tick + t.melee_spear_kw_knockback;",
+                        "t.melee_spear_use_raise_progress = math.clamp(math.inverse_lerp(0.0, t.melee_spear_use_finish_raise_tick, v.item_use_duration), 0.0, 1.0);",
+                        "t.melee_spear_use_raise_progress_start = math.clamp(math.inverse_lerp(0.0, 0.5, t.melee_spear_use_raise_progress), 0.0, 1.0);",
+                        "t.melee_spear_use_raise_progress_middle = math.clamp(math.inverse_lerp(0.5, 0.8, t.melee_spear_use_raise_progress), 0.0, 1.0);",
+                        "t.melee_spear_use_raise_progress_end = math.clamp(math.inverse_lerp(0.8, 1.0, t.melee_spear_use_raise_progress), 0.0, 1.0);",
+                        "t.melee_spear_use_sway_progress = math.clamp(math.inverse_lerp(t.melee_spear_use_start_sway_tick, t.melee_spear_use_finish_sway_tick, v.item_use_duration), 0.0, 1.0);",
+                        "t.melee_spear_use_lower_progress = math.ease_in_out_elastic(0.0, 1.0, math.clamp(math.inverse_lerp(t.melee_spear_use_start_lower_tick, t.melee_spear_use_finish_lower_tick, v.item_use_duration - 20.0), 0.0, 1.0));",
+                        "t.melee_spear_use_raise_back_progress = math.clamp(math.inverse_lerp(t.melee_spear_use_start_raise_back_tick, t.melee_spear_use_finish_raise_back_tick, v.item_use_duration), 0.0, 1.0);",
+                        "t.melee_spear_use_sway_intensity = math.ease_out_circ(0.0, 2.4, t.melee_spear_use_sway_progress) + math.ease_in_circ(0.0, -2.4, t.melee_spear_use_raise_back_progress);",
+                        "t.melee_spear_use_sway_scale_slow = math.sin(v.item_use_duration * 19.0) * t.melee_spear_use_sway_intensity;",
+                        "t.melee_spear_use_sway_scale_fast = math.sin(v.item_use_duration * 30.0) * t.melee_spear_use_sway_intensity;",
+                        "v.fp_melee_spear_use_item_position_x = !v.melee_spear_equipped ? 0.0 : (t.melee_spear_use_raise_progress_start * 0.05 + t.melee_spear_use_raise_progress_end * -0.05 + t.melee_spear_use_sway_scale_slow * 0.005) * v.melee_spear_java_to_bedrock_scale;",
+                        "v.fp_melee_spear_use_item_position_y = !v.melee_spear_equipped ? 0.0 : (t.melee_spear_use_raise_progress_start * -0.075 + t.melee_spear_use_raise_progress_middle * 0.075 + t.melee_spear_use_sway_scale_fast * 0.01) * v.melee_spear_java_to_bedrock_scale;",
+                        "v.fp_melee_spear_use_item_position_z = !v.melee_spear_equipped ? 0.0 : (t.melee_spear_use_raise_progress_start * 0.05 + t.melee_spear_use_raise_progress_end * -0.05 + t.melee_spear_use_sway_scale_slow * 0.005) * v.melee_spear_java_to_bedrock_scale;",
+                        "v.fp_melee_spear_use_item_rotation_y = !v.melee_spear_equipped ? 0.0 : (t.melee_spear_use_raise_progress * 20.0 + t.melee_spear_use_lower_progress * 20.0 + t.melee_spear_use_sway_scale_slow * 0.5 + t.melee_spear_use_raise_back_progress * -40.0);",
+                        "v.fp_melee_spear_use_item_rotation_z = !v.melee_spear_equipped ? 0.0 : (math.ease_in_out_back(0.0, -60.0, t.melee_spear_use_raise_progress) + t.melee_spear_use_lower_progress * -25.0 + t.melee_spear_use_raise_back_progress * 85.0 + t.melee_spear_use_sway_scale_fast * 0.5);",
+                        "v.fp_melee_spear_use_attachable_rotation_z = !v.melee_spear_equipped ? 0.0 : (math.clamp(math.inverse_lerp(0.5, 0.55, t.melee_spear_use_raise_progress), 0.0, 1.0) * -50.0 + t.melee_spear_use_sway_progress * 90.0 + t.melee_spear_use_raise_back_progress * -40.0);",
+                        "v.tp_melee_spear_use_arm_rotation_x = v.melee_spear_equipped ? (t.melee_spear_use_raise_progress_start * -40.0 + t.melee_spear_use_raise_progress_middle * 30.0 + t.melee_spear_use_raise_progress_end * -20.0 + t.melee_spear_use_lower_progress * 20.0 + t.melee_spear_use_raise_back_progress * 10.0 + t.melee_spear_use_sway_scale_slow * 0.45) : 0.0;",
+                        "v.tp_melee_spear_use_arm_rotation_y = v.melee_spear_equipped ? t.melee_spear_use_sway_scale_fast * 0.55 : 0.0;",
+                        "v.tp_melee_spear_use_arm_rotation_z = v.melee_spear_equipped ? t.melee_spear_use_sway_scale_slow * 0.4 : 0.0;",
+                        "v.tp_melee_spear_use_item_rotation_x = !v.melee_spear_equipped ? 0.0 : (t.melee_spear_use_raise_progress * 60.0 + t.melee_spear_use_raise_back_progress * -60.0);",
+                        "v.tp_melee_spear_use_attachable_rotation_z = !v.melee_spear_equipped ? 0.0 : (t.melee_spear_use_raise_progress * 90.0 + t.melee_spear_use_sway_progress * -90.0);",
+                        "t.melee_spear_attack_duration_ratio = v.melee_spear_equipped ? 1.0 / (v.kz_spear_2d ? v.kz_spear_2d_swing_seconds : query.base_swing_duration) : 0.0;",
+                        "t.melee_spear_attack_raise_end = 0.05 * t.melee_spear_attack_duration_ratio;",
+                        "t.melee_spear_attack_thrust_end = 0.2 * t.melee_spear_attack_duration_ratio;",
+                        "t.melee_spear_attack_recover_start = 1.0 - (0.6 * t.melee_spear_attack_duration_ratio);",
+                        "t.melee_spear_attack_raise_progress = math.clamp(math.inverse_lerp(0.0, t.melee_spear_attack_raise_end, v.kz_spear_attack_driver), 0.0, 1.0);",
+                        "t.melee_spear_attack_thrust_progress = math.clamp(math.inverse_lerp(t.melee_spear_attack_raise_end, t.melee_spear_attack_thrust_end, v.kz_spear_attack_driver), 0.0, 1.0);",
+                        "t.melee_spear_attack_recover_progress = math.clamp(math.inverse_lerp(t.melee_spear_attack_recover_start, 1.0, v.kz_spear_attack_driver), 0.0, 1.0);",
+                        "t.melee_spear_attack_raise_scale = math.ease_in_out_sine(0.0, 1.0, t.melee_spear_attack_raise_progress);",
+                        "t.melee_spear_attack_thrust_scale = math.ease_in_quad(0.0, 1.0, t.melee_spear_attack_thrust_progress);",
+                        "t.melee_spear_attack_recover_scale = math.ease_in_out_expo(0.0, 1.0, t.melee_spear_attack_recover_progress);",
+                        "v.fp_melee_spear_attack_item_position_x = v.melee_spear_equipped ? (t.melee_spear_attack_raise_scale * 0.1 + t.melee_spear_attack_thrust_scale * -0.1) * v.melee_spear_java_to_bedrock_scale : 0.0;",
+                        "v.fp_melee_spear_attack_item_position_y = v.melee_spear_equipped ? (t.melee_spear_attack_raise_scale * -0.075 + t.melee_spear_attack_recover_scale * 0.075) * v.melee_spear_java_to_bedrock_scale : 0.0;",
+                        "v.fp_melee_spear_attack_item_position_z = v.melee_spear_equipped ? (t.melee_spear_attack_raise_scale * 0.65 + t.melee_spear_attack_thrust_scale * -0.65) * v.melee_spear_java_to_bedrock_scale : 0.0;",
+                        "v.fp_melee_spear_attack_item_rotation_y = v.melee_spear_equipped ? t.melee_spear_attack_raise_scale * 20.0 + t.melee_spear_attack_recover_scale * -20.0 : 0.0;",
+                        "v.fp_melee_spear_attack_item_rotation_z = v.melee_spear_equipped ? t.melee_spear_attack_raise_scale * -60.0 + t.melee_spear_attack_recover_scale * 60.0 : 0.0;",
+                        "v.fp_melee_spear_attack_attachable_rotation_z = v.melee_spear_equipped ? t.melee_spear_attack_raise_scale * 40.0 + t.melee_spear_attack_recover_scale * -40.0 : 0.0;",
+                        "v.tp_melee_spear_attack_arm_rotation_x = v.melee_spear_equipped ? t.melee_spear_attack_raise_scale * 90.0 + t.melee_spear_attack_thrust_scale * -120.0 + t.melee_spear_attack_recover_scale * 30.0 : 0.0;",
+                        "v.tp_melee_spear_attack_item_rotation_x = v.melee_spear_equipped ? t.melee_spear_attack_thrust_scale * 60.0 + t.melee_spear_attack_recover_scale * -60.0 : 0.0;",
+                        "v.tp_melee_spear_attack_attachable_position_z = v.melee_spear_equipped ? (t.melee_spear_attack_thrust_scale * -0.15 + t.melee_spear_attack_recover_scale * 0.15) * v.melee_spear_java_to_bedrock_scale : 0.0;",
+                        "v.kz_spear_was_using = v.kz_spear_2d && v.kz_spear_using;"
+                    ],
+                    "animate": ["root"],
+                    "variables": {
+                        "variable.fp_melee_spear_use_attachable_rotation_z": "public",
+                        "variable.tp_melee_spear_use_attachable_rotation_z": "public",
+                        "variable.tp_melee_spear_use_item_rotation_x": "public",
+                        "variable.fp_melee_spear_use_item_position_x": "public",
+                        "variable.fp_melee_spear_use_item_position_y": "public",
+                        "variable.fp_melee_spear_use_item_position_z": "public",
+                        "variable.fp_melee_spear_use_item_rotation_y": "public",
+                        "variable.fp_melee_spear_use_item_rotation_z": "public",
+                        "variable.fp_melee_spear_attack_attachable_rotation_z": "public",
+                        "variable.tp_melee_spear_attack_attachable_position_z": "public",
+                        "variable.tp_melee_spear_attack_arm_rotation_x": "public",
+                        "variable.tp_melee_spear_attack_item_rotation_x": "public",
+                        "variable.tp_melee_spear_base_arm_rotation_x": "public",
+                        "variable.fp_melee_spear_attack_item_position_x": "public",
+                        "variable.fp_melee_spear_attack_item_position_y": "public",
+                        "variable.fp_melee_spear_attack_item_position_z": "public",
+                        "variable.fp_melee_spear_attack_item_rotation_y": "public",
+                        "variable.fp_melee_spear_attack_item_rotation_z": "public",
+                        "variable.attack_body_rot_y": "public",
+                        "variable.first_person_rotation_factor": "public",
+                        "variable.attack_time": "public",
+                        "variable.item_use_normalized": "public",
+                        "variable.melee_spear_equipped": "public",
+                        "variable.kz_spear_2d": "public"
+                    },
+                    "should_update_effects_offscreen": "1.0"
+                },
+                "animations": {
+                    "root": "controller.animation.player.root",
+                    "base_controller": "controller.animation.player.base",
+                    "hudplayer": "controller.animation.player.hudplayer",
+                    "humanoid_base_pose": "animation.humanoid.base_pose",
+                    "look_at_target": "controller.animation.humanoid.look_at_target",
+                    "look_at_target_ui": "animation.player.look_at_target.ui",
+                    "look_at_target_default": "animation.humanoid.look_at_target.default",
+                    "look_at_target_gliding": "animation.humanoid.look_at_target.gliding",
+                    "look_at_target_swimming": "animation.humanoid.look_at_target.swimming",
+                    "look_at_target_inverted": "animation.player.look_at_target.inverted",
+                    "cape": "animation.player.cape",
+                    "move.arms": "animation.player.move.arms",
+                    "move.legs": "animation.player.move.legs",
+                    "swimming": "animation.player.swim",
+                    "swimming.no_right_arm": "animation.player.swim.no_right_arm",
+                    "swimming.legs": "animation.player.swim.legs",
+                    "crawling": "animation.player.crawl",
+                    "crawling.no_right_arm": "animation.player.crawl.no_right_arm",
+                    "crawling.legs": "animation.player.crawl.legs",
+                    "riding.root": "animation.player.riding.root",
+                    "riding.arms": "animation.player.riding.arms",
+                    "riding.legs": "animation.player.riding.legs",
+                    "holding": "animation.player.holding",
+                    "holding_heavy_core": "animation.player.holding_heavy_core",
+                    "brandish_spear": "animation.humanoid.brandish_spear",
+                    "holding_spyglass": "animation.humanoid.holding_spyglass",
+                    "charging": "animation.humanoid.charging",
+                    "attack.positions": "animation.player.attack.positions",
+                    "attack.rotations": "animation.player.attack.rotations",
+                    "sneaking": "animation.player.sneaking",
+                    "bob": "animation.player.bob",
+                    "damage_nearby_mobs": "animation.humanoid.damage_nearby_mobs",
+                    "bow_and_arrow": "animation.humanoid.bow_and_arrow",
+                    "use_item_progress": "animation.humanoid.use_item_progress",
+                    "skeleton_attack": "animation.skeleton.attack",
+                    "sleeping": "animation.player.sleeping",
+                    "first_person_base_pose": "animation.player.first_person.base_pose",
+                    "first_person_empty_hand": "animation.player.first_person.empty_hand",
+                    "first_person_swap_item": "animation.player.first_person.swap_item",
+                    "first_person_shield_block": "animation.player.first_person.shield_block",
+                    "first_person_attack_controller": "controller.animation.player.first_person_attack",
+                    "first_person_attack_rotation": "animation.player.first_person.attack_rotation",
+                    "first_person_vr_attack_rotation": "animation.player.first_person.vr_attack_rotation",
+                    "first_person_walk": "animation.player.first_person.walk",
+                    "first_person_map_controller": "controller.animation.player.first_person_map",
+                    "first_person_map_hold": "animation.player.first_person.map_hold",
+                    "first_person_map_hold_attack": "animation.player.first_person.map_hold_attack",
+                    "first_person_map_hold_off_hand": "animation.player.first_person.map_hold_off_hand",
+                    "first_person_map_hold_main_hand": "animation.player.first_person.map_hold_main_hand",
+                    "first_person_crossbow_equipped": "animation.player.first_person.crossbow_equipped",
+                    "third_person_crossbow_equipped": "animation.player.crossbow_equipped",
+                    "third_person_bow_equipped": "animation.player.bow_equipped",
+                    "first_person_melee_spear_use": "animation.player.first_person.melee_spear_use",
+                    "first_person_melee_spear_hold": "animation.player.first_person.melee_spear_hold",
+                    "first_person_melee_spear_attack": "animation.player.first_person.melee_spear_attack",
+                    "first_person_melee_spear_controller": "controller.animation.player.first_person_melee_spear",
+                    "third_person_melee_spear_use": "animation.humanoid.melee_spear_use",
+                    "third_person_melee_spear_hold": "animation.humanoid.melee_spear_hold",
+                    "third_person_melee_spear_attack": "animation.player.melee_spear_attack",
+                    "third_person_melee_spear_controller": "controller.animation.player.melee_spear",
+                    "kz_spear_2d_first_person_hold": "animation.kz_spear_2d_player.first_hold",
+                    "kz_spear_2d_first_person_use": "animation.kz_spear_2d_player.first_use",
+                    "kz_spear_2d_first_person_attack": "animation.kz_spear_2d_player.first_attack",
+                    "kz_spear_2d_first_person_controller": "controller.animation.kz_spear_2d_player.first",
+                    "kz_spear_2d_third_person_hold": "animation.kz_spear_2d_player.third_hold",
+                    "kz_spear_2d_third_person_use": "animation.kz_spear_2d_player.third_use",
+                    "kz_spear_2d_third_person_attack": "animation.kz_spear_2d_player.third_attack",
+                    "kz_spear_2d_third_person_controller": "controller.animation.kz_spear_2d_player.third",
+                    "crossbow_hold": "animation.player.crossbow_hold",
+                    "crossbow_controller": "controller.animation.player.crossbow",
+                    "shield_block_main_hand": "animation.player.shield_block_main_hand",
+                    "shield_block_off_hand": "animation.player.shield_block_off_hand",
+                    "blink": "controller.animation.persona.blink",
+                    "tooting_goat_horn": "animation.humanoid.tooting_goat_horn",
+                    "holding_brush": "animation.humanoid.holding_brush",
+                    "brushing": "animation.humanoid.brushing",
+                    "first_person_breathing_bob": "animation.player.first_person.breathing_bob"
+                },
+                "render_controllers": [
+                    { "controller.render.player.first_person_spectator": "variable.is_first_person && query.is_spectator" },
+                    { "controller.render.player.third_person_spectator": "!variable.is_first_person && !variable.map_face_icon && query.is_spectator" },
+                    { "controller.render.player.first_person": "variable.is_first_person && !query.is_spectator" },
+                    { "controller.render.player.third_person": "!variable.is_first_person && !variable.map_face_icon && !query.is_spectator" },
+                    { "controller.render.player.map": "variable.map_face_icon" }
+                ],
+                "enable_attachables": true
+            }
+        }
+    }"#).expect("valid player_entity JSON");
+
+    vec![
+        ("models/entity/kz_spear_2d.geo.json".into(), spear_geo),
+        ("render_controllers/kz_spear_2d.render_controllers.json".into(), spear_rc),
+        ("animations/kz_spear_2d.held.json".into(), held_anims),
+        ("animation_controllers/kz_spear_2d.held.json".into(), held_ac),
+        ("animations/kz_spear_2d.player.json".into(), player_anims),
+        ("animation_controllers/kz_spear_2d.player.json".into(), player_ac),
+        ("entity/player.entity.json".into(), player_entity),
+    ]
 }
 
 fn r4(v: f32) -> f64 {

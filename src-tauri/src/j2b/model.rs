@@ -126,6 +126,7 @@ pub fn resolve_model_by_ref(
         handheld_hint: None,
         inline_textures: BTreeMap::new(),
         inline_parent: None,
+        is_chest_glider: false,
     };
     resolve_item_model(vfs, &dummy, sprite_aliases)
 }
