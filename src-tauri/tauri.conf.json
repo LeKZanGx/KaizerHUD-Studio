@@ -39,10 +39,8 @@
       "icons/icon.ico",
       "icons/icon.png"
     ],
-    "linux": {
-      "appimage": {
-        "bundleMediaFramework": false
-      }
+    "macOS": {
+      "signingIdentity": "-"
     }
   },
   "plugins": {
