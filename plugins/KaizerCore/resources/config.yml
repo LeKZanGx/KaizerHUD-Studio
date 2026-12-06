@@ -59,6 +59,11 @@ bedrock:
   # Universal ITEM_DISPLAY furniture/cosmetic bridge for Bedrock (works with IA, Nexo, Oraxen, CraftEngine, etc.).
   # Auto-yields if CraftEngine Bedrock Extension or GeyserDisplayEntity is already loaded on Geyser.
   display-bridge: true
+  display-debug: false
+  # Custom 2D, animated, and 3D Elytra bridge for Bedrock (reads kaizer_elytras.json from J2B packs
+  # and syncs `kaizer:elytra` on `minecraft:player` via KaizerExtension 1.0.2+ so custom Elytras render
+  # in F5, inventory preview, and other players' views while keeping 100% native Bedrock gliding).
+  custom-elytras: true
   auto-detect-conflicts: true
   # Keep custom thrown tridents visible to Bedrock (Geyser) players when Java item plugins hide
   # the thrown trident entity to replace it with an ITEM_DISPLAY (which Geyser does not render yet).

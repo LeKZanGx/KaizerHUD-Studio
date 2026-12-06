@@ -2,6 +2,34 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.1.7 (2026-12-06)
+
+### English
+- Update **`KaizerCore-1.0.7.jar`** and **`KaizerExtension-1.0.2.jar`** to match `KaizerHUD Studio 1.1.7`
+- **Custom Elytra System (2D Static, 2D Animated & 3D Animated Chest Gliders + Custom Chest-Slot Icon UI)**:
+  - **J2B Elytra Pipeline (`attachable.rs`, `geometry.rs`, `model.rs`, `parsers.rs`, `mod.rs`)**: detects custom chest gliders (`is_chest_glider` / `minecraft:elytra` & `equippable` gliders), compiles 2D static, 2D animated (`mcmeta` flipbook), and full 3D animated wing geometries attached directly to `minecraft:player` with zero vanilla gray Elytra overlap, emits `kaizer_elytras.json` + Bedrock chest-slot JSON UI override so custom Elytra icons appear correctly inside the equipped chest armor slot.
+  - **KaizerExtension 1.0.2 (`ElytraPropertyRegistrar`) + KaizerCore 1.0.7 (`BedrockElytraBridge`)**: registers `kaizer:elytra` on `minecraft:player` via official Geyser 2.12+ APIs and syncs each player's equipped custom Elytra across F5, inventory preview, and other players while keeping 100% native Bedrock gliding physics.
+- **Pure-RP 2D Custom Spear Animations (Zero Extension Required)**:
+  - **J2B Spear Pipeline (`attachable.rs`, `mappings.rs`, `mod.rs`)**: generates pure resource-pack Bedrock 2D custom spear attachables, animations, and conditional `player.animation_controllers.json` (`has_2d_spears`) supporting full hold pose, left-click jab/stab, and right-click hold spin/charge/sway/lower/raise-back.
+  - Emits Geyser V2 `minecraft:consumable` (`consume_seconds: 1000.0`, `animation: "none"`) + `minecraft:use_effects` (`speed_multiplier: 1.0`) alongside `minecraft:kinetic_weapon` so Bedrock right-click charge & sprint-jousting trigger natively on Geyser 2.12+ with zero eating animation/sound and no extension needed.
+- **CraftEngine Furniture `ITEM_DISPLAY` Compatibility, 3D Spinning `type: item` Furniture & Inverted-Outline Shell Filter**:
+  - **KaizerCore 1.0.7 (`BedrockDisplayBridge`)**: preserves base `ITEM_DISPLAY` `SPAWN_ENTITY`, unspawned movement packets, and unspawned `DESTROY_ENTITIES` IDs when CraftEngine is installed (preventing `pe-encoder` from blocking CraftEngine's `FurniturePacketHandler`), so CraftEngine furniture (`bench`, `wooden_chair`, `safe`, `showcase`, `globe_base`, etc.) spawns and breaks cleanly on Bedrock.
+  - Automatically promotes CraftEngine `type: item` furniture elements (`EntityTypes.ITEM` riding an `ITEM_DISPLAY`, e.g., `default:globe_earth`) into 3D spinning & bobbing `kaizer:item_display` proxies instead of flat 2D Bedrock dropped sprites, and adds toggleable `bedrock.display-debug` (default `false`).
+  - **J2B Geometry (`geometry.rs`)**: automatically filters negative-volume inverted backface-outline cubes (`dx * dy * dz < -1e-6`) when positive geometry exists, preventing opaque Blockbench outline shells from covering inner 3D models on Bedrock.
+
+### ภาษาไทย
+- อัปเดต **`KaizerCore-1.0.7.jar`** และ **`KaizerExtension-1.0.2.jar`** ให้ตรงกับ **KaizerHUD Studio 1.1.7**
+- **ระบบ Custom Elytra ครบวงจร (2D นิ่ง, 2D อนิเมชัน, 3D อนิเมชัน + ไอคอนช่องเสื้อเกราะ)**:
+  - **J2B Elytra Pipeline (`attachable.rs`, `geometry.rs`, `model.rs`, `parsers.rs`, `mod.rs`)**: ตรวจจับ Elytra / Chest Glider อัตโนมัติ รองรับทั้งปีก 2D นิ่ง, 2D อนิเมชัน (`mcmeta`), และปีก 3D เต็มรูปแบบบน `minecraft:player` แบบไม่ซ้อนกับปีกสีเทา Vanilla พร้อมส่งออก `kaizer_elytras.json` และ JSON UI ช่องอกให้แสดงไอคอนปีกคัสตอมในช่องสวมใส่ถูกต้อง
+  - **KaizerExtension 1.0.2 (`ElytraPropertyRegistrar`) + KaizerCore 1.0.7 (`BedrockElytraBridge`)**: ลงทะเบียน `kaizer:elytra` บนผู้เล่นผ่าน Geyser 2.12+ API แท้ และซิงก์ปีกให้เห็นครบทั้งมุมมอง F5, หน้ากระเป๋า และผู้เล่นคนอื่น โดยยังคงการร่อนแบบ Native Bedrock 100%
+- **แอนิเมชันหอก 2D Custom แบบ Pure-RP (ไม่ต้องใช้ Extension)**:
+  - **J2B Spear Pipeline (`attachable.rs`, `mappings.rs`, `mod.rs`)**: สร้างไฟล์หอก 2D คัสตอมฝั่ง Bedrock ครบทั้งท่าถือ, คลิกซ้ายแทง, และคลิกขวาค้างหมุน/ชาร์จ/แทงค้าง พร้อมเงื่อนไข `has_2d_spears` ใน `player.animation_controllers.json` ไม่รบกวนแพ็กที่ไม่มีหอก
+  - เพิ่ม Geyser V2 `components` (`minecraft:consumable` แบบ `animation: "none"` + `minecraft:use_effects` `speed_multiplier: 1.0`) เพื่อให้คลิกขวาชาร์จและพุ่งแทงทำงานได้จริงบน Geyser 2.12+ โดยไม่มีท่ากิน/เสียงกิน และไม่ต้องลง Extension เพิ่ม
+- **แก้เฟอร์นิเจอร์ CraftEngine `ITEM_DISPLAY` หาย + เฟอร์นิเจอร์ `type: item` หมุน 3D + กรองเปลือก Outline กลับด้าน**:
+  - **KaizerCore 1.0.7 (`BedrockDisplayBridge`)**: เลิกตัดแพ็กเก็ต `SPAWN_ENTITY` / เคลื่อนที่ / `DESTROY_ENTITIES` ของ `ITEM_DISPLAY` ที่ยังไม่สปอนเมื่อมี CraftEngine ทำให้ `FurniturePacketHandler` ของ CraftEngine สร้างและทุบเฟอร์นิเจอร์ (`bench`, `wooden_chair`, `safe`, `showcase`, `globe_base` ฯลฯ) บน Bedrock ได้ครบทุกชิ้น พร้อมเพิ่มตัวเลือก `bedrock.display-debug: false`
+  - ยกระดับชิ้นส่วนเฟอร์นิเจอร์แบบ `type: item` (`EntityTypes.ITEM` ที่ขี่อยู่บน `ITEM_DISPLAY` เช่นลูกโลก `default:globe_earth`) ให้แสดงเป็นโมเดล **3D หมุนและลอยขึ้นลง** ผ่าน `kaizer:item_display` แทนภาพ 2D แบนของ Bedrock
+  - **J2B Geometry (`geometry.rs`)**: กรองกล่องเส้นขอบแบบกลับด้าน (negative-volume inverted backface-outline cubes `dx * dy * dz < -1e-6`) ออกอัตโนมัติเมื่อโมเดลมีกล่องปกติอยู่ เพื่อไม่ให้เปลือก outline ทึบคลุมโมเดล 3D ด้านในบน Bedrock
+
 ## v1.1.6 (2026-12-06)
 
 ### English

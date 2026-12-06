@@ -93,6 +93,8 @@ final class BedrockDisplayBridge implements Listener {
     private static final int DISPLAY_IDX_RIGHT_ROT = 14;
     private static final int DISPLAY_IDX_VIEW_RANGE = 17;
     private static final int ITEM_DISPLAY_IDX_ITEM = 23;
+    // Java 1.21+/26.2 ItemEntity metadata index for its ItemStack:
+    private static final int ITEM_ENTITY_IDX_ITEM = 8;
     private static final double FALLBACK_HEAD_PIVOT_Y = 1.4375;
 
     // Property delta thresholds to eliminate micro-jitter packet floods (GeyserModelEngine PR #76 style)
@@ -128,9 +130,17 @@ final class BedrockDisplayBridge implements Listener {
     private volatile boolean started;
     private volatile boolean yieldedToExternalExtension;
     private volatile boolean kaizerExtensionDetected;
+    private volatile boolean craftEnginePresent;
     private volatile String detectedExternalExtension;
     private volatile ScheduledTask flushTask;
     private long flushTickCounter;
+    private final AtomicInteger debugLogBudget = new AtomicInteger(30);
+
+    private void dbg(String msg) {
+        if (plugin.bedrockDisplayDebug() && debugLogBudget.getAndDecrement() > 0) {
+            plugin.getLogger().info("[DisplayDebug] " + msg);
+        }
+    }
 
     // viewerUuid -> (sourceDisplayEntityId -> TrackedDisplay)
     private final Map<UUID, Map<Integer, TrackedDisplay>> trackedByViewer = new ConcurrentHashMap<>();
@@ -142,6 +152,37 @@ final class BedrockDisplayBridge implements Listener {
     private final Map<UUID, Map<Integer, List<Integer>>> pivotDirectRidersByViewer = new ConcurrentHashMap<>();
     // viewerUuid -> (pivotEntityId -> PivotState) for AREA_EFFECT_CLOUD / INTERACTION pivots (ModelEngine/BetterModel)
     private final Map<UUID, Map<Integer, PivotState>> pivotsByViewer = new ConcurrentHashMap<>();
+    // viewerUuid -> (itemEntityId -> PendingItem) for CraftEngine `type: item` furniture elements riding an ITEM_DISPLAY
+    private final Map<UUID, Map<Integer, PendingItem>> pendingItemsByViewer = new ConcurrentHashMap<>();
+    // viewerUuid -> set of promoted 3D spinning `type: item` furniture displays animated at 20 Hz (with distance LOD)
+    private final Map<UUID, Set<TrackedDisplay>> spinningByViewer = new ConcurrentHashMap<>();
+
+    private static final class PendingItem {
+        final int entityId;
+        volatile double baseX;
+        volatile double baseY;
+        volatile double baseZ;
+        volatile int vehicleId = -1;
+        volatile ItemStack item;
+        volatile ItemVisualKey visualKey;
+        volatile boolean promoted;
+
+        PendingItem(int entityId, double x, double y, double z) {
+            this.entityId = entityId;
+            this.baseX = x;
+            this.baseY = y;
+            this.baseZ = z;
+        }
+
+        boolean isCustomItem() {
+            ItemVisualKey k = visualKey;
+            if (k == null) return false;
+            return k.itemModel != null
+                    || k.legacyCmd != null
+                    || (k.cmdFloats != null && !k.cmdFloats.isEmpty())
+                    || (k.cmdStrings != null && !k.cmdStrings.isEmpty());
+        }
+    }
 
     private static final class PivotState {
         volatile double x;
@@ -278,6 +319,9 @@ final class BedrockDisplayBridge implements Listener {
         volatile ItemStack lastItem;
         volatile ItemVisualKey lastVisualKey;
         volatile int vehicleId = -1;
+        volatile boolean spinningItem;
+        volatile float spinBaseTy;
+        volatile float spinPhase;
 
         // Reusable buffers owned by the single-threaded flusher (zero per-tick heap allocations)
         final float[] scratchProps = new float[12];
@@ -442,6 +486,7 @@ final class BedrockDisplayBridge implements Listener {
 
     void start() {
         if (started || !CameraHook.available()) return;
+        craftEnginePresent = Bukkit.getPluginManager().getPlugin("CraftEngine") != null;
         detectSiblingExtensions();
         Bukkit.getPluginManager().registerEvents(this, plugin);
         try {
@@ -476,6 +521,8 @@ final class BedrockDisplayBridge implements Listener {
         vehiclePassengersByViewer.clear();
         pivotDirectRidersByViewer.clear();
         pivotsByViewer.clear();
+        pendingItemsByViewer.clear();
+        spinningByViewer.clear();
     }
 
     boolean active() {
@@ -498,8 +545,30 @@ final class BedrockDisplayBridge implements Listener {
     }
 
     private void flushDirtyTransforms() {
-        if (!active() || dirtyByViewer.isEmpty()) return;
+        if (!active()) return;
         flushTickCounter++;
+
+        // Advance smooth 3D spin + gentle vertical bob for promoted `type: item` furniture (e.g. CraftEngine globe_earth)
+        if (!spinningByViewer.isEmpty()) {
+            for (Map.Entry<UUID, Set<TrackedDisplay>> se : spinningByViewer.entrySet()) {
+                Set<TrackedDisplay> set = se.getValue();
+                if (set.isEmpty()) continue;
+                UUID uuid = se.getKey();
+                for (TrackedDisplay td : set) {
+                    if (td.destroyed) {
+                        set.remove(td);
+                        continue;
+                    }
+                    if (!td.spawned) continue;
+                    td.yaw = (td.yaw + 3.0f) % 360.0f;
+                    td.ty = td.spinBaseTy + (float) Math.sin(flushTickCounter * 0.1 + td.spinPhase) * 0.05f;
+                    td.transformDirty = true;
+                    markDirty(uuid, td);
+                }
+            }
+        }
+
+        if (dirtyByViewer.isEmpty()) return;
         GeyserApi api;
         try {
             api = GeyserApi.api();
@@ -551,6 +620,12 @@ final class BedrockDisplayBridge implements Listener {
                 td.tintDirty = false;
                 boolean pushed = GeyserHook.pushDelta(conn, td);
                 if (pushed) {
+                    if (td.retryTicks > 0 || plugin.bedrockDisplayDebug()) {
+                        GeyserEntity ge = conn.entities().byJavaId(td.proxyId);
+                        dbg("PUSH_OK proxy=" + td.proxyId + " def=" + (ge != null ? ge.definition().identifier() : "null")
+                                + " props=(" + td.lastProps[0] + "," + td.lastProps[1] + "," + td.lastProps[2]
+                                + ") scale=(" + td.lastProps[6] + "," + td.lastProps[7] + "," + td.lastProps[8] + ")");
+                    }
                     td.retryTicks = 0;
                     dirtySet.remove(td);
                     if (td.transformDirty || td.tintDirty) {
@@ -559,6 +634,7 @@ final class BedrockDisplayBridge implements Listener {
                 } else {
                     // Entity not yet registered in Geyser cache right after spawn — retry on next tick
                     if (++td.retryTicks > MAX_SPAWN_RETRY_TICKS) {
+                        dbg("PUSH_TIMEOUT proxy=" + td.proxyId + " (entity never appeared in Geyser cache!)");
                         dirtySet.remove(td);
                     }
                 }
@@ -588,6 +664,8 @@ final class BedrockDisplayBridge implements Listener {
         vehiclePassengersByViewer.remove(id);
         pivotDirectRidersByViewer.remove(id);
         pivotsByViewer.remove(id);
+        pendingItemsByViewer.remove(id);
+        spinningByViewer.remove(id);
     }
 
     private void detectSiblingExtensions() {
@@ -796,6 +874,12 @@ final class BedrockDisplayBridge implements Listener {
                         .put(id, new PivotState(pos.getX(), pos.getY(), pos.getZ(), et == EntityTypes.AREA_EFFECT_CLOUD));
                 return;
             }
+            if (et == EntityTypes.ITEM) {
+                bridge.pendingItemsByViewer
+                        .computeIfAbsent(uuid, k -> new ConcurrentHashMap<>())
+                        .put(id, new PendingItem(id, pos.getX(), pos.getY(), pos.getZ()));
+                return;
+            }
             if (et != EntityTypes.ITEM_DISPLAY) return;
 
             TrackedDisplay td = new TrackedDisplay(
@@ -806,8 +890,17 @@ final class BedrockDisplayBridge implements Listener {
             bridge.trackedByViewer
                     .computeIfAbsent(uuid, k -> new ConcurrentHashMap<>())
                     .put(id, td);
-            // Suppress vanilla Geyser DisplayBaseEntity spawn — we render via our `kaizer:item_display` proxy
-            event.setCancelled(true);
+            bridge.dbg("SPAWN src=" + id + " proxy=" + td.proxyId
+                    + " pos=(" + String.format("%.2f,%.2f,%.2f", pos.getX(), pos.getY(), pos.getZ())
+                    + ") yaw=" + pkt.getYaw() + " ext=" + bridge.hasKaizerExtension());
+            // Suppress vanilla Geyser DisplayBaseEntity spawn when CraftEngine is absent.
+            // When CraftEngine is installed, its downstream `craftengine_encoder` triggers
+            // `FurniturePacketHandler.synchronize(player)` when it sees the base `ITEM_DISPLAY`
+            // spawn packet (and cancels the base entity itself via `hide-base-entity: true`), so
+            // cancelling `SPAWN_ENTITY` here would prevent CraftEngine furniture from ever spawning!
+            if (!bridge.craftEnginePresent) {
+                event.setCancelled(true);
+            }
         }
 
         private static void handleMetadata(
@@ -816,10 +909,29 @@ final class BedrockDisplayBridge implements Listener {
                 UUID uuid,
                 PacketSendEvent event
         ) {
+            WrapperPlayServerEntityMetadata pkt = new WrapperPlayServerEntityMetadata(event);
+            int eid = pkt.getEntityId();
+
+            // Check if this is a CraftEngine `type: item` furniture element (EntityTypes.ITEM)
+            Map<Integer, PendingItem> pendingMap = bridge.pendingItemsByViewer.get(uuid);
+            PendingItem pi = pendingMap != null ? pendingMap.get(eid) : null;
+            if (pi != null) {
+                for (EntityData<?> data : pkt.getEntityMetadata()) {
+                    if (data.getIndex() == ITEM_ENTITY_IDX_ITEM && data.getValue() instanceof ItemStack stack) {
+                        pi.item = stack;
+                        pi.visualKey = ItemVisualKey.of(stack);
+                    }
+                }
+                if (pi.vehicleId >= 0 && !pi.promoted && pi.isCustomItem()) {
+                    event.setCancelled(true);
+                    promotePendingItem(bridge, user, uuid, pi);
+                }
+                return;
+            }
+
             Map<Integer, TrackedDisplay> map = bridge.trackedByViewer.get(uuid);
             if (map == null || map.isEmpty()) return;
-            WrapperPlayServerEntityMetadata pkt = new WrapperPlayServerEntityMetadata(event);
-            TrackedDisplay td = map.get(pkt.getEntityId());
+            TrackedDisplay td = map.get(eid);
             if (td == null) return;
 
             // Cancel original Java ITEM_DISPLAY metadata so Geyser does zero redundant work
@@ -896,6 +1008,13 @@ final class BedrockDisplayBridge implements Listener {
 
             boolean customEntity = bridge.hasKaizerExtension();
             boolean shouldShow = td.visible && td.lastItem != null && !td.lastItem.isEmpty();
+            bridge.dbg("META src=" + pkt.getEntityId() + " proxy=" + td.proxyId
+                    + " entries=" + pkt.getEntityMetadata().size()
+                    + " show=" + shouldShow + " vis=" + td.visible
+                    + " item=" + (td.lastItem != null ? td.lastItem.getType() : "null")
+                    + " model=" + (td.lastVisualKey != null ? td.lastVisualKey.itemModel : "null")
+                    + " cmd=" + (td.lastVisualKey != null ? td.lastVisualKey.legacyCmd : "null")
+                    + " t=(" + td.tx + "," + td.ty + "," + td.tz + ") s=(" + td.sx + "," + td.sy + "," + td.sz + ")");
 
             if (!shouldShow) {
                 if (td.spawned && td.equipped) {
@@ -960,6 +1079,77 @@ final class BedrockDisplayBridge implements Listener {
             }
         }
 
+        /**
+         * Promote a CraftEngine {@code type: item} furniture element (a dropped {@code minecraft:item}
+         * riding an {@code item_display} vehicle, e.g. {@code default:globe_earth}) into a 3D spinning,
+         * bobbing {@code kaizer:item_display} proxy because Bedrock renders dropped custom items as
+         * 2D flat sprites rather than their 3D attachable models.
+         */
+        private static void promotePendingItem(
+                BedrockDisplayBridge bridge,
+                User user,
+                UUID uuid,
+                PendingItem pi
+        ) {
+            if (pi.promoted || pi.item == null || pi.item.isEmpty()) return;
+            pi.promoted = true;
+
+            // Remove the vanilla 2D dropped-item entity on Bedrock
+            user.writePacketSilently(new WrapperPlayServerDestroyEntities(pi.entityId));
+
+            boolean customEntity = bridge.hasKaizerExtension();
+            TrackedDisplay td = new TrackedDisplay(nextProxyId(), pi.baseX, pi.baseY, pi.baseZ, 0.0f);
+            td.spinningItem = true;
+            td.spinBaseTy = 0.08f;
+            td.spinPhase = (float) ((pi.entityId * 1.37) % (Math.PI * 2.0));
+            td.ty = td.spinBaseTy;
+            td.sx = 0.85f;
+            td.sy = 0.85f;
+            td.sz = 0.85f;
+            td.lastItem = pi.item;
+            td.lastVisualKey = pi.visualKey;
+            td.tintPacked = packTint(extractTintRgb(pi.item));
+            td.spawned = true;
+            td.equipped = true;
+
+            double px = td.baseX;
+            double py = customEntity ? td.baseY : td.baseY + td.ty - FALLBACK_HEAD_PIVOT_Y;
+            double pz = td.baseZ;
+            td.sentX = px;
+            td.sentY = py;
+            td.sentZ = pz;
+
+            var peLoc = new com.github.retrooper.packetevents.protocol.world.Location(px, py, pz, 0.0f, 0.0f);
+            user.writePacketSilently(new WrapperPlayServerSpawnEntity(
+                    td.proxyId, td.proxyUuid, EntityTypes.ARMOR_STAND, peLoc, 0.0f, 0, new Vector3d()
+            ));
+            byte flags = customEntity ? (byte) 0 : ENTITY_FLAG_INVISIBLE;
+            user.writePacketSilently(new WrapperPlayServerEntityMetadata(td.proxyId, List.of(
+                    new EntityData<>(IDX_FLAGS, EntityDataTypes.BYTE, flags),
+                    new EntityData<>(IDX_SILENT, EntityDataTypes.BOOLEAN, true),
+                    new EntityData<>(IDX_NO_GRAVITY, EntityDataTypes.BOOLEAN, true),
+                    new EntityData<>(IDX_ARMOR_STAND_FLAGS, EntityDataTypes.BYTE, ARMOR_STAND_MARKER_FLAGS)
+            )));
+            user.writePacketSilently(new WrapperPlayServerEntityHeadLook(td.proxyId, 0.0f));
+            user.writePacketSilently(new WrapperPlayServerEntityEquipment(
+                    td.proxyId,
+                    List.of(new Equipment(EquipmentSlot.MAIN_HAND, td.lastItem))
+            ));
+            user.flushPackets();
+
+            bridge.trackedByViewer
+                    .computeIfAbsent(uuid, k -> new ConcurrentHashMap<>())
+                    .put(pi.entityId, td);
+            bridge.spinningByViewer
+                    .computeIfAbsent(uuid, k -> ConcurrentHashMap.newKeySet())
+                    .add(td);
+            td.transformDirty = true;
+            if (td.tintPacked != 0) td.tintDirty = true;
+            bridge.markDirty(uuid, td);
+            bridge.dbg("PROMOTE_ITEM src=" + pi.entityId + " veh=" + pi.vehicleId
+                    + " proxy=" + td.proxyId + " model=" + (pi.visualKey != null ? pi.visualKey.itemModel : "null"));
+        }
+
         private static void handleSetPassengers(
                 BedrockDisplayBridge bridge,
                 User user,
@@ -973,6 +1163,35 @@ final class BedrockDisplayBridge implements Listener {
             Map<Integer, PivotState> pivots = bridge.pivotsByViewer.get(uuid);
             PivotState pivot = pivots != null ? pivots.get(vehicleId) : null;
             Map<Integer, TrackedDisplay> map = bridge.trackedByViewer.get(uuid);
+            Map<Integer, PendingItem> pendingMap = bridge.pendingItemsByViewer.get(uuid);
+
+            // Detect CraftEngine `type: item` furniture elements (EntityTypes.ITEM mounted on an ITEM_DISPLAY)
+            TrackedDisplay vehicleDisplay = map != null ? map.get(vehicleId) : null;
+            if (vehicleDisplay != null && pendingMap != null && rawPassengers != null && rawPassengers.length > 0) {
+                boolean promotedAll = true;
+                boolean matchedAny = false;
+                for (int pid : rawPassengers) {
+                    PendingItem pi = pendingMap.get(pid);
+                    if (pi != null) {
+                        matchedAny = true;
+                        pi.vehicleId = vehicleId;
+                        pi.baseX = vehicleDisplay.baseX;
+                        pi.baseY = vehicleDisplay.baseY;
+                        pi.baseZ = vehicleDisplay.baseZ;
+                        if (!pi.promoted && pi.isCustomItem()) {
+                            promotePendingItem(bridge, user, uuid, pi);
+                        } else if (!pi.promoted) {
+                            promotedAll = false;
+                        }
+                    } else {
+                        promotedAll = false;
+                    }
+                }
+                if (matchedAny) {
+                    if (promotedAll) event.setCancelled(true);
+                    return;
+                }
+            }
 
             if ((map == null || map.isEmpty()) && pivot == null) return;
 
@@ -1205,7 +1424,7 @@ final class BedrockDisplayBridge implements Listener {
             if (map == null || map.isEmpty()) return;
             TrackedDisplay td = map.get(id);
             if (td == null) return;
-            event.setCancelled(true);
+            if (!bridge.craftEnginePresent || td.spawned) event.setCancelled(true);
             td.baseX = pos.getX();
             td.baseY = pos.getY();
             td.baseZ = pos.getZ();
@@ -1234,7 +1453,7 @@ final class BedrockDisplayBridge implements Listener {
             if (map == null || map.isEmpty()) return;
             TrackedDisplay td = map.get(id);
             if (td == null) return;
-            event.setCancelled(true);
+            if (!bridge.craftEnginePresent || td.spawned) event.setCancelled(true);
             td.baseX = pos.getX();
             td.baseY = pos.getY();
             td.baseZ = pos.getZ();
@@ -1266,7 +1485,7 @@ final class BedrockDisplayBridge implements Listener {
             if (map == null || map.isEmpty()) return;
             TrackedDisplay td = map.get(id);
             if (td == null) return;
-            event.setCancelled(true);
+            if (!bridge.craftEnginePresent || td.spawned) event.setCancelled(true);
             td.baseX += pkt.getDeltaX();
             td.baseY += pkt.getDeltaY();
             td.baseZ += pkt.getDeltaZ();
@@ -1296,7 +1515,7 @@ final class BedrockDisplayBridge implements Listener {
             if (map == null || map.isEmpty()) return;
             TrackedDisplay td = map.get(id);
             if (td == null) return;
-            event.setCancelled(true);
+            if (!bridge.craftEnginePresent || td.spawned) event.setCancelled(true);
             td.baseX += pkt.getDeltaX();
             td.baseY += pkt.getDeltaY();
             td.baseZ += pkt.getDeltaZ();
@@ -1311,7 +1530,9 @@ final class BedrockDisplayBridge implements Listener {
             Map<Integer, PivotState> pivots = bridge.pivotsByViewer.get(uuid);
             Map<Integer, List<Integer>> vehMap = bridge.vehiclePassengersByViewer.get(uuid);
             Map<Integer, List<Integer>> directMap = bridge.pivotDirectRidersByViewer.get(uuid);
+            Map<Integer, PendingItem> pendingMap = bridge.pendingItemsByViewer.get(uuid);
             Set<TrackedDisplay> dirtySet = bridge.dirtyByViewer.get(uuid);
+            Set<TrackedDisplay> spinSet = bridge.spinningByViewer.get(uuid);
 
             int[] origIds = pkt.getEntityIds();
             List<Integer> toDestroyProxies = null;
@@ -1324,19 +1545,26 @@ final class BedrockDisplayBridge implements Listener {
                 if (pivots != null) pivots.remove(id);
                 if (vehMap != null) vehMap.remove(id);
                 if (directMap != null) directMap.remove(id);
+                if (pendingMap != null) pendingMap.remove(id);
                 TrackedDisplay td = map != null ? map.remove(id) : null;
                 if (td != null) {
                     td.destroyed = true;
                     if (dirtySet != null) dirtySet.remove(td);
+                    if (spinSet != null) spinSet.remove(td);
                     if (td.spawned) {
                         if (toDestroyProxies == null) toDestroyProxies = new ArrayList<>();
                         toDestroyProxies.add(td.proxyId);
                     }
-                    if (!strippedAny) {
-                        strippedAny = true;
-                        remaining = new int[origIds.length - 1];
-                        System.arraycopy(origIds, 0, remaining, 0, i);
-                        remCount = i;
+                    // Keep unspawned CraftEngine base entities in DESTROY_ENTITIES so CraftEngine cleans up furniture!
+                    if (!bridge.craftEnginePresent || td.spawned) {
+                        if (!strippedAny) {
+                            strippedAny = true;
+                            remaining = new int[origIds.length - 1];
+                            System.arraycopy(origIds, 0, remaining, 0, i);
+                            remCount = i;
+                        }
+                    } else if (strippedAny) {
+                        remaining[remCount++] = id;
                     }
                 } else if (strippedAny) {
                     remaining[remCount++] = id;

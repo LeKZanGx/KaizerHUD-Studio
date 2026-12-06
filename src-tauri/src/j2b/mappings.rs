@@ -10,10 +10,30 @@ pub struct MappingEntryInput<'a> {
     pub icon_key: &'a str,
     pub is_handheld: bool,
     pub is_armor: bool,
+    pub is_3d: bool,
     /// Strip inherited `minecraft:equippable` (e.g. 3D wings/cosmetics placed on `minecraft:elytra`
     /// without a flat wings layer) so Bedrock renders the 3D attachable in mainhand/offhand
     /// instead of falling back to a flat 2D wearable icon!
     pub strip_wearable: bool,
+}
+
+fn spear_tier_tag(base_item: &str) -> &'static str {
+    let b = base_item.to_ascii_lowercase();
+    if b.contains("wooden") {
+        "kaizer:spear_wooden"
+    } else if b.contains("stone") {
+        "kaizer:spear_stone"
+    } else if b.contains("copper") {
+        "kaizer:spear_copper"
+    } else if b.contains("iron") {
+        "kaizer:spear_iron"
+    } else if b.contains("golden") || b.contains("gold") {
+        "kaizer:spear_golden"
+    } else if b.contains("diamond") {
+        "kaizer:spear_diamond"
+    } else {
+        "kaizer:spear_netherite"
+    }
 }
 
 /// Build `geyser_item_mappings.json` (format_version 2 or legacy format_version "1").
@@ -105,7 +125,18 @@ fn build_v2(namespace: &str, entries: &[MappingEntryInput<'_>]) -> Value {
         if e.is_armor {
             bedrock_opts.insert("tags".into(), json!(["minecraft:is_armor"]));
         } else if e.item.kind == ItemKind::Spear {
-            bedrock_opts.insert("tags".into(), json!(["minecraft:is_spear"]));
+            let tier_tag = spear_tier_tag(&e.item.base_item);
+            if e.is_3d {
+                bedrock_opts.insert(
+                    "tags".into(),
+                    json!(["minecraft:is_spear", "kaizer:custom_spear", tier_tag]),
+                );
+            } else {
+                bedrock_opts.insert(
+                    "tags".into(),
+                    json!(["minecraft:is_spear", "kaizer:spear_2d", tier_tag]),
+                );
+            }
         }
 
         // Build modern Geyser V2 predicates (no deprecated `type: "legacy"` / top-level `custom_model_data`!)
@@ -182,6 +213,23 @@ fn build_v2(namespace: &str, entries: &[MappingEntryInput<'_>]) -> Value {
                 json!({
                     "minecraft:equippable": {
                         "slot": slot.bedrock_slot_name()
+                    }
+                }),
+            );
+        } else if e.item.kind == ItemKind::Spear {
+            // Geyser 2.12+ emits `minecraft:kinetic_weapon` without `minecraft:use_modifiers` unless
+            // a consumable/chargeable/throwable component is present; without `use_modifiers`, Bedrock
+            // ignores right-click hold on custom spears. `animation: "none"` + `speed_multiplier: 1.0`
+            // enables full right-click hold & sprint-jousting with zero eating animation/sound.
+            def.insert(
+                "components".into(),
+                json!({
+                    "minecraft:consumable": {
+                        "consume_seconds": 1000.0,
+                        "animation": "none"
+                    },
+                    "minecraft:use_effects": {
+                        "speed_multiplier": 1.0
                     }
                 }),
             );

@@ -230,6 +230,10 @@ pub struct DiscoveredItem {
     pub inline_textures: BTreeMap<String, String>,
     /// Optional inline parent model for synthetic models
     pub inline_parent: Option<String>,
+    /// Whether this item functions as a chest-slot gliding Elytra (`minecraft:elytra` without a non-chest
+    /// `equippable.slot` override, or any item with `glider` + `equippable.slot: chest`).
+    #[serde(default)]
+    pub is_chest_glider: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

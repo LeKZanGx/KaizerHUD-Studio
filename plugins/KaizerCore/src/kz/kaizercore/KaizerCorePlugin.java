@@ -58,6 +58,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     private BedrockMoreRows moreRows;
     private BedrockDisplayBridge displayBridge;
     private BedrockModelBridge modelBridge;
+    private BedrockElytraBridge elytraBridge;
     private BedrockHex bedrockHex;
     private LiveSync liveSync;
     private Hud hud;
@@ -103,6 +104,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     private volatile double cfgBedrockTridentYOffset = 2.55;
     private volatile double cfgBedrockTridentBackOffset = 0.85;
     private volatile boolean cfgBedrockTridentDebug = false;
+    private volatile boolean cfgBedrockDisplayDebug = false;
 
     private static final Pattern MATH_EXPR = Pattern.compile("\\{([A-Za-z0-9_.\\-]+)\\s*([+\\-*/])\\s*([A-Za-z0-9_.\\-]+)\\}");
     private static final Pattern VAR_TOKEN = Pattern.compile("\\{([A-Za-z0-9_.\\-]+)\\}");
@@ -155,6 +157,10 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         if (Bukkit.getPluginManager().isPluginEnabled("floodgate") || Bukkit.getPluginManager().isPluginEnabled("Geyser-Spigot")) {
             bedrock = new BedrockMenus(this);
             GeyserPacks.warnDuplicates(this);
+            if (bedrock.available()) {
+                elytraBridge = new BedrockElytraBridge(this);
+                elytraBridge.start();
+            }
             if (bedrock.available() && CameraHook.available()) {
                 tridentFix = new BedrockTridentFix(this);
                 tridentFix.start();
@@ -230,6 +236,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         if (moreRows != null) { moreRows.stop(); moreRows = null; }
         if (displayBridge != null) { displayBridge.stop(); displayBridge = null; }
         if (modelBridge != null) { modelBridge.stop(); modelBridge = null; }
+        if (elytraBridge != null) { elytraBridge.stop(); elytraBridge = null; }
         if (bedrockHex != null) { bedrockHex.stop(); bedrockHex = null; }
         CameraHook.shutdown();
         navHistory.clear();
@@ -268,6 +275,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         cfgBedrockTridentYOffset = c.getDouble("bedrock.trident-y-offset", 2.55);
         cfgBedrockTridentBackOffset = c.getDouble("bedrock.trident-back-offset", 0.85);
         cfgBedrockTridentDebug = c.getBoolean("bedrock.trident-debug", false);
+        cfgBedrockDisplayDebug = c.getBoolean("bedrock.display-debug", false);
     }
 
     int reloadAll() {
@@ -390,6 +398,10 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
 
     boolean bedrockTridentDebug() {
         return cfgBedrockTridentDebug;
+    }
+
+    boolean bedrockDisplayDebug() {
+        return cfgBedrockDisplayDebug;
     }
 
     void setBedrockTridentOffsets(double yOffset, double backOffset, boolean debug) {

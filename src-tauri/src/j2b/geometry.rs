@@ -48,6 +48,211 @@ pub fn build_3d_geometry(
     }
 }
 
+/// Scale and shift every cube's `origin`, `size`, and optional `pivot` around `[0, 8, 0]` by `scale`,
+/// then translate by `delta` (all in Bedrock pixel units).
+fn transform_compiled_cubes(cubes: &mut [Value], scale: [f64; 3], delta: [f64; 3]) {
+    const CENTER: [f64; 3] = [0.0, 8.0, 0.0];
+    for cube in cubes.iter_mut() {
+        let Some(obj) = cube.as_object_mut() else { continue };
+        let scaled_size = if let Some(sarr) = obj.get("size").and_then(|v| v.as_array()) {
+            if sarr.len() == 3 {
+                Some([
+                    sarr[0].as_f64().unwrap_or(0.0) * scale[0],
+                    sarr[1].as_f64().unwrap_or(0.0) * scale[1],
+                    sarr[2].as_f64().unwrap_or(0.0) * scale[2],
+                ])
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if let Some(arr) = obj.get_mut("origin").and_then(|v| v.as_array_mut()) {
+            if arr.len() == 3 {
+                for i in 0..3 {
+                    if let Some(n) = arr[i].as_f64() {
+                        let v = (n - CENTER[i]) * scale[i] + CENTER[i] + delta[i];
+                        arr[i] = json!(round4(v as f32));
+                    }
+                }
+            }
+        }
+        if let Some(ss) = scaled_size {
+            obj.insert(
+                "size".into(),
+                json!([round4(ss[0] as f32), round4(ss[1] as f32), round4(ss[2] as f32)]),
+            );
+        }
+        if let Some(arr) = obj.get_mut("pivot").and_then(|v| v.as_array_mut()) {
+            if arr.len() == 3 {
+                for i in 0..3 {
+                    if let Some(n) = arr[i].as_f64() {
+                        let v = (n - CENTER[i]) * scale[i] + CENTER[i] + delta[i];
+                        arr[i] = json!(round4(v as f32));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Compile a 3D Java `ResolvedModel` as a chest-worn Bedrock Elytra geometry bound to the player's
+/// `body` bone.
+///
+/// When the model authors a back-mounted `display.head` transform (standard for 3D wings packs like
+/// CraftEngine / ItemsAdder / Nexo where `head.translation[2] > 2.0`), converts Java's exact
+/// head-item space (`0.625` head scale centered at `[0, 28, 0]`) directly onto `body` so the 3D
+/// wings sit at the exact artist-intended height, depth, and scale behind the player's back.
+/// Otherwise places the model cleanly behind the torso at `[0, 18, max(2.5, 2.0 - min_z)]`.
+pub fn build_3d_elytra_geometry(
+    namespace: &str,
+    geo_key: &str,
+    model: &ResolvedModel,
+    sheet: Option<&ModelTextureSheet>,
+) -> BuiltGeometry {
+    let identifier = format!("geometry.{}.{}", namespace, geo_key);
+    let (tex_w, tex_h) = sheet.map(|s| (s.width, s.height)).unwrap_or((16, 16));
+    let mut compiled = compile_cubes(
+        &model.elements,
+        |tex_ref, face_uv| {
+            let rect = sheet.and_then(|s| s.sprites.get(tex_ref));
+            map_uv_to_sheet(face_uv, rect)
+        },
+        |_| true,
+    );
+
+    // Derive back-mount scale, shift, and optional rotation from `display.head` if back-mounted,
+    // otherwise auto-position behind the torso (`z >= +2.0`) so wings never clip into the chest.
+    let (scale, back_delta, head_rot) = if let Some(ht) = model.display.head.as_ref() {
+        if ht.translation[2] > 2.0 {
+            const HEAD_BASE: f64 = 0.625;
+            let sx = (ht.scale[0] as f64 * HEAD_BASE).clamp(0.1, 4.0);
+            let sy = (ht.scale[1] as f64 * HEAD_BASE).clamp(0.1, 4.0);
+            let sz = (ht.scale[2] as f64 * HEAD_BASE).clamp(0.1, 4.0);
+            // Java head item center is `[0, 28, 0]`, whereas our compiled model center is `[0, 8, 0]`
+            let dx = -(ht.translation[0] as f64) * HEAD_BASE;
+            let dy = 20.0 + (ht.translation[1] as f64) * HEAD_BASE;
+            let dz = (ht.translation[2] as f64) * HEAD_BASE;
+            let rot = [-ht.rotation[0] as f64, -ht.rotation[1] as f64, ht.rotation[2] as f64];
+            ([sx, sy, sz], [dx, dy, dz], rot)
+        } else {
+            ([1.0, 1.0, 1.0], [0.0, 10.0, 2.5], [0.0, 0.0, 0.0])
+        }
+    } else {
+        let min_z = model
+            .elements
+            .iter()
+            .map(|e| e.from[2].min(e.to[2]) as f64 - 8.0)
+            .fold(f64::INFINITY, f64::min);
+        let dz = if min_z.is_finite() {
+            (2.0 - min_z).clamp(2.5, 10.0)
+        } else {
+            2.5
+        };
+        ([1.0, 1.0, 1.0], [0.0, 10.0, dz], [0.0, 0.0, 0.0])
+    };
+
+    transform_compiled_cubes(&mut compiled.base_cubes, scale, back_delta);
+
+    let ew_pivot = [
+        round4(back_delta[0] as f32),
+        round4((8.0 + back_delta[1]) as f32),
+        round4(back_delta[2] as f32),
+    ];
+
+    let mut bone_ew = Map::new();
+    bone_ew.insert("name".into(), json!("kz_ew"));
+    bone_ew.insert("parent".into(), json!("body"));
+    bone_ew.insert("pivot".into(), json!(ew_pivot));
+    if head_rot[0].abs() > 1e-4 || head_rot[1].abs() > 1e-4 || head_rot[2].abs() > 1e-4 {
+        bone_ew.insert(
+            "rotation".into(),
+            json!([
+                round4(head_rot[0] as f32),
+                round4(head_rot[1] as f32),
+                round4(head_rot[2] as f32)
+            ]),
+        );
+    }
+    if !compiled.base_cubes.is_empty() {
+        bone_ew.insert("cubes".into(), Value::Array(compiled.base_cubes));
+    }
+
+    // Armor/Elytra attachable geometries auto-bind bones named `body` directly to the player's
+    // torso without a `binding` field (unquoted `"binding": "body"` is invalid Molang in 1.21.0!).
+    let mut bones = vec![
+        json!({
+            "name": "body",
+            "pivot": [0.0, 24.0, 0.0]
+        }),
+        Value::Object(bone_ew),
+    ];
+
+    for (gidx, mut group) in compiled.sub_groups.into_iter().enumerate() {
+        if group.cubes.is_empty() {
+            continue;
+        }
+        transform_compiled_cubes(&mut group.cubes, scale, back_delta);
+        let sub_pivot = [
+            round4((group.shift[0] as f64 * scale[0] + back_delta[0]) as f32),
+            round4((8.0 + group.shift[1] as f64 * scale[1] + back_delta[1]) as f32),
+            round4((group.shift[2] as f64 * scale[2] + back_delta[2]) as f32),
+        ];
+        let mut axes: Vec<(&str, [f64; 3])> = Vec::with_capacity(3);
+        if group.java_rot[0].abs() > 1e-4 {
+            axes.push(("x", [round4(-group.java_rot[0]), 0.0, 0.0]));
+        }
+        if group.java_rot[1].abs() > 1e-4 {
+            axes.push(("y", [0.0, round4(-group.java_rot[1]), 0.0]));
+        }
+        if group.java_rot[2].abs() > 1e-4 {
+            axes.push(("z", [0.0, 0.0, round4(group.java_rot[2])]));
+        }
+        let mut parent_name = "kz_ew".to_string();
+        let last_idx = axes.len().saturating_sub(1);
+        for (ai, (suffix, rot_vec)) in axes.into_iter().enumerate() {
+            let bname = format!("kz_ews{}_{}", gidx, suffix);
+            let mut bobj = Map::new();
+            bobj.insert("name".into(), json!(bname));
+            bobj.insert("parent".into(), json!(parent_name));
+            bobj.insert("pivot".into(), json!(sub_pivot));
+            bobj.insert("rotation".into(), json!(rot_vec));
+            if ai == last_idx {
+                bobj.insert("cubes".into(), Value::Array(group.cubes.clone()));
+            }
+            bones.push(Value::Object(bobj));
+            parent_name = bname;
+        }
+    }
+
+    let max_scale = scale[0].max(scale[1]).max(scale[2]);
+    let bounds_offset = [
+        round4((compiled.bounds.offset[0] + back_delta[0] / 16.0) as f32),
+        round4((compiled.bounds.offset[1] + back_delta[1] / 16.0) as f32),
+        round4((compiled.bounds.offset[2] + back_delta[2] / 16.0) as f32),
+    ];
+
+    let geo_json = json!({
+        "format_version": "1.21.0",
+        "minecraft:geometry": [{
+            "description": {
+                "identifier": identifier,
+                "texture_width": tex_w,
+                "texture_height": tex_h,
+                "visible_bounds_width": (compiled.bounds.width * max_scale).max(4.0),
+                "visible_bounds_height": (compiled.bounds.height * max_scale).max(4.0),
+                "visible_bounds_offset": bounds_offset
+            },
+            "bones": Value::Array(bones)
+        }]
+    });
+
+    BuiltGeometry {
+        identifier,
+        json: geo_json,
+    }
+}
+
 /// Compile a flat 2D item (used when a 2D item needs an attachable, e.g. animated 2D items or custom bows/shields).
 pub fn build_2d_flat_geometry(namespace: &str, geo_key: &str) -> Value {
     let identifier = format!("geometry.{}.{}", namespace, geo_key);
@@ -262,7 +467,23 @@ where
     let mut min_v = [f32::INFINITY; 3];
     let mut max_v = [f32::NEG_INFINITY; 3];
 
+    // Java Blockbench outline/hologram shells invert cube `from > to` on an odd number of axes
+    // (strictly negative signed volume -> inward-facing normals) so Java backface culling renders only
+    // the rear rim behind the real model. Bedrock `cubes` always render outward-facing, so converting
+    // an inverted-normal shell turns it into an opaque solid box covering the inner model (e.g.
+    // CraftEngine `globe_earth`). Skip negative-volume inverted cubes when normal cubes are present.
+    let is_inverted_shell = |el: &ModelElement| -> bool {
+        let dx = el.to[0] - el.from[0];
+        let dy = el.to[1] - el.from[1];
+        let dz = el.to[2] - el.from[2];
+        (dx * dy * dz) < -1e-6
+    };
+    let has_positive_cube = elements.iter().any(|el| !is_inverted_shell(el));
+
     for el in elements {
+        if has_positive_cube && is_inverted_shell(el) {
+            continue;
+        }
         // Normalize from/to so size is always non-negative
         let mut x1 = el.from[0].min(el.to[0]);
         let mut y1 = el.from[1].min(el.to[1]);

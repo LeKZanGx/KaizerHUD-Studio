@@ -555,6 +555,7 @@ fn walk_item_model_tree(
                 handheld_hint: None,
                 inline_textures: BTreeMap::new(),
                 inline_parent: None,
+                is_chest_glider: matches!(kind, ItemKind::Elytra),
             });
         }
         "range_dispatch" => {
@@ -1386,6 +1387,7 @@ fn discover_legacy_overrides(
                 handheld_hint: None,
                 inline_textures: BTreeMap::new(),
                 inline_parent: None,
+                is_chest_glider: matches!(kind, ItemKind::Elytra),
             });
         }
     }
@@ -1573,17 +1575,29 @@ fn discover_plugin_yamls(
                 .and_then(|e| yaml_str(e, "asset_id").or_else(|| yaml_str(e, "model")))
                 .or_else(|| yaml_str(pack_obj, "custom_armor"))
                 .map(|a| normalize_ref(&a));
-            let equip_slot = equip_obj
+            let equip_slot_raw = equip_obj
                 .and_then(|e| yaml_str(e, "slot"))
-                .and_then(|s| match s.to_ascii_lowercase().as_str() {
-                    "head" => Some(ArmorSlot::Helmet),
-                    "chest" => Some(ArmorSlot::Chestplate),
-                    "legs" => Some(ArmorSlot::Leggings),
-                    "feet" => Some(ArmorSlot::Boots),
-                    _ => None,
-                });
+                .map(|s| s.to_ascii_lowercase());
+            let equip_slot = equip_slot_raw.as_deref().and_then(|s| match s {
+                "head" => Some(ArmorSlot::Helmet),
+                "chest" => Some(ArmorSlot::Chestplate),
+                "legs" => Some(ArmorSlot::Leggings),
+                "feet" => Some(ArmorSlot::Boots),
+                _ => None,
+            });
+            let has_glider = comps
+                .and_then(|c| c.get(serde_yaml::Value::String("glider".into())))
+                .is_some();
+            let is_chest_glider = (base_item == "minecraft:elytra"
+                && !matches!(
+                    equip_slot_raw.as_deref(),
+                    Some("offhand" | "head" | "legs" | "feet")
+                ))
+                || (has_glider && matches!(equip_slot_raw.as_deref(), Some("chest")));
 
-            let kind = if let Some(slot) = equip_slot {
+            let kind = if is_chest_glider || base_item == "minecraft:elytra" {
+                ItemKind::Elytra
+            } else if let Some(slot) = equip_slot {
                 ItemKind::Armor(slot)
             } else {
                 infer_item_kind(&base_item)
@@ -1633,6 +1647,7 @@ fn discover_plugin_yamls(
                     .map(|p| p.to_ascii_lowercase().contains("handheld")),
                 inline_textures,
                 inline_parent: parent_model.map(|p| normalize_ref(&p)),
+                is_chest_glider,
             });
         }
         let _ = found_nexo_or_oraxen;
@@ -1977,7 +1992,7 @@ fn enrich_items_from_plugin_configs(
         if item.equipment_asset.is_none() && p.equipment_asset.is_some() {
             item.equipment_asset = p.equipment_asset.clone();
         }
-        if item.base_item == "minecraft:elytra" {
+        if item.base_item == "minecraft:elytra" || p.is_chest_glider {
             item.kind = ItemKind::Elytra;
         } else if matches!(p.kind, ItemKind::Armor(_) | ItemKind::Elytra)
             && !matches!(item.kind, ItemKind::Armor(_) | ItemKind::Elytra)
@@ -1986,6 +2001,7 @@ fn enrich_items_from_plugin_configs(
         } else if item.kind == ItemKind::Standard && p.kind != ItemKind::Standard {
             item.kind = p.kind;
         }
+        item.is_chest_glider = p.is_chest_glider;
         if item.protection_value.is_none() && p.protection_value.is_some() {
             item.protection_value = p.protection_value;
         }
@@ -2089,6 +2105,7 @@ fn parse_itemsadder_map(
             handheld_hint: None,
             inline_textures,
             inline_parent: Some("minecraft:item/generated".into()),
+            is_chest_glider: matches!(kind, ItemKind::Elytra),
         });
     }
 }
@@ -2201,18 +2218,44 @@ fn parse_craftengine_map(
         let equip_asset = equip_obj
             .and_then(|e| yaml_str(e, "asset-id").or_else(|| yaml_str(e, "asset_id")))
             .map(|a| normalize_ref(&a));
-        let equip_slot = equip_obj
+        let equip_slot_raw = equip_obj
             .and_then(|e| yaml_str(e, "slot"))
-            .and_then(|s| match s.to_ascii_lowercase().as_str() {
-                "head" => Some(ArmorSlot::Helmet),
-                "chest" => Some(ArmorSlot::Chestplate),
-                "legs" => Some(ArmorSlot::Leggings),
-                "feet" => Some(ArmorSlot::Boots),
-                _ => None,
-            });
+            .map(|s| s.to_ascii_lowercase());
+        let equip_slot = equip_slot_raw.as_deref().and_then(|s| match s {
+            "head" => Some(ArmorSlot::Helmet),
+            "chest" => Some(ArmorSlot::Chestplate),
+            "legs" => Some(ArmorSlot::Leggings),
+            "feet" => Some(ArmorSlot::Boots),
+            _ => None,
+        });
+        let has_glider = data_flat
+            .as_ref()
+            .and_then(|d| {
+                d.get(serde_yaml::Value::String("glider".into())).or_else(|| {
+                    d.get(serde_yaml::Value::String("components".into()))
+                        .and_then(|c| c.as_mapping())
+                        .and_then(|c| {
+                            c.get(serde_yaml::Value::String("glider".into()))
+                                .or_else(|| c.get(serde_yaml::Value::String("minecraft:glider".into())))
+                        })
+                })
+            })
+            .is_some()
+            || settings_flat
+                .as_ref()
+                .and_then(|s| s.get(serde_yaml::Value::String("glider".into())))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+        let is_chest_glider = (base_item == "minecraft:elytra"
+            && !matches!(
+                equip_slot_raw.as_deref(),
+                Some("offhand" | "head" | "legs" | "feet")
+            ))
+            || (has_glider && matches!(equip_slot_raw.as_deref(), Some("chest")));
 
         // Preserve `ItemKind::Elytra` when base_item is `minecraft:elytra` (even if `equippable.slot: chest/offhand`)
-        let kind = if base_item == "minecraft:elytra" {
+        // or when a custom item explicitly declares `glider` + `equippable.slot: chest`.
+        let kind = if is_chest_glider || base_item == "minecraft:elytra" {
             ItemKind::Elytra
         } else if let Some(slot) = equip_slot {
             ItemKind::Armor(slot)
@@ -2277,6 +2320,7 @@ fn parse_craftengine_map(
                 .map(|p| p.to_ascii_lowercase().contains("handheld")),
             inline_textures,
             inline_parent,
+            is_chest_glider,
         });
     }
 }

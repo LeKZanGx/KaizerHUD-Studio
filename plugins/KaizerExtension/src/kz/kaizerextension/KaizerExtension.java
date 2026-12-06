@@ -37,10 +37,12 @@ public final class KaizerExtension implements Extension {
 
     private final DisplayEntityRegistrar displayRegistrar = new DisplayEntityRegistrar();
     private final ModelEntityRegistrar modelRegistrar = new ModelEntityRegistrar();
+    private final ElytraPropertyRegistrar elytraRegistrar = new ElytraPropertyRegistrar();
     private ConfigLoader config;
     private ConflictDetector.ScanResult conflicts;
     private volatile boolean displayEntityActive = true;
     private volatile boolean nativeModelsActive = true;
+    private volatile boolean customElytrasActive = true;
     private int loadedPacks;
 
     @Subscribe
@@ -53,8 +55,12 @@ public final class KaizerExtension implements Extension {
         }
         displayEntityActive = config == null || config.getBoolean("display-entities", true);
         nativeModelsActive = config == null || config.getBoolean("native-models", true);
+        customElytrasActive = config == null || config.getBoolean("custom-elytras", true);
         if (nativeModelsActive) {
             modelRegistrar.scanPacks(dataFolder());
+        }
+        if (customElytrasActive) {
+            elytraRegistrar.scanPacks(dataFolder());
         }
         logger().info("KaizerExtension " + description().version() + " initialized (universal cross-plugin mode).");
     }
@@ -76,6 +82,13 @@ public final class KaizerExtension implements Extension {
         }
         if (nativeModelsActive && !modelRegistrar.modelIds().isEmpty()) {
             modelRegistrar.registerProperties(event);
+        }
+        if (customElytrasActive) {
+            try {
+                elytraRegistrar.registerProperties(event);
+            } catch (Throwable t) {
+                logger().warning("Could not register `kaizer:elytra` player property: " + t.getMessage());
+            }
         }
     }
 
@@ -145,6 +158,11 @@ public final class KaizerExtension implements Extension {
             }
             if (conflicts.geyserModelEngine() && conflicts.geyserExtras()) {
                 logger().warning("Warning: both GeyserModelEngine and GeyserExtras are installed; GeyserExtras is known to break GeyserModelEngine.");
+            }
+            if (customElytrasActive && elytraRegistrar.isRegistered()) {
+                logger().info("Custom Elytra Mode active (`kaizer:elytra` on `minecraft:player`, range 0.."
+                        + elytraRegistrar.registeredMaxId()
+                        + ", pack entries=" + elytraRegistrar.scannedMaxId() + ").");
             }
         }
         if (config != null && config.getBoolean("debug", false)) {
