@@ -1,164 +1,47 @@
 #!/usr/bin/env node
-import { execFileSync } from 'node:child_process';
+// Builds release-body.md for the macOS-only release.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = path.resolve(HERE, '../..');
-const CHANGELOG_PATH = path.join(REPO_ROOT, 'CHANGELOG.md');
+const CHANGELOG_PATH = path.resolve(HERE, '../../CHANGELOG.md');
+const TAG = (process.env.RELEASE_TAG || '').trim();
+const REPO = (process.env.GITHUB_REPOSITORY || 'LeKZanGx/KaizerHUD-Studio').trim();
+const OUT_FILE = path.resolve(process.env.OUT_FILE || 'release-body.md');
 
-const TAG = (process.env.RELEASE_TAG || '').trim() || 'v1.0.0';
-const REPO = (process.env.GITHUB_REPOSITORY || 'tomzangsad/KaizerHUD-Studio').trim();
-const OUT_FILE = process.env.OUT_FILE || 'release-body.md';
+const esc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-function escapeRegExp(s) {
-  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function readChangelogSection(tag) {
-  if (!tag || !fs.existsSync(CHANGELOG_PATH)) return '';
+function readSection(tag) {
+  if (!fs.existsSync(CHANGELOG_PATH)) return '';
   const raw = fs.readFileSync(CHANGELOG_PATH, 'utf8').replace(/\r\n/g, '\n');
-  const headingRe = new RegExp(`^##\\s+${escapeRegExp(tag)}(?:\\b|\\s|\\().*$`, 'im');
-  const m = headingRe.exec(raw);
+  const m = new RegExp(`^##\\s+${esc(tag)}(?:\\b|\\s|\\().*$`, 'im').exec(raw);
   if (!m) return '';
   const after = raw.slice(m.index + m[0].length);
   const next = /^##\s+/m.exec(after);
   return (next ? after.slice(0, next.index) : after).trim();
 }
 
-function git(args) {
-  return execFileSync('git', args, { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
-}
+const ver = TAG.replace(/^v/, '');
+const dmg = `KaizerHUD-Studio_${ver}_aarch64.dmg`;
+const dl = `https://github.com/${REPO}/releases/download/${encodeURIComponent(TAG)}`;
 
-function readPrevTag(currentTag) {
-  try {
-    const tags = git(['tag', '-l', 'v*', '--sort=-v:refname'])
-      .split(/\r?\n/)
-      .map(s => s.trim())
-      .filter(Boolean);
-    return tags.find(t => t !== currentTag) || '';
-  } catch {
-    return '';
-  }
-}
+const body = [
+  readSection(TAG) || `Release ${TAG}`,
+  '',
+  '---',
+  '',
+  '### Download (macOS, Apple Silicon)',
+  '',
+  `| File | Description |`,
+  `|---|---|`,
+  `| [\`${dmg}\`](${dl}/${encodeURIComponent(dmg)}) | macOS installer (.dmg) — supports the in-app auto-updater |`,
+  '',
+  '> If macOS says the app is "damaged" or from an unidentified developer, run: `xattr -cr "/Applications/KaizerHUD Studio.app"` or right-click → Open.',
+  '',
+  `[CHANGELOG](https://github.com/${REPO}/blob/main/CHANGELOG.md)`,
+  '',
+].join('\n');
 
-function readCommitSection(tag) {
-  const prev = readPrevTag(tag);
-  if (!prev) return '';
-  try {
-    const lines = git(['log', `${prev}..HEAD`, '--no-merges', '--pretty=format:%s'])
-      .split(/\r?\n/)
-      .map(s => s.trim())
-      .filter(Boolean);
-    const userFacing = lines.filter(l => !/^(ci|chore)(\([^)]*\))?:/i.test(l));
-    const shown = (userFacing.length ? userFacing : lines).slice(0, 20);
-    const parts = [];
-    if (shown.length) {
-      parts.push(shown.map(s => `- ${s}`).join('\n'));
-    }
-    parts.push(`**Full Changelog**: https://github.com/${REPO}/compare/${prev}...${tag}`);
-    return parts.join('\n\n');
-  } catch {
-    return '';
-  }
-}
-
-function readPomVersion(relPath, fallback) {
-  try {
-    const xml = fs.readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
-    const clean = xml.replace(/<parent>[\s\S]*?<\/parent>/gi, '').replace(/<dependencies>[\s\S]*?<\/dependencies>/gi, '');
-    const m = /<version>\s*([^<\s]+)\s*<\/version>/i.exec(clean);
-    return m ? m[1].trim() : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function hasPluginChanges(prevTag, watchPaths) {
-  if (!prevTag) return true;
-  try {
-    const diff = git(['diff', '--name-only', `${prevTag}..HEAD`, '--', ...watchPaths]);
-    if (diff.length > 0) return true;
-    const dirty = git(['status', '--porcelain', '--', ...watchPaths]);
-    return dirty.length > 0;
-  } catch {
-    return true;
-  }
-}
-
-function buildBody() {
-  const verMatch = /^v?(\d+\.\d+\.\d+)/.exec(TAG);
-  const ver = verMatch ? verMatch[1] : '*';
-  const prev = readPrevTag(TAG);
-  const coreVer = readPomVersion('plugins/KaizerCore/pom.xml', '1.0.0');
-  const coreChanged = hasPluginChanges(prev, ['plugins/KaizerCore/src', 'plugins/KaizerCore/resources', 'plugins/KaizerCore/pom.xml']);
-  const extVer = readPomVersion('plugins/KaizerExtension/pom.xml', '1.0.0');
-  const extChanged = hasPluginChanges(prev, ['plugins/KaizerExtension/src', 'plugins/KaizerExtension/resources', 'plugins/KaizerExtension/pom.xml']);
-  const dlBase = `https://github.com/${REPO}/releases/download/${encodeURIComponent(TAG)}`;
-
-  const setupFile = `KaizerHUD-Studio_${ver}_x64-setup.exe`;
-  const appImageFile = `KaizerHUD-Studio_${ver}_amd64.AppImage`;
-  const debFile = `KaizerHUD-Studio_${ver}_amd64.deb`;
-  const coreFile = `KaizerCore-${coreVer}.jar`;
-  const extFile = `KaizerExtension-${extVer}.jar`;
-  const portableFile = 'kz-kaizerhud-portable.exe';
-
-  const pluginNoteEn = coreChanged
-    ? `Update the server plugin **\`${coreFile}\`**${extChanged ? ` and Geyser extension **\`${extFile}\`**` : ''} to stay in sync.`
-    : 'No server plugin updates required in this release.';
-  const pluginNoteTh = coreChanged
-    ? `และอัปเดตปลั๊กอินเซิร์ฟเวอร์ **\`${coreFile}\`**${extChanged ? ` พร้อม Geyser extension **\`${extFile}\`**` : ''} ให้ตรงกันครับ`
-    : 'รอบนี้ไม่มีการแก้ไขปลั๊กอินเซิร์ฟเวอร์ (ใช้ไฟล์เดิมต่อได้เลย)';
-  const coreDescEn = coreChanged
-    ? `**Updated in ${TAG}!** — server plugin for HUD Studio + GUI Studio + Universal Bedrock Display Bridge *(replaces KaizerUI + KaizerMultiBar)*`
-    : `Server plugin for HUD Studio + GUI Studio *(No changes since ${prev} — keep existing)*`;
-  const coreDescTh = coreChanged
-    ? `**อัปเดตใหม่ใน ${TAG}!** — ปลั๊กอินเซิร์ฟเวอร์ของ HUD Studio + GUI Studio + สะพาน Display Entity Bedrock *(ใช้แทน KaizerUI + KaizerMultiBar)*`
-    : `ปลั๊กอินเซิร์ฟเวอร์ของ HUD Studio + GUI Studio *(ไม่มีการแก้ไขจาก ${prev} — ไม่ต้องลงทับ)*`;
-  const extDescEn = extChanged
-    ? `**Updated in ${TAG}!** — Universal Geyser Extension (place in \`plugins/Geyser-Spigot/extensions/\`) for 3D Display Entities & ModelEngine/CraftEngine`
-    : `Universal Geyser Extension *(No changes since ${prev} — keep existing)*`;
-  const extDescTh = extChanged
-    ? `**อัปเดตใหม่ใน ${TAG}!** — Universal Geyser Extension (วางใน \`plugins/Geyser-Spigot/extensions/\`) สำหรับ 3D Display Entity และ ModelEngine/CraftEngine`
-    : `Universal Geyser Extension *(ไม่มีการแก้ไขจาก ${prev} — ไม่ต้องลงทับ)*`;
-
-  const table = [
-    '> [!IMPORTANT]',
-    '> **Recommended Update (' + TAG + '):** Install via **`' + setupFile + '`** (Windows) or **`' + appImageFile + '`** (Linux AppImage) so future versions update automatically via the **In-App Auto-Updater**. ' + pluginNoteEn,
-    '> **แนะนำให้อัปเดตเป็นเวอร์ชันนี้ (' + TAG + '):** ติดตั้งผ่าน **`' + setupFile + '`** (Windows) หรือ **`' + appImageFile + '`** (Linux) เพื่อให้เวอร์ชันถัดไปกดอัปเดตในตัวโปรแกรมได้ทันที ' + pluginNoteTh,
-    '',
-    '## Downloads / ลำดับไฟล์ดาวน์โหลด',
-    '',
-    '| # | File | English | ภาษาไทย |',
-    '|---|---|---|---|',
-    `| 1 | [\`${setupFile}\`](${dlBase}/${encodeURIComponent(setupFile)}) | **Windows Installer** *(Recommended — In-App Auto-Updater)* | **ตัวติดตั้ง Windows** *(แนะนำ — รองรับอัปเดตอัตโนมัติในแอป)* |`,
-    `| 2 | [\`${appImageFile}\`](${dlBase}/${encodeURIComponent(appImageFile)}) | **Linux AppImage** *(Recommended for Linux — In-App Auto-Updater)* | **Linux AppImage** *(แนะนำสำหรับ Linux — อัปเดตในแอปได้)* |`,
-    `| 3 | [\`${debFile}\`](${dlBase}/${encodeURIComponent(debFile)}) | **Linux Debian/Ubuntu** *(\`.deb\` package)* | **ตัวติดตั้ง Debian/Ubuntu** *(แพ็กเกจ \`.deb\`)* |`,
-    `| 4 | [\`${coreFile}\`](${dlBase}/${encodeURIComponent(coreFile)}) | ${coreDescEn} | ${coreDescTh} |`,
-    `| 5 | [\`${extFile}\`](${dlBase}/${encodeURIComponent(extFile)}) | ${extDescEn} | ${extDescTh} |`,
-    `| 6 | [\`${portableFile}\`](${dlBase}/${encodeURIComponent(portableFile)}) | **Portable Windows app** *(run directly without installing)* | **ตัวโปรแกรมแบบพกพา (Windows)** *(เปิดใช้ได้ทันที)* |`,
-    '',
-    '> **Linux Quick Run:** `chmod +x ' + appImageFile + ' && ./' + appImageFile + '` (if Ubuntu/Debian lacks FUSE2, install `libfuse2` or run with `--appimage-extract-and-run`).',
-    '> **Other files (`latest.json`, `Source code`):** `latest.json` is used automatically by the In-App Auto-Updater, and `Source code (zip/tar.gz)` are for developers ([docs/DEVELOPMENT.md](https://github.com/' + REPO + '/blob/main/docs/DEVELOPMENT.md)).',
-    '> **Docs / คู่มือ:** [User Guide (EN / TH)](https://github.com/' + REPO + '/blob/main/docs/USER_GUIDE.md) · [Plugin Setup (EN / TH)](https://github.com/' + REPO + '/blob/main/plugins/README.md) · [CHANGELOG](https://github.com/' + REPO + '/blob/main/CHANGELOG.md)',
-    '',
-    '---',
-  ].join('\n');
-
-  const fromChangelog = readChangelogSection(TAG);
-  const changesText = fromChangelog || readCommitSection(TAG);
-
-  if (!changesText) return table + '\n';
-
-  const compareFooter =
-    fromChangelog && prev && !/\/compare\//i.test(fromChangelog)
-      ? `\n\n**Full Changelog**: https://github.com/${REPO}/compare/${prev}...${TAG}`
-      : '';
-
-  return `${table}\n\n## What's Changed\n\n${changesText}${compareFooter}\n`;
-}
-
-const body = buildBody();
 fs.writeFileSync(OUT_FILE, body, 'utf8');
-console.log(`Prepared release notes for ${TAG} -> ${OUT_FILE} (${body.length} bytes)`);
+console.log(`Wrote ${OUT_FILE}`);

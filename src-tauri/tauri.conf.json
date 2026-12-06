@@ -32,9 +32,8 @@
     "active": true,
     "createUpdaterArtifacts": true,
     "targets": [
-      "nsis",
-      "appimage",
-      "deb"
+      "app",
+      "dmg"
     ],
     "icon": [
       "icons/icon.ico",
@@ -48,9 +47,9 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEZERUM2RkQyRTBCQTk5NjMKUldSam1icmcwbS9zL1NGVXhaRVNmYmFNR1E2UDQ4L3M1a3NOeWJIc3U1MUlNZWxIZ2N2dXhFQTgK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDlEREU0RDQ5NUY1QTdBOEQKUldTTmVscGZTVTNlbllyN0VxaDVUQmZXdnlXWTloNHIxSTVNNW9qaVBiQVpWN0RWc1dndjRycnUK",
       "endpoints": [
-        "https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest/download/latest.json"
+        "https://github.com/LeKZanGx/KaizerHUD-Studio/releases/latest/download/latest.json"
       ]
     }
   }

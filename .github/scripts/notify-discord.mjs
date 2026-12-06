@@ -161,7 +161,7 @@ async function extractChanges(release) {
 
 function formatAssets(assets, releaseUrl, releaseBody) {
   const list = (Array.isArray(assets) ? assets : [])
-    .filter(a => !/(\.sig|\.nsis\.zip|^latest\.json)$/i.test(String(a?.name || '')));
+    .filter(a => !/(\.sig|\.app\.tar\.gz|^latest\.json)$/i.test(String(a?.name || '')));
   if (!list.length) {
     return [`- [View Release Files](${releaseUrl})`];
   }
@@ -171,14 +171,11 @@ function formatAssets(assets, releaseUrl, releaseBody) {
   const hasMarkers = coreUpdated || /No changes since/i.test(body);
 
   const labelFor = (name) => {
-    if (/-setup\.exe$/i.test(name)) return { rank: 1, label: 'Windows Installer (Recommended - In-App Auto-Updater)' };
-    if (/\.AppImage$/i.test(name)) return { rank: 2, label: 'Linux AppImage (Recommended - In-App Auto-Updater)' };
-    if (/\.deb$/i.test(name)) return { rank: 3, label: 'Linux Debian/Ubuntu Package' };
+    if (/\.dmg$/i.test(name)) return { rank: 1, label: 'macOS Installer (Recommended - In-App Auto-Updater)' };
     if (/^KaizerCore-.*\.jar$/i.test(name)) {
       const tag = hasMarkers ? (coreUpdated ? 'Updated!' : 'Unchanged') : 'Update Required';
       return { rank: 4, label: `Server Plugin - HUD + GUI (${tag})` };
     }
-    if (/portable.*\.exe$/i.test(name)) return { rank: 6, label: 'Windows Portable' };
     return { rank: 7, label: '' };
   };
 
