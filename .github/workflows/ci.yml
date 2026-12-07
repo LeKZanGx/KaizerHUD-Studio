@@ -69,6 +69,19 @@ jobs:
             if [ "$attempt" -eq 3 ]; then exit 1; fi
             sleep 5
           done
+      - name: Build KaizerExtension
+        working-directory: plugins/KaizerExtension
+        run: |
+          for attempt in 1 2 3; do
+            find ~/.m2/repository -name '*.lastUpdated' -delete 2>/dev/null || true
+            if [ "$attempt" -eq 1 ]; then
+              mvn -B -U clean package && break
+            else
+              mvn -B -U -s /tmp/mvn-mirror.xml clean package && break
+            fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep 5
+          done
 
   mcp-test:
     name: GUI Studio MCP Server (Node.js)

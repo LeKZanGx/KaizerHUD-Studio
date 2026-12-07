@@ -58,7 +58,7 @@ Visual **HUD Studio**, **GUI Studio**, and **J2B Java-to-Bedrock Pack Converter*
 
 | Plugin | Version | Purpose | Guide |
 |---|---|---|---|
-| **KaizerCore** | `1.0.7+` | All-in-one server plugin for Paper / Purpur / Folia `1.21.x–26.x`: GUI Studio menus, Bedrock HUD, Java/Bedrock Minimap & World Map, **BedrockHex RGB**, **Universal `ITEM_DISPLAY` / `BLOCK_DISPLAY` / `TEXT_DISPLAY` & FancyHolograms Bridge**, **Native 1-Entity ModelEngine 4**, **Custom Elytra Sync**, **Built-in MoreRows**, and **Thrown Trident Fix**. Replaces `KaizerUI` and `KaizerMultiBar`. | [plugins/KaizerCore/README.md](plugins/KaizerCore/README.md) · [plugins/README.md](plugins/README.md) · [Java API](plugins/KaizerCore/API.md) |
+| **KaizerCore** | `1.0.7+` | All-in-one server plugin for Paper / Purpur / Folia `1.21.x–26.x`: GUI Studio menus, Bedrock HUD, Java/Bedrock Minimap & World Map, **BedrockHex RGB**, **Universal `ITEM_DISPLAY` / `BLOCK_DISPLAY` / `TEXT_DISPLAY` & FancyHolograms Bridge**, **Native 1-Entity ModelEngine 4**, **Custom Elytra Sync**, **Built-in MoreRows**, and **Thrown Trident Fix**. | [plugins/KaizerCore/README.md](plugins/KaizerCore/README.md) · [plugins/README.md](plugins/README.md) · [Java API](plugins/KaizerCore/API.md) |
 | **KaizerExtension** | `1.0.2+` | Companion **Geyser 2.12+ Extension** (zero `GeyserUtils` required): registers `kaizer:item_display` (with 60fps MoLang billboard `kaizer:bb`, vanilla/custom calibration `kaizer:mode`, and `kaizer:tint`), `kaizer_meg:*` ModelEngine 4 entities, and `kaizer:elytra` on `minecraft:player`. | [plugins/KaizerExtension/README.md](plugins/KaizerExtension/README.md) · [plugins/README.md](plugins/README.md) |
 
 ## Local MCP Server (AI Assistant Integration)
@@ -80,4 +80,4 @@ Use [mcp-server/README.md](mcp-server/README.md) to connect Antigravity, Claude 
 ## License & Trademarks
 
 - **Source Code:** Licensed under the [GNU General Public License v3.0 (GPL-3.0)](LICENSE). If you modify and distribute this software or its plugins, you must release your modified source code under GPL-3.0 as well.
-- **Trademarks:** The names **KaizerHUD Studio**, **KaizerCore**, **KaizerExtension**, **KaizerMultiBar**, **KaizerUI**, and **KaizerMC** refer to this official project. Forks should use a distinct name for modified distributions.
+- **Trademarks:** The names **KaizerHUD Studio**, **KaizerCore**, **KaizerExtension**, and **KaizerMC** refer to this official project. Forks should use a distinct name for modified distributions.

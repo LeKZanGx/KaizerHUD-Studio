@@ -1,11 +1,11 @@
 # KaizerCore
 
-The all-in-one server plugin for **KaizerHUD Studio** (Paper / Purpur / Folia `1.21.x–26.x`, Java 21+): GUI Studio menus, Bedrock HUD, Java & Bedrock Minimap / World Map, **BedrockHex RGB**, **Universal Display & FancyHolograms Bridge (`ITEM_DISPLAY`, `BLOCK_DISPLAY`, `TEXT_DISPLAY`)**, **Native 1-Entity ModelEngine 4**, **Custom 2D/3D Elytra Sync**, **Built-in MoreRows**, and **Thrown Trident Fix**. It replaces **KaizerUI** and **KaizerMultiBar**.
+The all-in-one server plugin for **KaizerHUD Studio** (Paper / Purpur / Folia `1.21.x–26.x`, Java 21+): GUI Studio menus, Bedrock HUD, Java & Bedrock Minimap / World Map, **BedrockHex RGB**, **Universal Display & FancyHolograms Bridge (`ITEM_DISPLAY`, `BLOCK_DISPLAY`, `TEXT_DISPLAY`)**, **Native 1-Entity ModelEngine 4**, **Custom 2D/3D Elytra Sync**, **Built-in MoreRows**, and **Thrown Trident Fix**.
 
 ## Install
 1. **Required:** Paper / Purpur / Folia `1.21.x–26.x` (Java 21+).
    **Recommended:** [PacketEvents 2.14+](https://modrinth.com/plugin/packetevents), [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/), [Geyser 2.12+ & Floodgate](https://geysermc.org/), and **[KaizerExtension](../KaizerExtension/README.md)** (for 3D furniture/displays, ModelEngine 4, and Custom Elytra).
-2. Remove `KaizerUI-*.jar` and `KaizerMultiBar-*.jar`, put `KaizerCore-*.jar` in `plugins/`, and restart. The first start migrates legacy settings, menus, and HUDs into `plugins/KaizerCore/`.
+2. Put `KaizerCore-*.jar` in `plugins/` (and `KaizerExtension-*.jar` in `plugins/Geyser-Spigot/extensions/` for J2B displays/ModelEngine/Elytra), then restart the server.
 3. Export from Studio and copy the exported `plugins/` folder onto your server:
 
 | File | Made by |
@@ -38,4 +38,4 @@ Permissions keep legacy names (`kaizerui.*`, `kaizermultibar.*`) alongside `kaiz
 Set `minimap.enabled: true` in `config.yml` and add a **Minimap** element in HUD Studio (16-direction arrow, Nether cave maps, EssentialsX / CMI / HuskHomes home pins). GUI Studio's **Map / World Map** works on both Java menus and Bedrock forms with pan/zoom.
 
 ## Thai / ภาษาไทย
-ปลั๊กอินเซิร์ฟเวอร์ครบวงจรของ KaizerHUD Studio (ใช้แทน KaizerUI และ KaizerMultiBar): รองรับเมนู GUI Studio, HUD Bedrock, มินิแมพ/World Map, **BedrockHex** (ไล่สี RGB OKLab), **Display & FancyHolograms Bridge** (`TEXT_DISPLAY` จัดซ้าย/ขวา + หมุนแกนเดี่ยว, `BLOCK_DISPLAY`, `ITEM_DISPLAY`, เฟอร์นิเจอร์ CraftEngine), **ModelEngine 4 แบบ 1 Entity**, **Custom 2D/3D Elytra**, **MoreRows ในตัว**, และแก้สามง่ามลอย ใช้คำสั่ง `/kcore` (รวมถึง `/kcore hex`, `/kcore hud`, `/kcore minimap`, `/kcore trident`)
+ปลั๊กอินเซิร์ฟเวอร์ครบวงจรของ KaizerHUD Studio: รองรับเมนู GUI Studio, HUD Bedrock, มินิแมพ/World Map, **BedrockHex** (ไล่สี RGB OKLab), **Display & FancyHolograms Bridge** (`TEXT_DISPLAY` จัดซ้าย/ขวา + หมุนแกนเดี่ยว, `BLOCK_DISPLAY`, `ITEM_DISPLAY`, เฟอร์นิเจอร์ CraftEngine), **ModelEngine 4 แบบ 1 Entity**, **Custom 2D/3D Elytra**, **MoreRows ในตัว**, และแก้สามง่ามลอย ใช้คำสั่ง `/kcore` (รวมถึง `/kcore hex`, `/kcore hud`, `/kcore minimap`, `/kcore trident`)

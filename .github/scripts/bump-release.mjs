@@ -112,7 +112,7 @@ function main() {
   }
 
   const plugins = [
-    // KaizerUI and KaizerMultiBar are replaced by KaizerCore (kept in the repo, no longer released)
+    // Active server plugins: KaizerCore (Paper/Purpur/Folia) + KaizerExtension (Geyser)
     {
       name: 'KaizerCore',
       pom: 'plugins/KaizerCore/pom.xml',

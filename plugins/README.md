@@ -16,21 +16,21 @@
 | `KaizerCore-1.0.7.jar` | `1.0.7` | **HUD Studio + GUI Studio + J2B** *(Bedrock HUD, Minimap, Menus, BedrockHex, Display/Hologram Bridges, ModelEngine 4, Custom Elytra, MoreRows, Trident Fix)* | `plugins/` on Paper / Purpur / Folia `1.21.x–26.x` |
 | `KaizerExtension-1.0.2.jar` | `1.0.2` | **J2B Pack Converter** *(Geyser 2.12+ Extension for `kaizer:item_display`, `kaizer_meg:*` ModelEngine 4, `kaizer:elytra` — zero `GeyserUtils` needed)* | `plugins/Geyser-Spigot/extensions/` *(or proxy/standalone Geyser `extensions/`)* |
 
-**KaizerCore** is the all-in-one plugin for everything KaizerHUD Studio makes: GUI Studio menus (TextDisplay holograms + mouse cursor for Java, server forms for Bedrock), the Bedrock HUD from HUD Studio (hidden Title Multi-Bank up to ~2,000 bytes), live Java/Bedrock Minimap & World Map, plus the full J2B Bedrock Bridge suite. It replaces **KaizerUI** and **KaizerMultiBar**.
+**KaizerCore** is the all-in-one server plugin for everything KaizerHUD Studio makes: GUI Studio menus (TextDisplay holograms + mouse cursor for Java, server forms for Bedrock), the Bedrock HUD from HUD Studio (hidden Title Multi-Bank up to ~2,000 bytes), live Java/Bedrock Minimap & World Map, plus the full J2B Bedrock Bridge suite.
 
 **Server requirements:**
 - **Required:** Paper / Purpur / Folia `1.21.x–26.x` (Java 21+)
 - **Recommended:** [PacketEvents 2.14+](https://modrinth.com/plugin/packetevents) (camera lock, HUD title-pause, BedrockHex packets, Display/Hologram bridges, MoreRows, Thrown Trident Fix), [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/), [Geyser 2.12+ & Floodgate](https://geysermc.org/)
 
 **Installation:**
-1. Download `KaizerCore-*.jar` into `plugins/` and *(if using J2B furniture/displays/ModelEngine/Elytra)* `KaizerExtension-*.jar` into Geyser's `extensions/` folder. Moving from old plugins: remove `KaizerUI-*.jar` and `KaizerMultiBar-*.jar` — the first start migrates their settings, menus, and HUD into `plugins/KaizerCore/`.
+1. Download `KaizerCore-*.jar` into `plugins/` and *(if using J2B furniture/displays/ModelEngine/Elytra)* `KaizerExtension-*.jar` into Geyser's `extensions/` folder.
 2. Export from Studio and copy the zip's `plugins/` folder onto your server:
 
    | File | Made by |
    |---|---|
    | `plugins/KaizerCore/config.yml` | The plugin — your settings, Studio never overwrites it |
    | `plugins/KaizerCore/hud/hud.yml` | HUD Studio (`Ctrl+E` → `KaizerHUD_<namespace>.zip`) |
-   | `plugins/KaizerCore/gui/studio.yml`, `gui/menus/*.yml` | GUI Studio (`Ctrl+E` → `KaizerUI_<namespace>.zip`) |
+   | `plugins/KaizerCore/gui/studio.yml`, `gui/menus/*.yml` | GUI Studio (`Ctrl+E` → menu export `.zip`) |
    | `plugins/KaizerCore/bedrockhex.json` | J2B Pack Converter (BedrockHex V2 RGB manifest) |
    | `plugins/Geyser-Spigot/packs/*.mcpack` & `custom_mappings/*.json` *(or chosen Geyser folder)* | Bedrock packs & Geyser V2 mappings for HUD, GUI, and J2B |
 
@@ -84,7 +84,6 @@
   mvn -B clean package
   ```
 - Sources live under `plugins/KaizerCore/src/kz/kaizercore/` and `plugins/KaizerExtension/src/kz/kaizerextension/`.
-- `plugins/KaizerUI/` and `plugins/KaizerMultiBar/` are legacy plugins kept for reference (no longer built or released).
 
 ---
 
@@ -102,7 +101,7 @@
 - **แนะนำ:** [PacketEvents 2.14+](https://modrinth.com/plugin/packetevents), [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/), [Geyser 2.12+ & Floodgate](https://geysermc.org/)
 
 **วิธีติดตั้ง:**
-1. โหลด `KaizerCore-*.jar` ใส่ใน `plugins/` และ *(ถ้าใช้ J2B เฟอร์นิเจอร์/Display/ModelEngine/Elytra)* ใส่ `KaizerExtension-*.jar` ในโฟลเดอร์ `extensions/` ของ Geyser (ถ้าย้ายจาก `KaizerUI`/`KaizerMultiBar` ให้ถอดสองตัวเก่าออก ระบบจะโอนไฟล์ให้อัตโนมัติ)
+1. โหลด `KaizerCore-*.jar` ใส่ใน `plugins/` และ *(ถ้าใช้ J2B เฟอร์นิเจอร์/Display/ModelEngine/Elytra)* ใส่ `KaizerExtension-*.jar` ในโฟลเดอร์ `extensions/` ของ Geyser
 2. Export จาก Studio (HUD / GUI / J2B) แล้วนำไฟล์ลงเซิร์ฟ (`hud.yml`, `gui/`, `bedrockhex.json`, `packs/*.mcpack`, `custom_mappings/*.json`) จากนั้นรีสตาร์ตเซิร์ฟเวอร์
 
 **คำสั่งหลัก** (`/kui` ใช้แทน `/kcore` ได้):

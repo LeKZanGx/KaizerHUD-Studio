@@ -41,7 +41,7 @@ This document maps out how **KaizerHUD Studio** and its companion plugins (`Kaiz
 |      atlas.rs    : Lossless PNG compression & frame deduplication |
 |      pack.rs     : Bedrock .mcpack builder & kaizer:item_display  |
 +-------------------------------+-----------------------------------+
-                                | Exports KaizerHUD / KaizerUI / J2B .zip
+                                | Exports HUD / GUI Studio / J2B .zip
                                 v
 +-------------------------------------------------------------------+
 |  Minecraft Server (plugins/) — Java 21 / Paper / Folia / Geyser   |
@@ -53,7 +53,7 @@ This document maps out how **KaizerHUD Studio** and its companion plugins (`Kaiz
 |      BedrockTextDisplayBridge (LEFT/RIGHT align + V/H billboard), |
 |      BedrockModelBridge (1-entity ModelEngine 4),                 |
 |      BedrockElytraBridge (2D/3D Elytra sync), BedrockMoreRows,    |
-|      BedrockTridentFix. Replaces KaizerUI & KaizerMultiBar.       |
+|      BedrockTridentFix. Unified server plugin for KaizerHUD Studio. |
 |  - KaizerExtension (plugins/KaizerExtension/):                    |
 |      Geyser 2.12+ Extension registering `kaizer:item_display`     |
 |      (tx..rrz, tint, bb, mode), `kaizer_meg:*` entities, and      |
@@ -97,5 +97,5 @@ Detailed specs and notes live in `docs/` ([docs/README.md](docs/README.md)):
   - `guistudio.rs`: ระบบจัดการโปรเจกต์และ export ของ GUI Studio
   - `j2b/`: เอนจินแปลงแพ็ก Java → Bedrock และ Geyser V2 ครบวงจร (`parsers`, `model`, `geometry`, `attachable`, `mappings`, `bbmodel` สำหรับ ModelEngine 4, `bedrock_hex` ฟอนต์ไล่สี 128×128, `atlas` บีบอัด PNG, และ `pack`)
 - **Server Plugins (`plugins/`):** เขียนด้วย Java 21 (Paper / Purpur / Folia / Geyser 2.12+)
-  - `KaizerCore`: เมนู GUI Studio, HUD Bedrock, มินิแมพ/World Map, KaizerLive Sync, **BedrockHex** (RGB ไล่เฉด), **BedrockDisplayBridge** (`ITEM_DISPLAY` + `BLOCK_DISPLAY` + เฟอร์นิเจอร์ CraftEngine), **BedrockTextDisplayBridge** (จัดแนวซ้าย/ขวา + หมุนแกนเดี่ยว `VERTICAL`/`HORIZONTAL`), **BedrockModelBridge** (ModelEngine 4 แบบ 1 Entity), **BedrockElytraBridge** (ปีก 2D/3D), **MoreRows**, และแก้สามง่ามลอย ใช้แทน `KaizerUI` + `KaizerMultiBar`
+  - `KaizerCore`: เมนู GUI Studio, HUD Bedrock, มินิแมพ/World Map, KaizerLive Sync, **BedrockHex** (RGB ไล่เฉด), **BedrockDisplayBridge** (`ITEM_DISPLAY` + `BLOCK_DISPLAY` + เฟอร์นิเจอร์ CraftEngine), **BedrockTextDisplayBridge** (จัดแนวซ้าย/ขวา + หมุนแกนเดี่ยว `VERTICAL`/`HORIZONTAL`), **BedrockModelBridge** (ModelEngine 4 แบบ 1 Entity), **BedrockElytraBridge** (ปีก 2D/3D), **MoreRows**, และแก้สามง่ามลอย
   - `KaizerExtension`: Extension ของ Geyser 2.12+ สำหรับลงทะเบียน `kaizer:item_display` (รวม MoLang Billboard `kaizer:bb`, โหมด `kaizer:mode`, สี `kaizer:tint`), `kaizer_meg:*` และ `kaizer:elytra` บน `minecraft:player`

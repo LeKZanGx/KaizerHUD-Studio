@@ -17,7 +17,7 @@ Download ready-to-use files directly from **[GitHub Releases](https://github.com
 |---|---|---|
 | `KaizerHUD Studio_*_x64-setup.exe` | Windows Installer *(recommended)* | Run to install with Start Menu / Desktop shortcut |
 | `kaizerhud-portable.exe` | Portable edition *(no install needed)* | Double-click and run directly anywhere |
-| `KaizerCore-*.jar` (`1.0.7+`) | **HUD Studio + GUI Studio + J2B Server Features** *(required on server; replaces KaizerMultiBar + KaizerUI)* | Server `plugins/` folder (Paper / Purpur / Folia `1.21.x–26.x`) |
+| `KaizerCore-*.jar` (`1.0.7+`) | **HUD Studio + GUI Studio + J2B Server Features** *(required on server)* | Server `plugins/` folder (Paper / Purpur / Folia `1.21.x–26.x`) |
 | `KaizerExtension-*.jar` (`1.0.2+`) | **Geyser Extension for J2B** *(3D Furniture/Displays, ModelEngine 4, Custom 2D/3D Elytra — optional if only using HUD/GUI)* | `plugins/Geyser-Spigot/extensions/` *(or proxy/standalone Geyser `extensions/`)* |
 
 > **Why does the portable `.exe` work without installing?** KaizerHUD Studio is built with Tauri and bundles the entire app UI into one standalone binary using Windows' built-in WebView2 runtime.
@@ -86,7 +86,7 @@ Download ready-to-use files directly from **[GitHub Releases](https://github.com
 |---|---|---|
 | `KaizerHUD Studio_*_x64-setup.exe` | ตัวติดตั้งโปรแกรมบน Windows *(แนะนำ)* | ดับเบิลคลิกเพื่อติดตั้งลงเครื่อง พร้อมสร้างไอคอน Desktop / Start Menu |
 | `kaizerhud-portable.exe` | ตัวโปรแกรมแบบพกพา *(ไม่ต้องติดตั้ง)* | ดับเบิลคลิกเปิดใช้งานได้ทันที |
-| `KaizerCore-*.jar` (`1.0.7+`) | **ปลั๊กอินหลักสำหรับ HUD + GUI + J2B** *(จำเป็น ใช้แทน KaizerMultiBar + KaizerUI)* | โฟลเดอร์ `plugins/` ของเซิร์ฟเวอร์ (Paper / Purpur / Folia `1.21.x–26.x`) |
+| `KaizerCore-*.jar` (`1.0.7+`) | **ปลั๊กอินหลักสำหรับ HUD + GUI + J2B** *(จำเป็นสำหรับเซิร์ฟเวอร์)* | โฟลเดอร์ `plugins/` ของเซิร์ฟเวอร์ (Paper / Purpur / Folia `1.21.x–26.x`) |
 | `KaizerExtension-*.jar` (`1.0.2+`) | **Geyser Extension สำหรับ J2B** *(เฟอร์นิเจอร์ 3D/Display, ModelEngine 4, Custom 2D/3D Elytra — ลงเฉพาะเมื่อใช้ J2B)* | `plugins/Geyser-Spigot/extensions/` *(หรือโฟลเดอร์ `extensions/` ของ Geyser Proxy/Standalone)* |
 
 > **ปลั๊กอินพื้นฐานที่เซิร์ฟเวอร์ควรมี:** [GeyserMC 2.12+](https://geysermc.org/) (+ Floodgate), [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/), และ [PacketEvents 2.14+](https://modrinth.com/plugin/packetevents) — ดูรายละเอียดการตั้งค่าทั้งหมดได้ที่ [plugins/README.md](../plugins/README.md)

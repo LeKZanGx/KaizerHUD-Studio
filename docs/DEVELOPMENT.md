@@ -27,7 +27,6 @@ This guide is for **developers and contributors** who want to fork/clone the rep
 | `ui/` | Desktop editor frontend (vanilla HTML, CSS, JavaScript: `index.html` HUD Studio, `gui.html` GUI Studio, `j2b.html` J2B Pack Converter) |
 | `plugins/KaizerCore/` | Main server plugin (Paper/Purpur/Folia `1.21.x–26.x`): GUI Studio menus, Bedrock HUD, Minimap, BedrockHex, Display/Hologram Bridges, ModelEngine 4, Custom Elytra, MoreRows, Thrown Trident Fix |
 | `plugins/KaizerExtension/` | Geyser 2.12+ Extension registering `kaizer:item_display`, `kaizer_meg:*` ModelEngine 4 entities, and `kaizer:elytra` on `minecraft:player` |
-| `plugins/KaizerUI/`, `plugins/KaizerMultiBar/` | Legacy plugins replaced by KaizerCore (kept for reference, no longer built by CI or released) |
 | `mcp-server/` | Local zero-dependency Node.js MCP server for AI-assisted GUI Studio workflows |
 | `docs/` | Technical specs and contributor notes ([docs/README.md](README.md)) |
 
@@ -103,7 +102,6 @@ mvn -B clean package
 | `ui/` | หน้าจอ Editor ทั้งหมด (HTML / CSS / Vanilla JS: `index.html` HUD, `gui.html` GUI, `j2b.html` J2B) |
 | `plugins/KaizerCore/` | ปลั๊กอินเซิร์ฟเวอร์หลัก (Paper / Purpur / Folia `1.21.x–26.x`): เมนู GUI, HUD, มินิแมพ, BedrockHex, Display/Hologram Bridge, ModelEngine 4, Custom Elytra, MoreRows, แก้สามง่าม |
 | `plugins/KaizerExtension/` | Geyser 2.12+ Extension สำหรับลงทะเบียน `kaizer:item_display`, `kaizer_meg:*` และ `kaizer:elytra` |
-| `plugins/KaizerUI/`, `plugins/KaizerMultiBar/` | ปลั๊กอินรุ่นเก่าที่ KaizerCore ใช้แทน (เก็บไว้อ้างอิง ไม่ build และไม่ปล่อยแล้ว) |
 | `mcp-server/` | Local MCP Server (Node.js ไม่ต้องลงแพ็กเกจเพิ่ม) สำหรับเชื่อมต่อ AI ช่วยสร้าง GUI |
 | `docs/` | เอกสารสเปกเทคนิคทั้งหมด ([docs/README.md](README.md)) |
 

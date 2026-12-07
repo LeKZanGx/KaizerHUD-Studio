@@ -10,8 +10,9 @@ body:
       options:
         - KaizerHUD Studio (Desktop App)
         - GUI Studio
-        - KaizerCore (Plugin)
-        - KaizerUI / KaizerMultiBar (old plugins)
+        - J2B Pack Converter
+        - KaizerCore (Server Plugin)
+        - KaizerExtension (Geyser Extension)
     validations:
       required: true
   - type: textarea

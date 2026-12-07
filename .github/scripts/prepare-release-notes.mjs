@@ -111,11 +111,11 @@ function buildBody() {
     ? `และอัปเดตปลั๊กอินเซิร์ฟเวอร์ **\`${coreFile}\`**${extChanged ? ` พร้อม Geyser extension **\`${extFile}\`**` : ''} ให้ตรงกันครับ`
     : 'รอบนี้ไม่มีการแก้ไขปลั๊กอินเซิร์ฟเวอร์ (ใช้ไฟล์เดิมต่อได้เลย)';
   const coreDescEn = coreChanged
-    ? `**Updated in ${TAG}!** — server plugin for HUD Studio + GUI Studio + Universal Bedrock Display Bridge *(replaces KaizerUI + KaizerMultiBar)*`
-    : `Server plugin for HUD Studio + GUI Studio *(No changes since ${prev} — keep existing)*`;
+    ? `**Updated in ${TAG}!** — unified server plugin for HUD Studio + GUI Studio + BedrockHex + Universal Bedrock Display Bridge`
+    : `Unified server plugin for HUD Studio + GUI Studio + Bedrock Bridge *(No changes since ${prev} — keep existing)*`;
   const coreDescTh = coreChanged
-    ? `**อัปเดตใหม่ใน ${TAG}!** — ปลั๊กอินเซิร์ฟเวอร์ของ HUD Studio + GUI Studio + สะพาน Display Entity Bedrock *(ใช้แทน KaizerUI + KaizerMultiBar)*`
-    : `ปลั๊กอินเซิร์ฟเวอร์ของ HUD Studio + GUI Studio *(ไม่มีการแก้ไขจาก ${prev} — ไม่ต้องลงทับ)*`;
+    ? `**อัปเดตใหม่ใน ${TAG}!** — ปลั๊กอินเซิร์ฟเวอร์หลักของ HUD Studio + GUI Studio + BedrockHex + สะพาน Display Entity Bedrock`
+    : `ปลั๊กอินเซิร์ฟเวอร์หลักของ HUD Studio + GUI Studio *(ไม่มีการแก้ไขจาก ${prev} — ไม่ต้องลงทับ)*`;
   const extDescEn = extChanged
     ? `**Updated in ${TAG}!** — Universal Geyser Extension (place in \`plugins/Geyser-Spigot/extensions/\`) for 3D Display Entities & ModelEngine/CraftEngine`
     : `Universal Geyser Extension *(No changes since ${prev} — keep existing)*`;
