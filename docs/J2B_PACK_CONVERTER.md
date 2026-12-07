@@ -19,14 +19,13 @@
 
 1. **1-Step Auto Convert & 3D WebGL Icon Rendering**
    - Drop a `.zip` or folder and J2B runs **Scan → Convert → Render 3D WebGL Icons** automatically, generating crisp inventory icons for 3D models.
-2. **Built-in BedrockHex V2 (`bedrock_hex.rs`) — RGB Gradients + Native Underline & Strikethrough**
+2. **Built-in BedrockHex V2 (`bedrock_hex.rs`) — RGB Gradients**
    - Scans all existing `font/glyph_XX.png` sheets in converted & merged packs, automatically skipping occupied pages, Emoji PUA (`E0–F8`), Thai (`0E`), CJK/Hangul, and RTL pages.
    - Generates native **`128×128` (`8×8` px/char)** proportional font sheets (fixing Bedrock's `MCPE-184059` windowed/GUI-scale RGB split bug with 4× less VRAM):
      - **Core ASCII:** up to 64 High-Key Bright-Shell base colors (~1,344+ RGB shades in OKLab)
      - **Small Caps (`ᴀ–ᴢ`):** up to 34 base colors
      - **Server Symbols:** up to 12–16 base colors
-     - **Native Underline & Strikethrough:** dedicated white decorated ASCII glyph sets (`0x20..=0x7E`) so `<underlined>` / `§n` and `<strikethrough>` / `§m` render with full 26-color Bedrock tinting across Holograms, Chat, Scoreboard, Items, and Lore.
-   - Exports `plugins/KaizerCore/bedrockhex.json` automatically inside the server `.zip`.
+     - Exports `plugins/KaizerCore/bedrockhex.json` automatically inside the server `.zip`.
 3. **Native 1-Entity ModelEngine 4 Compiler (`bbmodel.rs`)**
    - Compiles each `.bbmodel` into a single native Bedrock `kaizer_meg:<model_id>` entity (1 stitched atlas, full bone hierarchy, Blockbench `< 5.0` & `>= 5.0` keyframe sign handling, Catmull-Rom spline baking, `step` keyframes, `partvis` bitmasks, and RenderDragon `overlay_color` red hurt flash via `kaizer:tint`).
    - Deterministic 8-char FNV-1a path shortening (`<= 41` chars) avoids Bedrock's 80-char drop limit on long VFX names.
@@ -68,9 +67,9 @@
 ### ความสามารถหลัก
 
 1. **แปลง + เรนเดอร์ไอคอน 3D WebGL จบในขั้นตอนเดียว** — เพิ่ม `.zip` หรือโฟลเดอร์แล้วระบบสแกน แปลง และเรนเดอร์ไอคอน 3D ให้พร้อมกด Export ทันที
-2. **BedrockHex V2 ในตัว (`bedrock_hex.rs`) — สี RGB ไล่เฉด + ขีดเส้นใต้ / ขีดฆ่าบน Bedrock**
+2. **BedrockHex V2 ในตัว (`bedrock_hex.rs`) — สี RGB ไล่เฉดบน Bedrock**
    - สแกนและข้ามหน้าฟอนต์ที่มีคนใช้แล้ว, Emoji PUA (`E0–F8`), ภาษาไทย (`0E`), CJK/Hangul อัตโนมัติ
-   - สร้างแผ่นฟอนต์มาตรฐาน **`128×128`** แก้บั๊กสีแตกตอนย่อหน้าต่าง (`MCPE-184059`) และประหยัด VRAM 4 เท่า พร้อมชุดสี Core ASCII 64 สีฐาน (~1,344+ เฉด), Small Caps 34 สีฐาน, สัญลักษณ์ 12–16 สีฐาน และ **ชุดอักษรขีดเส้นใต้ (`<underlined>`) + ขีดฆ่า (`<strikethrough>`)** ที่รับสี Bedrock ครบ 26 สี
+   - สร้างแผ่นฟอนต์มาตรฐาน **`128×128`** แก้บั๊กสีแตกตอนย่อหน้าต่าง (`MCPE-184059`) และประหยัด VRAM 4 เท่า พร้อมชุดสี Core ASCII 64 สีฐาน (~1,344+ เฉด), Small Caps 34 สีฐาน (ตัดหน้าเต็มความกว้าง Hangul/Myanmar ออกแล้ว) และสัญลักษณ์ 12–16 สีฐาน
    - ส่งออก `plugins/KaizerCore/bedrockhex.json` ให้อัตโนมัติ
 3. **คอมไพล์ ModelEngine 4 เป็น 1 Entity แท้ (`bbmodel.rs`)** — แปลง `.bbmodel` เป็น `kaizer_meg:<model_id>` 1 ตัวต่อมอนสเตอร์/VFX พร้อมแอนิเมชันทุกกระดูก, Catmull-Rom, `partvis` และเอฟเฟกต์ตีตัวแดงบน RenderDragon ลดอาการแลค 30–45 เท่า
 4. **Custom Elytra (2D นิ่ง, 2D อนิเมชัน, 3D อนิเมชัน + ไอคอนช่องเสื้อเกราะ)** — แสดงปีกคัสตอมบนผู้เล่นโดยไม่ซ้อนกับปีกสีเทา Vanilla และร่อนแบบ Bedrock แท้ 100%

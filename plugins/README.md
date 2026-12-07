@@ -31,7 +31,7 @@
    | `plugins/KaizerCore/config.yml` | The plugin — your settings, Studio never overwrites it |
    | `plugins/KaizerCore/hud/hud.yml` | HUD Studio (`Ctrl+E` → `KaizerHUD_<namespace>.zip`) |
    | `plugins/KaizerCore/gui/studio.yml`, `gui/menus/*.yml` | GUI Studio (`Ctrl+E` → `KaizerUI_<namespace>.zip`) |
-   | `plugins/KaizerCore/bedrockhex.json` | J2B Pack Converter (BedrockHex V2 RGB + Underline/Strikethrough manifest) |
+   | `plugins/KaizerCore/bedrockhex.json` | J2B Pack Converter (BedrockHex V2 RGB manifest) |
    | `plugins/Geyser-Spigot/packs/*.mcpack` & `custom_mappings/*.json` *(or chosen Geyser folder)* | Bedrock packs & Geyser V2 mappings for HUD, GUI, and J2B |
 
 3. Restart the server (required for Geyser to load new `.mcpack` / extension changes), or run `/kcore reload`, `/kcore hud reload`, `/kcore hex reload`.
@@ -40,14 +40,14 @@
 - `/kcore open <menu> [player]`, `close [player]`, `list`, `reload`, `fov <deg>`, `speed <x>`
 - `/kcore hud [toggle|reload|status]` — same as `/kzbos`
 - `/kcore minimap [on|off|status]`
-- `/kcore hex <test|status|mode|material|preview|reload>` — BedrockHex RGB & Underline/Strikethrough controls
+- `/kcore hex <test|status|mode|material|preview|reload>` — BedrockHex RGB gradient controls
 - `/kcore trident <y|back|debug> [value]` — live-tune 3D thrown-trident offsets on Bedrock
 - `/kcore link` · `unlink` · `live` — KaizerLive Sync
 
 **Permissions:** `kaizerui.use`, `kaizerui.admin`, `kaizerui.live`, `kaizerui.minimap`, `kaizerui.update`, `kaizerui.hex.chat`, `kaizermultibar.command`, `kaizermultibar.show`. Legacy `%kaizerbar_…%` placeholders remain supported.
 
 **Bedrock J2B & Display Bridges (KaizerCore + KaizerExtension):**
-- **BedrockHex V2 (`bedrock.hex`):** Loads `bedrockhex.json` (OKLab perceptual matching, 26 Bedrock tints, run-coalesced minimal strings, native `<underlined>` & `<strikethrough>` glyphs) across Chat, Scoreboard, Tab, Actionbar, Titles, Bossbar, Items/Lore, GUI Titles, NPCs, and Holograms.
+- **BedrockHex V2 (`bedrock.hex`):** Loads `bedrockhex.json` (OKLab perceptual matching, 26 Bedrock tints, run-coalesced minimal strings) across Chat, Scoreboard, Tab, Actionbar, Titles, Bossbar, Items/Lore, GUI Titles, NPCs, and Holograms.
 - **Universal Display & FancyHolograms Bridge (`bedrock.display-bridge`):**
   - `BedrockDisplayBridge`: renders `ITEM_DISPLAY` (CraftEngine/IA/Nexo furniture, 3D spinning `type: item` elements like globes, vanilla items/tools) and `BLOCK_DISPLAY` (via Paper runtime `Block.stateById` registry) on `kaizer:item_display` with 60fps MoLang billboard (`FIXED / VERTICAL / HORIZONTAL / CENTER`) and calibrated vanilla/custom modes.
   - `BedrockTextDisplayBridge`: adds pixel-accurate **`LEFT` / `RIGHT` alignment** and smooth **`VERTICAL` / `HORIZONTAL` single-axis billboard tracking** to Geyser 2.12+'s native `TEXT_DISPLAY` renderer.
@@ -108,12 +108,12 @@
 **คำสั่งหลัก** (`/kui` ใช้แทน `/kcore` ได้):
 - `/kcore open <menu> [player]`, `close`, `list`, `reload`, `fov`, `speed`
 - `/kcore hud [toggle|reload|status]` (เหมือน `/kzbos`) · `/kcore minimap [on|off|status]`
-- `/kcore hex <test|status|mode|material|preview|reload>` — จัดการ BedrockHex RGB และขีดเส้นใต้/ขีดฆ่า
+- `/kcore hex <test|status|mode|material|preview|reload>` — จัดการ BedrockHex RGB
 - `/kcore trident <y|back|debug> [value]` — จูนระยะสามง่าม 3D สดในเกม
 - `/kcore link` · `unlink` · `live` — KaizerLive Sync
 
 **ฟีเจอร์ฝั่ง Bedrock ของ KaizerCore + KaizerExtension:**
-- **BedrockHex V2:** ไล่สี RGB OKLab + ขีดเส้นใต้ (`<underlined>`) / ขีดฆ่า (`<strikethrough>`) ครบทั้งแชท, Scoreboard, Tab, Actionbar, Title, Bossbar, ไอเท็ม/Lore, ชื่อเมนู, NPC และโฮโลแกรม
+- **BedrockHex V2:** ไล่สี RGB OKLab ครบทั้งแชท, Scoreboard, Tab, Actionbar, Title, Bossbar, ไอเท็ม/Lore, ชื่อเมนู, NPC และโฮโลแกรม
 - **Universal Display & FancyHolograms Bridge:** รองรับครบทั้ง `TEXT_DISPLAY` (จัดแนวซ้าย/ขวาตรงขอบ + หมุน `VERTICAL`/`HORIZONTAL`), `BLOCK_DISPLAY` (อ่านจาก Paper Runtime Registry ตรงเวอร์ชัน), `ITEM_DISPLAY` (เฟอร์นิเจอร์ CraftEngine/IA/Nexo, ลูกโลกหมุน 3D, บล็อก/อาวุธ Vanilla) พร้อม Billboard 60fps ผ่าน MoLang
 - **ModelEngine 4 แบบ 1 Entity (`BedrockModelBridge`):** เรนเดอร์มอนสเตอร์/VFX เหลือ 1 ตัว พร้อมตีตัวแดงและ `partvis`
 - **Custom 2D/3D Elytra, MoreRows ในตัว, และแก้สามง่ามลอย 3D**

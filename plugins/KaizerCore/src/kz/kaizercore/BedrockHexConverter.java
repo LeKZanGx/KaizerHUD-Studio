@@ -72,16 +72,6 @@ final class BedrockHexConverter {
                 TextColor c = effective.color();
                 if (c != null && !(c instanceof NamedTextColor)) return true;
                 if (containsEmbeddedHex(content)) return true;
-                if (engine.hasDecorations()) {
-                    if (effective.decoration(TextDecoration.UNDERLINED) == TextDecoration.State.TRUE
-                            || effective.decoration(TextDecoration.STRIKETHROUGH) == TextDecoration.State.TRUE) {
-                        return true;
-                    }
-                    if (content.contains("§n") || content.contains("§m") || content.contains("§N") || content.contains("§M")
-                            || (parseAmpersandHex && (content.contains("&n") || content.contains("&m") || content.contains("&N") || content.contains("&M")))) {
-                        return true;
-                    }
-                }
             }
         }
         for (Component child : comp.children()) {
@@ -180,11 +170,8 @@ final class BedrockHexConverter {
                 boolean curBold = effective.decoration(TextDecoration.BOLD) == TextDecoration.State.TRUE;
                 boolean curItalic = effective.decoration(TextDecoration.ITALIC) == TextDecoration.State.TRUE;
                 boolean curObf = effective.decoration(TextDecoration.OBFUSCATED) == TextDecoration.State.TRUE;
-                boolean curUnder = effective.decoration(TextDecoration.UNDERLINED) == TextDecoration.State.TRUE;
-                boolean curStrike = effective.decoration(TextDecoration.STRIKETHROUGH) == TextDecoration.State.TRUE;
 
                 BedrockHexEngine.Mode mode = engine.getMode();
-                boolean hasDecos = engine.hasDecorations();
                 int len = content.length();
                 int i = 0;
                 while (i < len) {
@@ -228,8 +215,6 @@ final class BedrockHexConverter {
                                 curBold = false;
                                 curItalic = false;
                                 curObf = false;
-                                curUnder = false;
-                                curStrike = false;
                             }
                             i += 2;
                             continue;
@@ -245,12 +230,8 @@ final class BedrockHexConverter {
                             curObf = true;
                             i += 2;
                             continue;
-                        } else if (code == 'n') {
-                            curUnder = true;
-                            i += 2;
-                            continue;
-                        } else if (code == 'm') {
-                            curStrike = true;
+                        } else if (code == 'n' || code == 'm') {
+                            // Bedrock has no §n/§m formatting (they map to Copper/Redstone colors); strip safely
                             i += 2;
                             continue;
                         }
@@ -263,20 +244,6 @@ final class BedrockHexConverter {
                         // the next line emits §r / §<code> whenever its color differs!
                         i++;
                         continue;
-                    }
-
-                    // Native Bedrock Underline & Strikethrough via J2B white decorated glyph pages
-                    if (hasDecos && (curStrike || curUnder)) {
-                        char decoGlyph = curStrike ? engine.toStrikethroughChar(c) : engine.toUnderlinedChar(c);
-                        if (decoGlyph != 0) {
-                            char tintCode = (activeRgb >= 0)
-                                    ? engine.matchPlain(activeRgb).tint().code()
-                                    : activeNamed;
-                            state.transition(out, tintCode, curBold, curItalic, curObf);
-                            out.append(decoGlyph);
-                            i++;
-                            continue;
-                        }
                     }
 
                     if (c == ' ' || c == '\u00A0') {

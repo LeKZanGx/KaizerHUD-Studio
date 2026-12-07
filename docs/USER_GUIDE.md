@@ -59,7 +59,7 @@ Download ready-to-use files directly from **[GitHub Releases](https://github.com
 1. Click **J2B** on the top workspace switcher.
 2. **Add your Java pack(s):** Drag-and-drop a Java resource pack `.zip` or plugin folder (**ItemsAdder**, **Nexo**, **Oraxen**, **CraftEngine**, or vanilla 1.21.4+ `items/*.json`), plus optional ModelEngine 4 `.bbmodel` blueprints or existing Bedrock `.mcpack` files to merge.
    - J2B automatically runs **Scan → Convert → Render 3D WebGL Icons** in one step.
-3. **Configure options** (BedrockHex RGB + Underline/Strikethrough font sheets, MoreRows chest UI, Custom Elytra, Pure-RP 2D Spears, ModelEngine 4 native entities, Geyser server folder) and click **Export**.
+3. **Configure options** (BedrockHex RGB font sheets, MoreRows chest UI, Custom Elytra, Pure-RP 2D Spears, ModelEngine 4 native entities, Geyser server folder) and click **Export**.
 4. **Install on your server:**
    - Extract the exported zip onto your server (`plugins/Geyser-Spigot/packs/kaizerj2b.mcpack`, `custom_mappings/geyser_item_mappings.json`, and `plugins/KaizerCore/bedrockhex.json`).
    - Install `KaizerCore-*.jar` in `plugins/` and `KaizerExtension-*.jar` in Geyser's `extensions/` folder, then restart.
@@ -119,7 +119,7 @@ Download ready-to-use files directly from **[GitHub Releases](https://github.com
 1. กดสลับโหมด **J2B** บนแถบด้านบน
 2. **เพิ่มแพ็ก Java:** ลากไฟล์ `.zip` หรือโฟลเดอร์ปลั๊กอิน (**ItemsAdder**, **Nexo**, **Oraxen**, **CraftEngine**, หรือแพ็ก 1.21.4+) รวมถึงไฟล์ `.bbmodel` ของ ModelEngine 4 หรือ `.mcpack` เดิมที่ต้องการรวมแพ็ก
    - โปรแกรมจะรัน **Scan → Convert → Render 3D WebGL Icons** ให้อัตโนมัติในขั้นตอนเดียว
-3. **ปรับตั้งค่า** (BedrockHex RGB + ขีดเส้นใต้/ขีดฆ่า, MoreRows, Custom Elytra, หอก 2D, ModelEngine 4, โฟลเดอร์ Geyser) แล้วกด **Export**
+3. **ปรับตั้งค่า** (BedrockHex RGB, MoreRows, Custom Elytra, หอก 2D, ModelEngine 4, โฟลเดอร์ Geyser) แล้วกด **Export**
 4. **นำไปลงเซิร์ฟเวอร์:** แตกไฟล์ zip ลงเซิร์ฟ (`kaizerj2b.mcpack`, `geyser_item_mappings.json`, `bedrockhex.json`), ลง `KaizerCore-*.jar` ใน `plugins/` และ `KaizerExtension-*.jar` ใน `extensions/` ของ Geyser แล้วรีสตาร์ต
 
 👉 คู่มือ J2B ฉบับเต็ม: **[docs/J2B_PACK_CONVERTER.md](J2B_PACK_CONVERTER.md)**

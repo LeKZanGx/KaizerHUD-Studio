@@ -1,6 +1,6 @@
 # KaizerCore
 
-The all-in-one server plugin for **KaizerHUD Studio** (Paper / Purpur / Folia `1.21.x–26.x`, Java 21+): GUI Studio menus, Bedrock HUD, Java & Bedrock Minimap / World Map, **BedrockHex RGB + Underline/Strikethrough**, **Universal Display & FancyHolograms Bridge (`ITEM_DISPLAY`, `BLOCK_DISPLAY`, `TEXT_DISPLAY`)**, **Native 1-Entity ModelEngine 4**, **Custom 2D/3D Elytra Sync**, **Built-in MoreRows**, and **Thrown Trident Fix**. It replaces **KaizerUI** and **KaizerMultiBar**.
+The all-in-one server plugin for **KaizerHUD Studio** (Paper / Purpur / Folia `1.21.x–26.x`, Java 21+): GUI Studio menus, Bedrock HUD, Java & Bedrock Minimap / World Map, **BedrockHex RGB**, **Universal Display & FancyHolograms Bridge (`ITEM_DISPLAY`, `BLOCK_DISPLAY`, `TEXT_DISPLAY`)**, **Native 1-Entity ModelEngine 4**, **Custom 2D/3D Elytra Sync**, **Built-in MoreRows**, and **Thrown Trident Fix**. It replaces **KaizerUI** and **KaizerMultiBar**.
 
 ## Install
 1. **Required:** Paper / Purpur / Folia `1.21.x–26.x` (Java 21+).
@@ -19,13 +19,13 @@ The all-in-one server plugin for **KaizerHUD Studio** (Paper / Purpur / Folia `1
 - `/kcore open <menu> [player]`, `close`, `list`, `reload`, `fov`, `speed`, `link` · `unlink` · `live` (KaizerLive Sync) — `/kui` works too
 - `/kcore hud [toggle|reload|status]` — same as `/kzbos`
 - `/kcore minimap [on|off|status]`
-- `/kcore hex <test|status|mode|material|preview|reload>` — BedrockHex RGB gradient & underline/strikethrough controls
+- `/kcore hex <test|status|mode|material|preview|reload>` — BedrockHex RGB gradient controls
 - `/kcore trident <y|back|debug> [value]` — live-tune 3D thrown-trident offsets on Bedrock
 
 Permissions keep legacy names (`kaizerui.*`, `kaizermultibar.*`) alongside `kaizerui.hex.chat`, and `%kaizerbar_…%` / `%kaizercore_minimap_…%` placeholders work out of the box.
 
 ## Bedrock Bridges (Requires PacketEvents + Geyser)
-- **BedrockHex (`bedrock.hex`):** Loads `bedrockhex.json` (OKLab perceptual matching, 26 Bedrock tints, run-coalesced minimal packets, native `<underlined>` & `<strikethrough>` glyph rendering) across Chat, Scoreboard, Tab, Actionbar, Titles, Bossbar, Items/Lore, GUI Titles, NPCs, and Holograms.
+- **BedrockHex (`bedrock.hex`):** Loads `bedrockhex.json` (OKLab perceptual matching, 26 Bedrock tints, run-coalesced minimal packets) across Chat, Scoreboard, Tab, Actionbar, Titles, Bossbar, Items/Lore, GUI Titles, NPCs, and Holograms.
 - **Universal Display & Hologram Bridge (`bedrock.display-bridge`):**
   - `BedrockDisplayBridge`: renders `ITEM_DISPLAY` (CraftEngine/IA/Nexo furniture + vanilla items/tools + 3D spinning `type: item` furniture like globes) and `BLOCK_DISPLAY` (via Paper runtime `Block.stateById` registry) on `kaizer:item_display` with 60fps MoLang billboard (`FIXED / VERTICAL / HORIZONTAL / CENTER`) and full 3D transforms.
   - `BedrockTextDisplayBridge`: enhances Geyser 2.12+'s `TEXT_DISPLAY` with pixel-accurate **`LEFT` / `RIGHT` text alignment** and smooth **`VERTICAL` / `HORIZONTAL` single-axis billboard tracking** (works seamlessly with **FancyHolograms**, DecentHolograms, etc.).
@@ -38,4 +38,4 @@ Permissions keep legacy names (`kaizerui.*`, `kaizermultibar.*`) alongside `kaiz
 Set `minimap.enabled: true` in `config.yml` and add a **Minimap** element in HUD Studio (16-direction arrow, Nether cave maps, EssentialsX / CMI / HuskHomes home pins). GUI Studio's **Map / World Map** works on both Java menus and Bedrock forms with pan/zoom.
 
 ## Thai / ภาษาไทย
-ปลั๊กอินเซิร์ฟเวอร์ครบวงจรของ KaizerHUD Studio (ใช้แทน KaizerUI และ KaizerMultiBar): รองรับเมนู GUI Studio, HUD Bedrock, มินิแมพ/World Map, **BedrockHex** (ไล่สี RGB + ขีดเส้นใต้/ขีดฆ่า), **Display & FancyHolograms Bridge** (`TEXT_DISPLAY` จัดซ้าย/ขวา + หมุนแกนเดี่ยว, `BLOCK_DISPLAY`, `ITEM_DISPLAY`, เฟอร์นิเจอร์ CraftEngine), **ModelEngine 4 แบบ 1 Entity**, **Custom 2D/3D Elytra**, **MoreRows ในตัว**, และแก้สามง่ามลอย ใช้คำสั่ง `/kcore` (รวมถึง `/kcore hex`, `/kcore hud`, `/kcore minimap`, `/kcore trident`)
+ปลั๊กอินเซิร์ฟเวอร์ครบวงจรของ KaizerHUD Studio (ใช้แทน KaizerUI และ KaizerMultiBar): รองรับเมนู GUI Studio, HUD Bedrock, มินิแมพ/World Map, **BedrockHex** (ไล่สี RGB OKLab), **Display & FancyHolograms Bridge** (`TEXT_DISPLAY` จัดซ้าย/ขวา + หมุนแกนเดี่ยว, `BLOCK_DISPLAY`, `ITEM_DISPLAY`, เฟอร์นิเจอร์ CraftEngine), **ModelEngine 4 แบบ 1 Entity**, **Custom 2D/3D Elytra**, **MoreRows ในตัว**, และแก้สามง่ามลอย ใช้คำสั่ง `/kcore` (รวมถึง `/kcore hex`, `/kcore hud`, `/kcore minimap`, `/kcore trident`)

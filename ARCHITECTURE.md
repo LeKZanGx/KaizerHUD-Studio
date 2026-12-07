@@ -37,7 +37,7 @@ This document maps out how **KaizerHUD Studio** and its companion plugins (`Kaiz
 |      attachable.rs: Armor, 2D/3D Elytra, Pure-RP 2D/3D Spears     |
 |      mappings.rs : Geyser V2 custom items/blocks + use_modifiers  |
 |      bbmodel.rs  : Native 1-entity ModelEngine 4 (.bbmodel)       |
-|      bedrock_hex.rs: OKLab 128x128 RGB + Underline/Strike fonts   |
+|      bedrock_hex.rs: OKLab 128x128 RGB proportional fonts         |
 |      atlas.rs    : Lossless PNG compression & frame deduplication |
 |      pack.rs     : Bedrock .mcpack builder & kaizer:item_display  |
 +-------------------------------+-----------------------------------+
@@ -48,7 +48,7 @@ This document maps out how **KaizerHUD Studio** and its companion plugins (`Kaiz
 |  - KaizerCore (plugins/KaizerCore/):                              |
 |      Menus (Java holograms + Bedrock forms), Bedrock HUD (hidden  |
 |      title), Minimap / World Map, KaizerLive Sync, BedrockHex     |
-|      (OKLab RGB + Underline/Strike), BedrockDisplayBridge         |
+|      (OKLab RGB gradients), BedrockDisplayBridge                  |
 |      (ITEM_DISPLAY + BLOCK_DISPLAY + CraftEngine furniture),      |
 |      BedrockTextDisplayBridge (LEFT/RIGHT align + V/H billboard), |
 |      BedrockModelBridge (1-entity ModelEngine 4),                 |
@@ -95,7 +95,7 @@ Detailed specs and notes live in `docs/` ([docs/README.md](docs/README.md)):
   - `codegen.rs`, `overrides.rs`, `minimap.rs`, `export.rs`: สร้าง Bedrock JSON UI, มินิแมพ, `hud.yml`, และส่งออก `.zip`
   - `javahud.rs` & `javaexport.rs`: นำเข้า/ส่งออกคอนฟิก BetterHud / MythicHUD / HappyHUD
   - `guistudio.rs`: ระบบจัดการโปรเจกต์และ export ของ GUI Studio
-  - `j2b/`: เอนจินแปลงแพ็ก Java → Bedrock และ Geyser V2 ครบวงจร (`parsers`, `model`, `geometry`, `attachable`, `mappings`, `bbmodel` สำหรับ ModelEngine 4, `bedrock_hex` ฟอนต์ไล่สี 128×128 + ขีดเส้นใต้/ขีดฆ่า, `atlas` บีบอัด PNG, และ `pack`)
+  - `j2b/`: เอนจินแปลงแพ็ก Java → Bedrock และ Geyser V2 ครบวงจร (`parsers`, `model`, `geometry`, `attachable`, `mappings`, `bbmodel` สำหรับ ModelEngine 4, `bedrock_hex` ฟอนต์ไล่สี 128×128, `atlas` บีบอัด PNG, และ `pack`)
 - **Server Plugins (`plugins/`):** เขียนด้วย Java 21 (Paper / Purpur / Folia / Geyser 2.12+)
-  - `KaizerCore`: เมนู GUI Studio, HUD Bedrock, มินิแมพ/World Map, KaizerLive Sync, **BedrockHex** (RGB + ขีดเส้นใต้/ขีดฆ่า), **BedrockDisplayBridge** (`ITEM_DISPLAY` + `BLOCK_DISPLAY` + เฟอร์นิเจอร์ CraftEngine), **BedrockTextDisplayBridge** (จัดแนวซ้าย/ขวา + หมุนแกนเดี่ยว `VERTICAL`/`HORIZONTAL`), **BedrockModelBridge** (ModelEngine 4 แบบ 1 Entity), **BedrockElytraBridge** (ปีก 2D/3D), **MoreRows**, และแก้สามง่ามลอย ใช้แทน `KaizerUI` + `KaizerMultiBar`
+  - `KaizerCore`: เมนู GUI Studio, HUD Bedrock, มินิแมพ/World Map, KaizerLive Sync, **BedrockHex** (RGB ไล่เฉด), **BedrockDisplayBridge** (`ITEM_DISPLAY` + `BLOCK_DISPLAY` + เฟอร์นิเจอร์ CraftEngine), **BedrockTextDisplayBridge** (จัดแนวซ้าย/ขวา + หมุนแกนเดี่ยว `VERTICAL`/`HORIZONTAL`), **BedrockModelBridge** (ModelEngine 4 แบบ 1 Entity), **BedrockElytraBridge** (ปีก 2D/3D), **MoreRows**, และแก้สามง่ามลอย ใช้แทน `KaizerUI` + `KaizerMultiBar`
   - `KaizerExtension`: Extension ของ Geyser 2.12+ สำหรับลงทะเบียน `kaizer:item_display` (รวม MoLang Billboard `kaizer:bb`, โหมด `kaizer:mode`, สี `kaizer:tint`), `kaizer_meg:*` และ `kaizer:elytra` บน `minecraft:player`

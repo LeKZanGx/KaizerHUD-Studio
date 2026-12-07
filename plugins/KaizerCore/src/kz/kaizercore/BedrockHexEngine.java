@@ -74,10 +74,7 @@ final class BedrockHexEngine {
             int[] baseColors,
             int uniqueShades,
             List<String> pagesUsed,
-            List<String> skippedPages,
-            char[] underlineMap,
-            char[] strikeMap,
-            boolean hasDecorations
+            List<String> skippedPages
     ) {}
 
     private static final double DEFAULT_LUMINANCE_WEIGHT = 1.25;
@@ -153,7 +150,7 @@ final class BedrockHexEngine {
             {0x1B05, 0x1B33}, {0x1B45, 0x1B4C}, {0x1B50, 0x1B59}, {0x1B83, 0x1BA0}, {0x1BAE, 0x1BE5},
             {0x1C00, 0x1C23}, {0x1C40, 0x1C49}, {0x1C4D, 0x1C77}, {0x1CE9, 0x1CEC}, {0x1CEE, 0x1CF3}, {0x1CF5, 0x1CF6}, {0x1CFA, 0x1CFA},
             {0xA800, 0xA801}, {0xA803, 0xA805}, {0xA807, 0xA80A}, {0xA80C, 0xA822}, {0xA840, 0xA873}, {0xA882, 0xA8B3}, {0xA8D0, 0xA8D9}, {0xA8F2, 0xA8F7}, {0xA8FB, 0xA8FB}, {0xA8FD, 0xA8FE},
-            {0xA900, 0xA925}, {0xA930, 0xA946}, {0xA960, 0xA97C}, {0xA984, 0xA9B2}, {0xA9D0, 0xA9D9}, {0xA9E0, 0xA9E4}, {0xA9E7, 0xA9FE},
+            {0xA900, 0xA925}, {0xA930, 0xA946}, {0xA984, 0xA9B2}, {0xA9D0, 0xA9D9},
             {0xAA00, 0xAA28}, {0xAA40, 0xAA42}, {0xAA44, 0xAA4B}, {0xAA50, 0xAA59}, {0xAA60, 0xAA6F}, {0xAA71, 0xAA76}, {0xAA7A, 0xAA7A}, {0xAA7E, 0xAAAF}, {0xAAB1, 0xAAB1}, {0xAAB5, 0xAAB6}, {0xAAB9, 0xAABD}, {0xAAC0, 0xAAC0}, {0xAAC2, 0xAAC2}, {0xAADB, 0xAADC}, {0xAAE0, 0xAAEA}, {0xAAF2, 0xAAF2}
     };
 
@@ -276,30 +273,6 @@ final class BedrockHexEngine {
                 }
             }
 
-            char[] underlineMap = new char[65536];
-            char[] strikeMap = new char[65536];
-            boolean hasDecorations = false;
-            if (root.has("decorations") && root.get("decorations").isJsonObject()) {
-                JsonObject decoObj = root.getAsJsonObject("decorations");
-                String decoChars = decoObj.has("chars") ? decoObj.get("chars").getAsString() : "";
-                if (!decoChars.isEmpty()) {
-                    if (decoObj.has("underlineRanges") && decoObj.get("underlineRanges").isJsonArray()) {
-                        char[] uSlots = parseRangesToSlots(decoObj.getAsJsonArray("underlineRanges"), decoChars.length());
-                        for (int ci = 0; ci < decoChars.length(); ci++) {
-                            underlineMap[decoChars.charAt(ci)] = uSlots[ci];
-                        }
-                        hasDecorations = true;
-                    }
-                    if (decoObj.has("strikethroughRanges") && decoObj.get("strikethroughRanges").isJsonArray()) {
-                        char[] sSlots = parseRangesToSlots(decoObj.getAsJsonArray("strikethroughRanges"), decoChars.length());
-                        for (int ci = 0; ci < decoChars.length(); ci++) {
-                            strikeMap[decoChars.charAt(ci)] = sSlots[ci];
-                        }
-                        hasDecorations = true;
-                    }
-                }
-            }
-
             List<String> pagesUsed = readStringList(root, "pagesUsed");
             List<String> skipped = readStringList(root, "skippedOccupiedPages");
             int shades = root.has("uniqueShades") ? root.get("uniqueShades").getAsInt() : 0;
@@ -315,10 +288,7 @@ final class BedrockHexEngine {
                     baseColors,
                     shades,
                     pagesUsed,
-                    skipped,
-                    underlineMap,
-                    strikeMap,
-                    hasDecorations
+                    skipped
             );
             rebuildTables();
             if (log != null) {
@@ -414,16 +384,9 @@ final class BedrockHexEngine {
         Tier t0 = new Tier("default", charCount, DEFAULT_BASE_COLORS.length, slotTable);
         return new Layout(
                 "built-in default", 1, DEFAULT_LUMINANCE_WEIGHT, charCount,
-                charToTier, charToIndex, new Tier[]{t0}, DEFAULT_BASE_COLORS, 560, List.of(), List.of(),
-                new char[65536], new char[65536], false
+                charToTier, charToIndex, new Tier[]{t0}, DEFAULT_BASE_COLORS, 560, List.of(), List.of()
         );
     }
-
-    boolean hasDecorations() { return this.layout.hasDecorations(); }
-
-    char toUnderlinedChar(char c) { return this.layout.underlineMap()[c]; }
-
-    char toStrikethroughChar(char c) { return this.layout.strikeMap()[c]; }
 
     Mode getMode() { return mode; }
 
