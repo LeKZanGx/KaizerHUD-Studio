@@ -1,9 +1,9 @@
-# Companion Server Plugin (`KaizerCore`)
+# Companion Server Plugins (`KaizerCore` & `KaizerExtension`)
 
 [English](#english) · [ภาษาไทย](#ภาษาไทย)
 
-> **Looking to just install the plugin?** Start with **Part 1 (For Server Owners)** and download `KaizerCore-*.jar` from **[GitHub Releases](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)**.
-> **ต้องการโหลดไปลงเซิร์ฟเวอร์อย่างเดียว?** ดู **ส่วนที่ 1 (สำหรับเจ้าของเซิร์ฟเวอร์)** และดาวน์โหลด `KaizerCore-*.jar` จาก **[GitHub Releases](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)**
+> **Looking to just install the plugins?** Start with **Part 1 (For Server Owners)** and download `KaizerCore-*.jar` & `KaizerExtension-*.jar` from **[GitHub Releases](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)**.
+> **ต้องการโหลดไปลงเซิร์ฟเวอร์อย่างเดียว?** ดู **ส่วนที่ 1 (สำหรับเจ้าของเซิร์ฟเวอร์)** และดาวน์โหลด `KaizerCore-*.jar` กับ `KaizerExtension-*.jar` จาก **[GitHub Releases](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)**
 
 ---
 
@@ -13,59 +13,58 @@
 
 | Plugin | Version | Used with | Put in |
 |---|---|---|---|
-| `KaizerCore-1.0.2.jar` | `1.0.2` | **HUD Studio + GUI Studio** *(Bedrock HUD, minimap, menus)* | `plugins/` on Paper / Purpur / Folia `1.21.x–26.x` |
+| `KaizerCore-1.0.7.jar` | `1.0.7` | **HUD Studio + GUI Studio + J2B** *(Bedrock HUD, Minimap, Menus, BedrockHex, Display/Hologram Bridges, ModelEngine 4, Custom Elytra, MoreRows, Trident Fix)* | `plugins/` on Paper / Purpur / Folia `1.21.x–26.x` |
+| `KaizerExtension-1.0.2.jar` | `1.0.2` | **J2B Pack Converter** *(Geyser 2.12+ Extension for `kaizer:item_display`, `kaizer_meg:*` ModelEngine 4, `kaizer:elytra` — zero `GeyserUtils` needed)* | `plugins/Geyser-Spigot/extensions/` *(or proxy/standalone Geyser `extensions/`)* |
 
-**KaizerCore** is the one plugin for everything KaizerHUD Studio makes: GUI Studio menus (TextDisplay holograms + a mouse cursor for Java, server forms for Bedrock), the Bedrock HUD from HUD Studio (sent as a hidden title, Multi-Bank up to ~2,000 bytes), and the Bedrock minimap. It replaces **KaizerUI** and **KaizerMultiBar** (Studio 1.1.0+).
+**KaizerCore** is the all-in-one plugin for everything KaizerHUD Studio makes: GUI Studio menus (TextDisplay holograms + mouse cursor for Java, server forms for Bedrock), the Bedrock HUD from HUD Studio (hidden Title Multi-Bank up to ~2,000 bytes), live Java/Bedrock Minimap & World Map, plus the full J2B Bedrock Bridge suite. It replaces **KaizerUI** and **KaizerMultiBar**.
 
 **Server requirements:**
 - **Required:** Paper / Purpur / Folia `1.21.x–26.x` (Java 21+)
-- **Recommended:** [PacketEvents](https://modrinth.com/plugin/packetevents) (camera lock so the mouse moves a cursor; pauses the Bedrock HUD while other plugins' titles show), [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/), [Geyser + Floodgate](https://geysermc.org/) (Bedrock forms, HUD and minimap)
+- **Recommended:** [PacketEvents 2.14+](https://modrinth.com/plugin/packetevents) (camera lock, HUD title-pause, BedrockHex packets, Display/Hologram bridges, MoreRows, Thrown Trident Fix), [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/), [Geyser 2.12+ & Floodgate](https://geysermc.org/)
 
 **Installation:**
-1. Download `KaizerCore-*.jar` from **[GitHub Releases](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)** into `plugins/`. Moving from the old plugins: remove `KaizerUI-*.jar` and `KaizerMultiBar-*.jar` — the first start copies their settings, menus and HUD into `plugins/KaizerCore/` (their folders are left as they were).
-2. Export from Studio and drag the zip's `plugins/` folder onto your server's (`README_KaizerCore.txt` in the GUI export says where each file goes):
+1. Download `KaizerCore-*.jar` into `plugins/` and *(if using J2B furniture/displays/ModelEngine/Elytra)* `KaizerExtension-*.jar` into Geyser's `extensions/` folder. Moving from old plugins: remove `KaizerUI-*.jar` and `KaizerMultiBar-*.jar` — the first start migrates their settings, menus, and HUD into `plugins/KaizerCore/`.
+2. Export from Studio and copy the zip's `plugins/` folder onto your server:
 
    | File | Made by |
    |---|---|
-   | `plugins/KaizerCore/config.yml` | the plugin — your settings, Studio never writes it |
+   | `plugins/KaizerCore/config.yml` | The plugin — your settings, Studio never overwrites it |
    | `plugins/KaizerCore/hud/hud.yml` | HUD Studio (`Ctrl+E` → `KaizerHUD_<namespace>.zip`) |
    | `plugins/KaizerCore/gui/studio.yml`, `gui/menus/*.yml` | GUI Studio (`Ctrl+E` → `KaizerUI_<namespace>.zip`) |
-   | `plugins/Geyser-Spigot/packs/*.mcpack` *(or your chosen Geyser server folder)* | Bedrock packs for HUD and GUI (shared Geyser selector supports Spigot/Paper, Velocity, BungeeCord, Standalone, Fabric, NeoForge, ViaProxy) |
+   | `plugins/KaizerCore/bedrockhex.json` | J2B Pack Converter (BedrockHex V2 RGB + Underline/Strikethrough manifest) |
+   | `plugins/Geyser-Spigot/packs/*.mcpack` & `custom_mappings/*.json` *(or chosen Geyser folder)* | Bedrock packs & Geyser V2 mappings for HUD, GUI, and J2B |
 
-3. Restart the server, or `/kcore reload` (menus) and `/kcore hud reload` (HUD).
+3. Restart the server (required for Geyser to load new `.mcpack` / extension changes), or run `/kcore reload`, `/kcore hud reload`, `/kcore hex reload`.
 
 **Commands** (`/kui` still works for `/kcore`):
 - `/kcore open <menu> [player]`, `close [player]`, `list`, `reload`, `fov <deg>`, `speed <x>`
-- `/kcore hud [toggle|reload|status]` — same as `/kzbos` (toggle the HUD per player / reload `hud/hud.yml`)
+- `/kcore hud [toggle|reload|status]` — same as `/kzbos`
 - `/kcore minimap [on|off|status]`
+- `/kcore hex <test|status|mode|material|preview|reload>` — BedrockHex RGB & Underline/Strikethrough controls
+- `/kcore trident <y|back|debug> [value]` — live-tune 3D thrown-trident offsets on Bedrock
 - `/kcore link` · `unlink` · `live` — KaizerLive Sync
 
-**Permissions** keep their old names: `kaizerui.use`, `kaizerui.admin`, `kaizerui.live`, `kaizerui.minimap`, `kaizerui.update`, `kaizermultibar.command`, `kaizermultibar.show`. The `%kaizerbar_…%` placeholders are unchanged too.
+**Permissions:** `kaizerui.use`, `kaizerui.admin`, `kaizerui.live`, `kaizerui.minimap`, `kaizerui.update`, `kaizerui.hex.chat`, `kaizermultibar.command`, `kaizermultibar.show`. Legacy `%kaizerbar_…%` placeholders remain supported.
 
-**Bedrock HUD:** the HUD data goes out as a hidden title, sent when it changes and again every `bossbar.channel-resend-ticks` (`hud/hud.yml`, default `100`). Another plugin's title pauses it until that title is gone (`hud.pause-for-other-titles` in `config.yml`, needs PacketEvents).
+**Bedrock J2B & Display Bridges (KaizerCore + KaizerExtension):**
+- **BedrockHex V2 (`bedrock.hex`):** Loads `bedrockhex.json` (OKLab perceptual matching, 26 Bedrock tints, run-coalesced minimal strings, native `<underlined>` & `<strikethrough>` glyphs) across Chat, Scoreboard, Tab, Actionbar, Titles, Bossbar, Items/Lore, GUI Titles, NPCs, and Holograms.
+- **Universal Display & FancyHolograms Bridge (`bedrock.display-bridge`):**
+  - `BedrockDisplayBridge`: renders `ITEM_DISPLAY` (CraftEngine/IA/Nexo furniture, 3D spinning `type: item` elements like globes, vanilla items/tools) and `BLOCK_DISPLAY` (via Paper runtime `Block.stateById` registry) on `kaizer:item_display` with 60fps MoLang billboard (`FIXED / VERTICAL / HORIZONTAL / CENTER`) and calibrated vanilla/custom modes.
+  - `BedrockTextDisplayBridge`: adds pixel-accurate **`LEFT` / `RIGHT` alignment** and smooth **`VERTICAL` / `HORIZONTAL` single-axis billboard tracking** to Geyser 2.12+'s native `TEXT_DISPLAY` renderer.
+- **Native 1-Entity ModelEngine 4 (`BedrockModelBridge`):** renders each ModelEngine 4 mob/VFX as 1 single `kaizer_meg:*` Bedrock entity with live hurt red flash, head tracking, scale, and `partvis`.
+- **Custom Elytra (`bedrock.custom-elytras`):** syncs `kaizer:elytra` on `minecraft:player` for 2D static, 2D animated, and 3D animated wings while keeping 100% native Bedrock gliding.
+- **Built-in MoreRows (`bedrock.more-rows`):** resizes 1/2/4/5-row custom chests cleanly without GeyserMoreRows conflicts.
+- **Thrown Trident Fix (`bedrock.fix-thrown-tridents`):** renders custom thrown tridents in 3D on Bedrock.
 
-**Minimap & World Map (Java + Bedrock):** set `minimap.enabled: true` in `config.yml`, then add a **Minimap** element in HUD Studio (position, `Size (px)`, square / circle, Detail `32 / 40 / 48`, custom frame, rotating 16-direction arrow, and up to 5 nearest home pins from **EssentialsX**, **CMI**, or **HuskHomes**).
-- **Bedrock HUD:** drawn by the exported HUD pack (or `minimap.own-pack` fallback at top-right).
-- **Java HUD:** export the Java HUD for **BetterHud** (uses `%kaizercore_minimap_...%` via PlaceholderAPI), otherwise Java players get an off-hand map (`minimap.java`).
-- **Nether / roofed worlds:** draws a cave layer around the player's Y level (`minimap.roofed-worlds: cave|off`).
-- **GUI Studio Map / World Map:** shows live area or explored per-world maps (saved in `plugins/KaizerCore/maps/`) on both Java holograms and Bedrock forms, with pan/zoom actions (`map:up|down|left|right|in|out|home`) and `{home_*}` / `{world_*}` tokens. Not on Folia.
+**Minimap & World Map (Java + Bedrock):** set `minimap.enabled: true` in `config.yml`, then add a **Minimap** element in HUD Studio (square/circle, Detail `32/40/48`, custom frame, 16-direction arrow, Nether cave mode, home pins from **EssentialsX**, **CMI**, or **HuskHomes**). GUI Studio's **Map / World Map** works on both Java menus and Bedrock forms with pan/zoom (`map:up|down|left|right|in|out|home`).
 
-**Button actions worth knowing** (set them in GUI Studio's Action Builder):
+**GUI Studio Button Actions & Tokens:**
+- `cooldown:24h@daily | &cCome back in {cooldown:daily}` · `limit:3/day@spins | &cNo spins left` · `require:%player_level% >= 10 | &cLevel 10 needed`
+- `{bar:%value%/%max%:20:&a■:&8■}` · `{countdown:daily 20:00}` · `{cooldown:key}` · `{uses:key}` · `{ready:key}`
 
-| Action | What it does |
-|---|---|
-| `cooldown:24h@daily \| &cCome back in {cooldown:daily}` | Per-player wait between uses (s / m / h / d / w), kept after restarts |
-| `limit:3/day@spins \| &cNo spins left` | Uses per day / week / month / ever |
-| `require:%player_level% >= 10 \| &cLevel 10 needed` | Gate on a condition or `perm:<node>` |
+**KaizerLive Sync:** configure `live-sync:` in `config.yml` (port 28420), run `/kcore link`, and push draft/published menus and HUDs directly from Studio.
 
-A cooldown or limit counts only when every action of the button went through (a failed purchase is not counted).
-
-**Text placeholders** (any menu text, after PlaceholderAPI): `{bar:%value%/%max%:20:&a■:&8■}` progress bar · `{countdown:2026-12-31 20:00|Started!}`, `{countdown:daily 20:00}`, `{countdown:weekly sat 20:00}` · `{cooldown:key}`, `{uses:key}`, `{ready:key}`.
-
-**KaizerLive Sync:** `live-sync:` in `config.yml` (port 28420, `public-address`, `allowed-ips`). Run `/kcore link` in game and enter the code in Studio → **Live**. Drafts are seen only by players with `kaizerui.live`; Publish writes the files (backups in `plugins/KaizerCore/backups/`), updates the ItemsAdder / CraftEngine pack and gives Bedrock players the new pack at their next join. HUD Studio's **Live** button sends the HUD (`hud/hud.yml` + its Bedrock pack) the same way.
-
-**Updates:** the plugin tells the console and ops (`kaizerui.update`) when a newer jar is on GitHub Releases (`update-check: false` to turn off).
-**More:** [KaizerCore/README.md](KaizerCore/README.md) · [Java API](KaizerCore/API.md) · [docs/GUI_STUDIO.md](../docs/GUI_STUDIO.md)
+**More:** [KaizerCore/README.md](KaizerCore/README.md) · [KaizerExtension/README.md](KaizerExtension/README.md) · [Java API](KaizerCore/API.md) · [J2B Guide](../docs/J2B_PACK_CONVERTER.md) · [GUI Studio](../docs/GUI_STUDIO.md)
 
 ---
 
@@ -73,15 +72,19 @@ A cooldown or limit counts only when every action of the button went through (a 
 
 > Full fork, clone, Rust desktop app, and Java plugin build instructions live in **[docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md)**.
 
-- **Prerequisites:** JDK 21+ and Maven 3.9+ (the Windows helper `build_kaizercore.bat` finds JDK 21+ and downloads a portable Maven into `plugins/.tools/` if needed).
+- **Prerequisites:** JDK 21+ and Maven 3.9+ (`build_kaizercore.bat` finds JDK 21+ and downloads portable Maven into `plugins/.tools/` if needed).
 - **Build:**
   ```powershell
   # KaizerCore -> plugins/KaizerCore/target/KaizerCore-<version>.jar
   cd plugins/KaizerCore
   mvn -B clean package
+
+  # KaizerExtension -> plugins/KaizerExtension/target/KaizerExtension-<version>.jar
+  cd ../KaizerExtension
+  mvn -B clean package
   ```
-- Sources live under `plugins/KaizerCore/src/kz/kaizercore/` (`sourceDirectory` in `pom.xml`, not `src/main/java`).
-- `plugins/KaizerUI/` and `plugins/KaizerMultiBar/` are the two older plugins KaizerCore replaces; they stay in the repo but are no longer built by CI or released.
+- Sources live under `plugins/KaizerCore/src/kz/kaizercore/` and `plugins/KaizerExtension/src/kz/kaizerextension/`.
+- `plugins/KaizerUI/` and `plugins/KaizerMultiBar/` are legacy plugins kept for reference (no longer built or released).
 
 ---
 
@@ -91,72 +94,42 @@ A cooldown or limit counts only when every action of the button went through (a 
 
 | ปลั๊กอิน | เวอร์ชัน | ใช้คู่กับ | นำไปวางที่ |
 |---|---|---|---|
-| `KaizerCore-1.0.2.jar` | `1.0.2` | **HUD Studio + GUI Studio** *(HUD Bedrock, มินิแมพ, เมนู)* | โฟลเดอร์ `plugins/` บน Paper / Purpur / Folia `1.21.x–26.x` |
+| `KaizerCore-1.0.7.jar` | `1.0.7` | **HUD Studio + GUI Studio + J2B** *(HUD, มินิแมพ, เมนู, BedrockHex, Display/Hologram Bridge, ModelEngine 4, Custom Elytra, MoreRows, สามง่าม 3D)* | โฟลเดอร์ `plugins/` บน Paper / Purpur / Folia `1.21.x–26.x` |
+| `KaizerExtension-1.0.2.jar` | `1.0.2` | **J2B Pack Converter** *(Geyser 2.12+ Extension สำหรับ `kaizer:item_display`, `kaizer_meg:*`, `kaizer:elytra` — ไม่ต้องลง `GeyserUtils`)* | `plugins/Geyser-Spigot/extensions/` *(หรือโฟลเดอร์ `extensions/` ของ Geyser Proxy/Standalone)* |
 
-**KaizerCore** คือปลั๊กอินตัวเดียวสำหรับทุกอย่างที่ KaizerHUD Studio สร้าง: เมนูจาก GUI Studio (Java เป็น TextDisplay hologram + เคอร์เซอร์เมาส์, Bedrock เป็น server form), HUD ฝั่ง Bedrock จาก HUD Studio (ส่งผ่าน hidden title แบบ Multi-Bank สูงสุด ~2,000 ไบต์) และมินิแมพฝั่ง Bedrock ใช้แทน **KaizerUI** และ **KaizerMultiBar** (Studio 1.1.0 ขึ้นไป)
-
-**ปลั๊กอินที่เซิร์ฟเวอร์ต้องมี:**
+**ความต้องการของเซิร์ฟเวอร์:**
 - **จำเป็น:** Paper / Purpur / Folia `1.21.x–26.x` (Java 21+)
-- **แนะนำ:** [PacketEvents](https://modrinth.com/plugin/packetevents) (ล็อคกล้องให้เมาส์เป็นเคอร์เซอร์ และหยุด HUD Bedrock ชั่วคราวตอนปลั๊กอินอื่นส่ง title), [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/), [Geyser + Floodgate](https://geysermc.org/) (form, HUD และมินิแมพของ Bedrock)
+- **แนะนำ:** [PacketEvents 2.14+](https://modrinth.com/plugin/packetevents), [PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/), [Geyser 2.12+ & Floodgate](https://geysermc.org/)
 
 **วิธีติดตั้ง:**
-1. ดาวน์โหลด `KaizerCore-*.jar` จาก **[GitHub Releases](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)** ไปใส่ใน `plugins/` ถ้าย้ายจากปลั๊กอินเก่า ให้ถอด `KaizerUI-*.jar` และ `KaizerMultiBar-*.jar` ออก ครั้งแรกที่เปิดจะคัดลอกค่าตั้ง เมนู และ HUD เดิมมาไว้ที่ `plugins/KaizerCore/` ให้เอง (โฟลเดอร์เก่าไม่ถูกแตะ)
-2. Export จาก Studio แล้วลากโฟลเดอร์ `plugins/` ใน zip ไปวางทับ `plugins/` ของเซิร์ฟ (ไฟล์ `README_KaizerCore.txt` ใน zip ของ GUI บอกว่าแต่ละไฟล์ไปที่ไหน):
+1. โหลด `KaizerCore-*.jar` ใส่ใน `plugins/` และ *(ถ้าใช้ J2B เฟอร์นิเจอร์/Display/ModelEngine/Elytra)* ใส่ `KaizerExtension-*.jar` ในโฟลเดอร์ `extensions/` ของ Geyser (ถ้าย้ายจาก `KaizerUI`/`KaizerMultiBar` ให้ถอดสองตัวเก่าออก ระบบจะโอนไฟล์ให้อัตโนมัติ)
+2. Export จาก Studio (HUD / GUI / J2B) แล้วนำไฟล์ลงเซิร์ฟ (`hud.yml`, `gui/`, `bedrockhex.json`, `packs/*.mcpack`, `custom_mappings/*.json`) จากนั้นรีสตาร์ตเซิร์ฟเวอร์
 
-   | ไฟล์ | มาจาก |
-   |---|---|
-   | `plugins/KaizerCore/config.yml` | ตัวปลั๊กอิน — ค่าตั้งของคุณ Studio ไม่เขียนทับ |
-   | `plugins/KaizerCore/hud/hud.yml` | HUD Studio (`Ctrl+E` → `KaizerHUD_<namespace>.zip`) |
-   | `plugins/KaizerCore/gui/studio.yml`, `gui/menus/*.yml` | GUI Studio (`Ctrl+E` → `KaizerUI_<namespace>.zip`) |
-   | `plugins/Geyser-Spigot/packs/*.mcpack` *(หรือโฟลเดอร์ Geyser ที่เลือกไว้)* | pack Bedrock ของทั้ง HUD และ GUI (เลือกเซิร์ฟ Geyser ร่วมกันได้: Spigot/Paper, Velocity, BungeeCord, Standalone, Fabric, NeoForge, ViaProxy) |
-
-3. รีสตาร์ตเซิร์ฟ หรือพิมพ์ `/kcore reload` (เมนู) และ `/kcore hud reload` (HUD)
-
-**คำสั่ง** (`/kui` ใช้แทน `/kcore` ได้):
-- `/kcore open <menu> [player]`, `close [player]`, `list`, `reload`, `fov <องศา>`, `speed <x>`
-- `/kcore hud [toggle|reload|status]` — เหมือน `/kzbos` (เปิด/ปิด HUD รายคน / โหลด `hud/hud.yml` ใหม่)
-- `/kcore minimap [on|off|status]`
+**คำสั่งหลัก** (`/kui` ใช้แทน `/kcore` ได้):
+- `/kcore open <menu> [player]`, `close`, `list`, `reload`, `fov`, `speed`
+- `/kcore hud [toggle|reload|status]` (เหมือน `/kzbos`) · `/kcore minimap [on|off|status]`
+- `/kcore hex <test|status|mode|material|preview|reload>` — จัดการ BedrockHex RGB และขีดเส้นใต้/ขีดฆ่า
+- `/kcore trident <y|back|debug> [value]` — จูนระยะสามง่าม 3D สดในเกม
 - `/kcore link` · `unlink` · `live` — KaizerLive Sync
 
-**Permission** ใช้ชื่อเดิม: `kaizerui.use`, `kaizerui.admin`, `kaizerui.live`, `kaizerui.minimap`, `kaizerui.update`, `kaizermultibar.command`, `kaizermultibar.show` และ placeholder `%kaizerbar_…%` ก็เหมือนเดิม
+**ฟีเจอร์ฝั่ง Bedrock ของ KaizerCore + KaizerExtension:**
+- **BedrockHex V2:** ไล่สี RGB OKLab + ขีดเส้นใต้ (`<underlined>`) / ขีดฆ่า (`<strikethrough>`) ครบทั้งแชท, Scoreboard, Tab, Actionbar, Title, Bossbar, ไอเท็ม/Lore, ชื่อเมนู, NPC และโฮโลแกรม
+- **Universal Display & FancyHolograms Bridge:** รองรับครบทั้ง `TEXT_DISPLAY` (จัดแนวซ้าย/ขวาตรงขอบ + หมุน `VERTICAL`/`HORIZONTAL`), `BLOCK_DISPLAY` (อ่านจาก Paper Runtime Registry ตรงเวอร์ชัน), `ITEM_DISPLAY` (เฟอร์นิเจอร์ CraftEngine/IA/Nexo, ลูกโลกหมุน 3D, บล็อก/อาวุธ Vanilla) พร้อม Billboard 60fps ผ่าน MoLang
+- **ModelEngine 4 แบบ 1 Entity (`BedrockModelBridge`):** เรนเดอร์มอนสเตอร์/VFX เหลือ 1 ตัว พร้อมตีตัวแดงและ `partvis`
+- **Custom 2D/3D Elytra, MoreRows ในตัว, และแก้สามง่ามลอย 3D**
 
-**HUD ฝั่ง Bedrock:** ส่งผ่าน hidden title ตอนข้อมูลเปลี่ยน และส่งซ้ำทุก `bossbar.channel-resend-ticks` (ใน `hud/hud.yml` ค่าเริ่ม `100`) ถ้าปลั๊กอินอื่นส่ง title มา HUD จะหยุดรอจนข้อความนั้นหายไป (`hud.pause-for-other-titles` ใน `config.yml` ต้องมี PacketEvents)
-
-**มินิแมพและ World Map (Java + Bedrock):** ตั้ง `minimap.enabled: true` ใน `config.yml` แล้วเพิ่ม element **Minimap** ใน HUD Studio (ตำแหน่ง, `Size (px)`, สี่เหลี่ยม/วงกลม, Detail `32 / 40 / 48`, กรอบเอง, ลูกศรหมุน 16 ทิศ, และหมุดบ้านสูงสุด 5 จุดใกล้สุดจาก **EssentialsX**, **CMI**, หรือ **HuskHomes**)
-- **HUD ฝั่ง Bedrock:** วาดด้วย pack ของ HUD ที่ export ออกมา (ถ้าไม่มีจะใช้ `minimap.own-pack` มุมขวาบน)
-- **HUD ฝั่ง Java:** export Java HUD สำหรับ **BetterHud** (ใช้ `%kaizercore_minimap_...%` ผ่าน PlaceholderAPI) หรือถ้าไม่ใช้ BetterHud จะได้แผนที่มือซ้าย (`minimap.java`)
-- **Nether / โลกมีเพดาน:** วาดแผนที่ถ้ำตามระดับความสูงของผู้เล่น (`minimap.roofed-worlds: cave|off`)
-- **Map / World Map ใน GUI Studio:** แสดงแผนที่รอบตัวหรือแผนที่โลกที่สำรวจแล้ว (เก็บลง `plugins/KaizerCore/maps/`) ทั้งเมนู hologram Java และ form Bedrock พร้อมปุ่มเลื่อน/ซูม (`map:up|down|left|right|in|out|home`) และตัวแปร `{home_*}` / `{world_*}` (ยังไม่รองรับ Folia)
-
-**Action ของปุ่มที่ควรรู้** (ตั้งได้ใน Action Builder ของ GUI Studio):
-
-| Action | ทำอะไร |
-|---|---|
-| `cooldown:24h@daily \| &cกลับมาใหม่ใน {cooldown:daily}` | เวลารอระหว่างการกดของผู้เล่นแต่ละคน (s / m / h / d / w) อยู่ต่อแม้รีสตาร์ต |
-| `limit:3/day@spins \| &cวันนี้หมุนครบแล้ว` | จำนวนครั้งต่อวัน / สัปดาห์ / เดือน / ตลอดไป |
-| `require:%player_level% >= 10 \| &cต้องเลเวล 10` | เงื่อนไขก่อนกด หรือ `perm:<node>` |
-
-คูลดาวน์และจำนวนครั้งนับเฉพาะตอนที่ action ทั้งหมดของปุ่มทำงานสำเร็จ (ซื้อไม่สำเร็จจะไม่นับ)
-
-**Placeholder ในข้อความ** (ใช้ได้ทุกข้อความ หลัง PlaceholderAPI): `{bar:%value%/%max%:20:&a■:&8■}` หลอดความคืบหน้า · `{countdown:2026-12-31 20:00|เริ่มแล้ว!}`, `{countdown:daily 20:00}`, `{countdown:weekly sat 20:00}` · `{cooldown:key}`, `{uses:key}`, `{ready:key}`
-
-**KaizerLive Sync:** ตั้งค่าใน `live-sync:` ของ `config.yml` (พอร์ต 28420, `public-address`, `allowed-ips`) พิมพ์ `/kcore link` ในเกมแล้วใส่รหัสใน Studio → **Live** · Draft เห็นเฉพาะผู้เล่นที่มี `kaizerui.live` · Publish เขียนไฟล์ลงเซิร์ฟ (backup อยู่ใน `plugins/KaizerCore/backups/`) อัปเดต pack ของ ItemsAdder / CraftEngine และส่ง pack ใหม่ให้ผู้เล่น Bedrock ตอนเข้าเซิร์ฟครั้งถัดไป · ปุ่ม **Live** ใน HUD Studio ส่ง HUD (`hud/hud.yml` + pack Bedrock) แบบเดียวกัน
-
-**อัปเดต:** ปลั๊กอินแจ้ง console และ op (`kaizerui.update`) เมื่อมี jar ใหม่บน GitHub Releases (ปิดได้ด้วย `update-check: false`)
-**ดูเพิ่ม:** [KaizerCore/README.md](KaizerCore/README.md) · [Java API](KaizerCore/API.md) · [docs/GUI_STUDIO.md](../docs/GUI_STUDIO.md)
+**ดูเพิ่ม:** [KaizerCore/README.md](KaizerCore/README.md) · [KaizerExtension/README.md](KaizerExtension/README.md) · [Java API](KaizerCore/API.md) · [คู่มือ J2B](../docs/J2B_PACK_CONVERTER.md)
 
 ---
 
 ### ส่วนที่ 2: สำหรับนักพัฒนา (Build เองจากซอร์สโค้ด)
 
-> คู่มือนักพัฒนาฉบับเต็ม (Fork, Clone, Desktop App และปลั๊กอิน) อยู่ที่ **[docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md)**
+```powershell
+# KaizerCore
+cd plugins/KaizerCore
+mvn -B clean package
 
-- **เครื่องมือที่ต้องมี:** JDK 21+ และ Maven 3.9+ (บน Windows ดับเบิลคลิก `build_kaizercore.bat` ได้เลย สคริปต์จะหา JDK 21+ และโหลด Maven พกพาไว้ใน `plugins/.tools/` ให้)
-- **คำสั่ง Build:**
-  ```powershell
-  # KaizerCore -> plugins/KaizerCore/target/KaizerCore-<version>.jar
-  cd plugins/KaizerCore
-  mvn -B clean package
-  ```
-- ซอร์สโค้ดอยู่ที่ `plugins/KaizerCore/src/kz/kaizercore/` (กำหนดผ่าน `sourceDirectory` ใน `pom.xml` ไม่ใช่ `src/main/java`)
-- `plugins/KaizerUI/` และ `plugins/KaizerMultiBar/` เป็นปลั๊กอินรุ่นเก่าสองตัวที่ KaizerCore ใช้แทน เก็บไว้ใน repo แต่ไม่ build ใน CI และไม่ปล่อยแล้ว
+# KaizerExtension
+cd ../KaizerExtension
+mvn -B clean package
+```

@@ -1,8 +1,8 @@
 # KaizerHUD Studio
 
-Visual HUD & GUI Studio for **Minecraft Bedrock JSON UI** (via GeyserMC) and **Minecraft Java Edition** — 100% free and open source under **GPL-3.0**.
+Visual **HUD Studio**, **GUI Studio**, and **J2B Java-to-Bedrock Pack Converter** for **Minecraft Bedrock Edition** (via GeyserMC) and **Minecraft Java Edition** — 100% free and open source under **GPL-3.0**.
 
-> **[Download Latest Release](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)** (Windows Installer / Portable `.exe` + server plugins `.jar`) · **[Wiki (EN / TH)](https://github.com/tomzangsad/KaizerHUD-Studio/wiki)** · **[User Guide (EN / TH)](docs/USER_GUIDE.md)** · **[Plugin Setup (EN / TH)](plugins/README.md)** · **[Developer & Build Guide](docs/DEVELOPMENT.md)**
+> **[Download Latest Release](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)** (Windows Installer / Portable `.exe` + `KaizerCore` & `KaizerExtension` `.jar`) · **[Wiki (EN / TH)](https://github.com/tomzangsad/KaizerHUD-Studio/wiki)** · **[User Guide (EN / TH)](docs/USER_GUIDE.md)** · **[J2B Pack Converter](docs/J2B_PACK_CONVERTER.md)** · **[Plugin Setup (EN / TH)](plugins/README.md)** · **[Developer & Build Guide](docs/DEVELOPMENT.md)**
 
 ---
 
@@ -10,31 +10,45 @@ Visual HUD & GUI Studio for **Minecraft Bedrock JSON UI** (via GeyserMC) and **M
 
 | Who you are | Read this | What you'll find |
 |---|---|---|
-| **Server Owner / Designer** *(No coding required)* | **[docs/USER_GUIDE.md](docs/USER_GUIDE.md)** | Download Installer or Portable `.exe`, design HUDs/GUIs, export ready-to-drop server zips, and install on your server |
-| **Server Admin (Plugins)** | **[plugins/README.md](plugins/README.md)** | Installing & configuring `KaizerCore` |
+| **Server Owner / Designer** *(No coding required)* | **[docs/USER_GUIDE.md](docs/USER_GUIDE.md)** | Download Installer or Portable `.exe`, design HUDs/GUIs, convert Java packs via J2B, and install on your server |
+| **Java-to-Bedrock Pack Converter (J2B)** | **[docs/J2B_PACK_CONVERTER.md](docs/J2B_PACK_CONVERTER.md)** | Convert ItemsAdder / Nexo / Oraxen / CraftEngine / ModelEngine 4 packs to Bedrock with BedrockHex, 3D Elytra, Spears & Furniture |
+| **Server Admin (Plugins)** | **[plugins/README.md](plugins/README.md)** | Installing & configuring `KaizerCore` (`1.0.7+`) and `KaizerExtension` (`1.0.2+`) |
 | **Developer / Contributor** *(Fork, Clone & Build)* | **[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)** | Prerequisites, `git clone`, dev server, unit tests, and building `.exe` / installer / `.jar` from source |
 
 ---
 
 ## Features
 
-- **Visual HUD Designer** — Drag-and-drop canvas for images, animated flip-book sprites, status bars (health, food, armor, air, XP, custom bars), PlaceholderAPI text slots, player heads, XP level labels, nameplates, hotbar widgets, and live **Minimap** (Java + Bedrock).
+### 1. Visual HUD Studio
+- **Drag-and-Drop HUD Canvas** — Images, animated flip-book sprites, status bars (health, food, armor, air, XP, custom bars), PlaceholderAPI text slots, player heads, XP level labels, nameplates, hotbar widgets, and live **Minimap** (Java + Bedrock).
 - **HUD Forge & Themes** — 95+ procedural pixel-art HUD presets and themes to kickstart designs in seconds.
-- **GUI Studio** — Design mouse-driven menus with 3D player doll / mannequin previews, item pickers, live **Map / World Map** (pan/zoom, explored regions, home pins), and animation timelines that export for both Java (hologram + cursor) and Bedrock (server forms).
-- **Groups, Repeat & Components** — Group elements to give them one set of PAPI visibility conditions, repeat a group as a list or grid with `{i}` (top-10s, shop rows), and turn a header or nav bar into a component you edit once for every page.
-- **Smart menu logic** — Button cooldowns and usage limits (`cooldown:24h`, `limit:3/day`), progress bars (`{bar:…}`) and countdowns (`{countdown:daily 20:00}`), crate roulettes up to 60 s, and a Preview that shows PAPI conditions with test values or a real player's values.
-- **KaizerLive Sync** — Link the app to your server (`/kcore link`) and push menus as drafts for testers, publish them for everyone (Java pack + Bedrock pack at next join), pull server edits back, and send the HUD to KaizerCore from HUD Studio.
-- **Live Code View & Folder Sync** — Inspect generated `ui/hud_screen.json`, `manifest.json`, and `config.yml` in real time, apply non-destructive overrides, and sync straight to a Bedrock `development_resource_packs` folder.
-- **Unified Export + Geyser Selector** — Both HUD Studio and GUI Studio share one **Geyser server** setting (`Spigot/Paper/Purpur/Folia`, `Velocity`, `BungeeCord/Waterfall`, `Standalone`, `Fabric`, `NeoForge`, `ViaProxy`) plus Java pack hosts (`ItemsAdder`, `Nexo`, `Oraxen`, `CraftEngine`).
-- **Java HUD Import & Export** — Import existing BetterHud / MythicHUD / HappyHUD / CustomNameplates packs and export Java HUD configs (including the Java HUD Minimap via BetterHud) alongside your Bedrock `.mcpack`.
+- **Java HUD Import & Export** — Import existing BetterHud / MythicHUD / HappyHUD / CustomNameplates packs and export Java HUD configs alongside your Bedrock `.mcpack`.
+- **Live Code View & Folder Sync** — Inspect generated `ui/hud_screen.json`, `manifest.json`, and `hud.yml` in real time, apply non-destructive overrides, and sync directly to a Bedrock `development_resource_packs` folder.
+
+### 2. GUI Studio
+- **Cross-Platform Interactive Menus** — Design mouse-driven menus with 3D player doll / mannequin previews, item pickers, live **Map / World Map** (pan/zoom, explored regions, home pins), and animation timelines that export for both Java (hologram + cursor) and Bedrock (server forms).
+- **Groups, Repeat & Components** — Group elements with shared PAPI visibility conditions, repeat lists/grids with `{i}`, and reuse shared header/nav components across pages.
+- **Smart Menu Logic** — Button cooldowns (`cooldown:24h`), usage limits (`limit:3/day`), progress bars (`{bar:…}`), countdowns (`{countdown:daily 20:00}`), crate roulettes up to 60 s, and live PAPI preview.
+- **KaizerLive Sync** — Link Studio to your server (`/kcore link`) to push draft menus for testers, publish Java + Bedrock packs live, pull server edits back, and push HUD updates directly.
+
+### 3. J2B Pack Converter (Java → Bedrock + Geyser V2)
+- **1-Step Auto Convert & 3D WebGL Icon Render** — Drop a Java resource pack (`.zip`) or plugin folder (**ItemsAdder**, **Nexo**, **Oraxen**, **CraftEngine**, or vanilla 1.21.4+ `items/*.json`) to scan, convert, render 3D inventory icons, and export a ready-to-drop server bundle.
+- **Built-in BedrockHex V2 (OKLab Collision-Free RGB + Native Underline / Strikethrough)** — Automatically avoids existing font pages, Thai, CJK, and Emoji PUA (`E0–F8`), generating crisp native `128×128` proportional font sheets (~1,344+ RGB shades + Small Caps + Symbols + native Bedrock `<underlined>` & `<strikethrough>` glyphs) and `plugins/KaizerCore/bedrockhex.json`.
+- **Native 1-Entity ModelEngine 4 Compiler (`.bbmodel`)** — Compiles `.bbmodel` blueprints into single native Bedrock `kaizer_meg:*` entities (1 stitched atlas, full bone animations, Catmull-Rom baking, `partvis` bitmasks, and RenderDragon red hurt flash) — cutting entity overhead 30–45×.
+- **Custom Elytra System (2D Static, 2D Animated & 3D Animated)** — Full chest-glider rendering on `minecraft:player` with zero vanilla overlap, custom chest-slot icon JSON UI, and 100% native Bedrock gliding physics.
+- **Pure-RP 2D Custom Spears** — Hold, left-click stab, and right-click spin/charge/jousting animations via pure resource pack + Geyser V2 `use_modifiers` (zero extension needed).
+- **Custom Armor, Blocks, Furniture, Chest GUI Overlays, MoreRows & Emojis** — Full Geyser V2 mappings, inverted backface-outline shell filtering, 85% lossless PNG/JSON compression, and pack merging.
 
 ---
 
 ## Quick Usage (For Users — No Compiling Needed)
 
-1. **Download** the Windows Installer (`KaizerHUD Studio_*_x64-setup.exe`) or Portable (`kaizerhud-portable.exe`), plus the companion plugin `.jar` files from **[GitHub Releases](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)**.
-2. **Design** your HUD (or switch to **GUI Studio**), choose your **Geyser server** type, and click **Export** (`KaizerHUD_<namespace>.zip` / `KaizerUI_<namespace>.zip`).
-3. **Install** `KaizerCore-1.0.2.jar` into `plugins/`, then drop the exported folders into your server (and proxy/standalone Geyser if separate).
+1. **Download** the Windows Installer (`KaizerHUD Studio_*_x64-setup.exe`) or Portable (`kaizerhud-portable.exe`), plus **`KaizerCore`** and **`KaizerExtension`** `.jar` files from **[GitHub Releases](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)**.
+2. **Choose a workspace** in the top bar (**HUD**, **GUI**, or **J2B**), configure your **Geyser server** type (`Spigot/Paper/Purpur/Folia`, `Velocity`, `BungeeCord/Waterfall`, `Standalone`, `Fabric`, `NeoForge`, `ViaProxy`), and click **Export**.
+3. **Install plugins:**
+   - Put `KaizerCore-*.jar` in your server's `plugins/` folder.
+   - *(For J2B furniture / 3D displays / ModelEngine 4 / Custom Elytra)* Put `KaizerExtension-*.jar` in `plugins/Geyser-Spigot/extensions/` (or your proxy/standalone Geyser `extensions/` folder).
+4. Drop the exported `plugins/` files into your server and restart.
 
 👉 Full step-by-step instructions (English & Thai): **[docs/USER_GUIDE.md](docs/USER_GUIDE.md)**
 
@@ -42,19 +56,18 @@ Visual HUD & GUI Studio for **Minecraft Bedrock JSON UI** (via GeyserMC) and **M
 
 ## Companion Server Plugins
 
-| Plugin | Purpose | Guide |
-|---|---|---|
-| **KaizerCore** (`1.0.x`) | One plugin for everything Studio makes: GUI Studio menus (holograms on Java, server forms on Bedrock), the Bedrock HUD from HUD Studio, and live Minimap / World Map for both Java & Bedrock (Paper / Purpur / Folia 1.21.x–26.x; Java Developer API `kz.kaizercore.api`). Replaces KaizerUI and KaizerMultiBar | [plugins/KaizerCore/README.md](plugins/KaizerCore/README.md) · [plugins/README.md](plugins/README.md) · [Java API](plugins/KaizerCore/API.md) |
+| Plugin | Version | Purpose | Guide |
+|---|---|---|---|
+| **KaizerCore** | `1.0.7+` | All-in-one server plugin for Paper / Purpur / Folia `1.21.x–26.x`: GUI Studio menus, Bedrock HUD, Java/Bedrock Minimap & World Map, **BedrockHex RGB + Underline/Strikethrough**, **Universal `ITEM_DISPLAY` / `BLOCK_DISPLAY` / `TEXT_DISPLAY` & FancyHolograms Bridge**, **Native 1-Entity ModelEngine 4**, **Custom Elytra Sync**, **Built-in MoreRows**, and **Thrown Trident Fix**. Replaces `KaizerUI` and `KaizerMultiBar`. | [plugins/KaizerCore/README.md](plugins/KaizerCore/README.md) · [plugins/README.md](plugins/README.md) · [Java API](plugins/KaizerCore/API.md) |
+| **KaizerExtension** | `1.0.2+` | Companion **Geyser 2.12+ Extension** (zero `GeyserUtils` required): registers `kaizer:item_display` (with 60fps MoLang billboard `kaizer:bb`, vanilla/custom calibration `kaizer:mode`, and `kaizer:tint`), `kaizer_meg:*` ModelEngine 4 entities, and `kaizer:elytra` on `minecraft:player`. | [plugins/KaizerExtension/README.md](plugins/KaizerExtension/README.md) · [plugins/README.md](plugins/README.md) |
 
 ## Local MCP Server (AI Assistant Integration)
 
-Use [mcp-server/README.md](mcp-server/README.md) to connect Antigravity, Claude Desktop, or Cursor directly to GUI Studio projects via MCP (`stdio` JSON-RPC 2.0, zero external npm dependencies). The server gives the AI working instructions, ready-made prompts (build a menu, review a menu, VIP-only section), a design review tool, groups / repeat, Live Sync, and exports the same plugin YAML as the app.
+Use [mcp-server/README.md](mcp-server/README.md) to connect Antigravity, Claude Desktop, or Cursor directly to GUI Studio projects via MCP (`stdio` JSON-RPC 2.0, zero external npm dependencies).
 
 ---
 
 ## For Developers & Contributors
-
-Want to fork, clone, modify the code, or build from source?
 
 - **Setup, Clone & Build Commands:** [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
 - **System Architecture & Roadmap:** [ARCHITECTURE.md](ARCHITECTURE.md)
@@ -67,4 +80,4 @@ Want to fork, clone, modify the code, or build from source?
 ## License & Trademarks
 
 - **Source Code:** Licensed under the [GNU General Public License v3.0 (GPL-3.0)](LICENSE). If you modify and distribute this software or its plugins, you must release your modified source code under GPL-3.0 as well.
-- **Trademarks:** The names **KaizerHUD Studio**, **KaizerCore**, **KaizerMultiBar**, **KaizerUI**, and **KaizerMC** refer to this official project. Forks should use a distinct name for modified distributions.
+- **Trademarks:** The names **KaizerHUD Studio**, **KaizerCore**, **KaizerExtension**, **KaizerMultiBar**, **KaizerUI**, and **KaizerMC** refer to this official project. Forks should use a distinct name for modified distributions.

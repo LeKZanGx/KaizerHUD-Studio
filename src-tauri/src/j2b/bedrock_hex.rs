@@ -101,11 +101,20 @@ const CANDIDATE_PAGES: &[(u8, &[(u32, u32)])] = &[
         (0x1FC2, 0x1FC4), (0x1FC6, 0x1FCC), (0x1FD0, 0x1FD3), (0x1FD6, 0x1FDB),
         (0x1FE0, 0x1FEC), (0x1FF2, 0x1FF4), (0x1FF6, 0x1FFC),
     ]),
+    (0x1E, &[(0x1E00, 0x1EFF)]),
+    (0x22, &[(0x2200, 0x22FF)]), // Mathematical Operators (256 clean narrow proportional LTR slots)
+    (0x23, &[(0x2300, 0x2319), (0x231C, 0x2328), (0x232B, 0x23E8)]), // Narrow Misc Technical (skips wide emojis)
     (0x24, &[(0x2400, 0x2426), (0x2440, 0x244A), (0x2460, 0x24FF)]),
+    (0xA4, &[(0xA4D0, 0xA4FF)]), // Lisu (48 clean narrow LTR; skips Yi Radicals A490..A4C6 which are Fullwidth)
     (0xA6, &[(0xA600, 0xA62B), (0xA640, 0xA66E), (0xA680, 0xA69D)]),
     (0xAB, &[
         (0xAB01, 0xAB06), (0xAB09, 0xAB0E), (0xAB11, 0xAB16), (0xAB20, 0xAB26),
-        (0xAB28, 0xAB2E), (0xAB30, 0xAB5A), (0xAB5C, 0xAB5F),
+        (0xAB28, 0xAB2E), (0xAB30, 0xAB5A), (0xAB5C, 0xAB5F), (0xAB70, 0xABBF),
+    ]),
+    (0x05, &[(0x0531, 0x0556), (0x0561, 0x0587)]), // Armenian only (skips Cyrillic Supp & Hebrew RTL)
+    (0x10, &[
+        // Georgian only (skips Myanmar 1000..109F which triggers complex shaping / wide spacing on Bedrock)
+        (0x10A0, 0x10C5), (0x10D0, 0x10FA),
     ]),
     // Tier 2: Strictly Lo/Nd/So LTR pages (auto-skipped if occupied in pack)
     (0x16, &[(0x1600, 0x167F), (0x1681, 0x169A), (0x16A0, 0x16EA)]),
@@ -132,7 +141,7 @@ const CANDIDATE_PAGES: &[(u8, &[(u32, u32)])] = &[
         (0x1C00, 0x1C23), (0x1C40, 0x1C49), (0x1C4D, 0x1C77), (0x1CE9, 0x1CEC),
         (0x1CEE, 0x1CF1), (0x1CF5, 0x1CF6),
     ]),
-    (0x2B, &[(0x2B00, 0x2B4C), (0x2B50, 0x2B59)]),
+    (0x2B, &[(0x2B00, 0x2B1A), (0x2B1D, 0x2B4C)]), // Skips wide emoji squares/stars 2B1B..2B1C, 2B50, 2B55
     (0x2C, &[
         (0x2C00, 0x2C2E), (0x2C30, 0x2C5E), (0x2C60, 0x2CE4), (0x2CEB, 0x2CEE),
         (0x2CF2, 0x2CF3),
@@ -151,24 +160,19 @@ const CANDIDATE_PAGES: &[(u8, &[(u32, u32)])] = &[
         (0xA800, 0xA801), (0xA803, 0xA805), (0xA807, 0xA80A), (0xA80C, 0xA822),
         (0xA840, 0xA873), (0xA882, 0xA8B3), (0xA8D0, 0xA8D9), (0xA8F2, 0xA8F7),
     ]),
+    // Skips Hangul Jamo Extended-A (A960..A97F = Fullwidth) & Myanmar Extended-B (A9E0..A9FE)
     (0xA9, &[
-        (0xA900, 0xA925), (0xA930, 0xA946), (0xA960, 0xA97C), (0xA984, 0xA9B2),
-        (0xA9D0, 0xA9D9), (0xA9E0, 0xA9E4), (0xA9E7, 0xA9FE),
+        (0xA900, 0xA925), (0xA930, 0xA946), (0xA984, 0xA9B2),
+        (0xA9D0, 0xA9D9),
     ]),
+    // Skips Myanmar Extended-A (AA60..AA7F)
     (0xAA, &[
         (0xAA00, 0xAA28), (0xAA40, 0xAA42), (0xAA44, 0xAA4B), (0xAA50, 0xAA59),
-        (0xAA60, 0xAA6F), (0xAA71, 0xAA76), (0xAA7A, 0xAA7A), (0xAA7E, 0xAAAF),
-        (0xAAB1, 0xAAB1), (0xAAB5, 0xAAB6), (0xAAB9, 0xAABD), (0xAAC0, 0xAAC0),
-        (0xAAC2, 0xAAC2), (0xAADB, 0xAADC), (0xAAE0, 0xAAEA), (0xAAF2, 0xAAF2),
+        (0xAA80, 0xAAAF), (0xAAB1, 0xAAB1), (0xAAB5, 0xAAB6), (0xAAB9, 0xAABD),
+        (0xAAC0, 0xAAC0), (0xAAC2, 0xAAC2), (0xAADB, 0xAADC), (0xAAE0, 0xAAEA),
+        (0xAAF2, 0xAAF2),
     ]),
-    // Tier 3: Additional clean LTR script pages (boosts Core ASCII up to 64 base colors / ~1,380+ shades!)
-    (0x05, &[(0x0531, 0x0556), (0x0561, 0x0587)]), // Armenian only (skips Cyrillic Supp & Hebrew RTL)
-    (0x10, &[
-        (0x1000, 0x102A), (0x103F, 0x1055), (0x105A, 0x105D), (0x1061, 0x1061),
-        (0x1065, 0x1066), (0x106E, 0x1070), (0x1075, 0x1081), (0x1090, 0x1099),
-        (0x10A0, 0x10C5), (0x10D0, 0x10FA),
-    ]),
-    (0x1E, &[(0x1E00, 0x1EFF)]),
+    // Tier 3: Additional clean LTR Indic fallback pages (only used when many Tier 1/2 pages are occupied)
     (0x09, &[
         (0x0904, 0x0939), (0x0958, 0x0961), (0x0966, 0x096F), (0x0985, 0x098C),
         (0x098F, 0x0990), (0x0993, 0x09A8), (0x09AA, 0x09B0), (0x09B2, 0x09B2),
@@ -323,9 +327,27 @@ pub fn inject_bedrock_hex(
         ));
     }
 
-    // 3. Compute dynamic 3-tier base-color budgets that fit cleanly into `avail` slots
+    // 3. Reserve 190 slots (95 printable ASCII 0x20..=0x7E x 2) for native Bedrock Underline & Strikethrough glyphs
+    //    (Minecraft Bedrock lacks §n/§m formatting codes; rendering white underlined/strikethrough glyphs lets
+    //    KaizerCore tint them with any of the 26 Bedrock § colors across Holograms, Chat, Scoreboard, Items & Lore!)
+    let mut deco_chars: Vec<char> = Vec::with_capacity(95);
+    deco_chars.push(' ');
+    for cp in ASCII_START..=ASCII_END {
+        if let Some(ch) = char::from_u32(cp) {
+            deco_chars.push(ch);
+        }
+    }
+    let deco_needed = deco_chars.len() * 2;
+    let include_decorations = avail >= total_mapped_chars * 8 + deco_needed;
+    let color_slot_budget = if include_decorations {
+        avail - deco_needed
+    } else {
+        avail
+    };
+
+    // Compute dynamic 3-tier base-color budgets that fit cleanly into `color_slot_budget`
     let (core_bases, smallcaps_bases, symbols_bases) = compute_tier_budgets(
-        avail,
+        color_slot_budget,
         core_chars.len(),
         smallcaps_chars.len(),
         symbol_chars.len(),
@@ -402,6 +424,63 @@ pub fn inject_bedrock_hex(
     let mut tiers_json: Vec<Value> = Vec::with_capacity(3);
     let mut cursor = 0usize;
 
+    // 6a. Allocate white Underlined & Strikethrough ASCII glyph sets (0x20..=0x7E) FIRST from Tier 1
+    // zero-shaping pages (e.g. 0x14) so decorated text never lands on Indic fallback pages.
+    let decorations_json: Option<Value> = if include_decorations && cursor + deco_needed <= all_slots.len() {
+        let under_slots = &all_slots[cursor..cursor + deco_chars.len()];
+        cursor += deco_chars.len();
+        let strike_slots = &all_slots[cursor..cursor + deco_chars.len()];
+        cursor += deco_chars.len();
+
+        for (ci, &ch) in deco_chars.iter().enumerate() {
+            let mask_opt = mask_cache.get(&ch);
+            // Keep exact natural proportional glyph width so underlined/strikethrough words keep crisp kerning
+            let mut max_x: u32 = if ch == ' ' { 3 } else { 0 };
+            if let Some(mask) = mask_opt {
+                for y in 0..8u32 {
+                    for x in 0..8u32 {
+                        if mask.get_pixel(x, y)[3] > 0 && x > max_x {
+                            max_x = x;
+                        }
+                    }
+                }
+            }
+            let bar_end = max_x.min(7);
+
+            for &(cp, bar_row) in &[(under_slots[ci], 7u32), (strike_slots[ci], 3u32)] {
+                let page = ((cp >> 8) & 0xFF) as u8;
+                let local = (cp & 0xFF) as u32;
+                let dst_x = (local & 0x0F) * 8;
+                let dst_y = ((local >> 4) & 0x0F) * 8;
+                let sheet = page_sheets
+                    .entry(page)
+                    .or_insert_with(|| ImageBuffer::from_pixel(128, 128, Rgba([0, 0, 0, 0])));
+                if let Some(mask) = mask_opt {
+                    for y in 0..8u32 {
+                        for x in 0..8u32 {
+                            let px = mask.get_pixel(x, y);
+                            if px[3] > 0 {
+                                sheet.put_pixel(dst_x + x, dst_y + y, Rgba([px[0], px[1], px[2], 255]));
+                            }
+                        }
+                    }
+                }
+                for x in 0..=bar_end {
+                    sheet.put_pixel(dst_x + x, dst_y + bar_row, Rgba([255, 255, 255, 255]));
+                }
+            }
+        }
+
+        let deco_chars_str: String = deco_chars.iter().collect();
+        Some(json!({
+            "chars": deco_chars_str,
+            "underlineRanges": compress_ranges(under_slots),
+            "strikethroughRanges": compress_ranges(strike_slots)
+        }))
+    } else {
+        None
+    };
+
     for (tier_name, chars, base_count) in tier_defs {
         let count = base_count * chars.len();
         let tier_slots = &all_slots[cursor..cursor + count];
@@ -461,7 +540,7 @@ pub fn inject_bedrock_hex(
         .map(|&[r, g, b]| format!("#{:02X}{:02X}{:02X}", r, g, b))
         .collect();
 
-    let manifest_json = json!({
+    let mut manifest_json = json!({
         "version": 2,
         "generator": "KaizerHUD Studio J2B",
         "colorSpace": "oklab",
@@ -475,6 +554,11 @@ pub fn inject_bedrock_hex(
         "skippedOccupiedPages": skipped_pages,
         "uniqueShades": unique_shades
     });
+    if let Some(deco) = decorations_json {
+        if let Some(obj) = manifest_json.as_object_mut() {
+            obj.insert("decorations".into(), deco);
+        }
+    }
 
     Ok(BedrockHexResult {
         manifest_json,
@@ -788,5 +872,17 @@ mod tests {
         assert!(res.unique_shades >= 1300, "expected >=1300 unique shades, got {}", res.unique_shades);
         let sheet14 = image::load_from_memory(rp.get("font/glyph_14.png").unwrap()).unwrap();
         assert_eq!(sheet14.dimensions(), (128, 128), "BedrockHex sheets must be native 128x128");
+        let deco = res.manifest_json.get("decorations").expect("decorations must be exported");
+        assert!(deco["underlineRanges"].as_array().unwrap().len() >= 1);
+        assert!(deco["strikethroughRanges"].as_array().unwrap().len() >= 1);
+        // Verify no Hangul Jamo Extended-A (A960..A97F) or Myanmar (1000..109F) slots are allocated
+        for tier in res.manifest_json["tiers"].as_array().unwrap() {
+            for r in tier["ranges"].as_array().unwrap() {
+                let s = r[0].as_u64().unwrap() as u32;
+                let e = r[1].as_u64().unwrap() as u32;
+                assert!(e < 0xA960 || s > 0xA97F, "must not allocate Hangul Jamo Fullwidth {:X}..{:X}", s, e);
+                assert!(e < 0x1000 || s > 0x109F, "must not allocate Myanmar {:X}..{:X}", s, e);
+            }
+        }
     }
 }

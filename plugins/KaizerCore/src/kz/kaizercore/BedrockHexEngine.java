@@ -74,7 +74,10 @@ final class BedrockHexEngine {
             int[] baseColors,
             int uniqueShades,
             List<String> pagesUsed,
-            List<String> skippedPages
+            List<String> skippedPages,
+            char[] underlineMap,
+            char[] strikeMap,
+            boolean hasDecorations
     ) {}
 
     private static final double DEFAULT_LUMINANCE_WEIGHT = 1.25;
@@ -273,6 +276,30 @@ final class BedrockHexEngine {
                 }
             }
 
+            char[] underlineMap = new char[65536];
+            char[] strikeMap = new char[65536];
+            boolean hasDecorations = false;
+            if (root.has("decorations") && root.get("decorations").isJsonObject()) {
+                JsonObject decoObj = root.getAsJsonObject("decorations");
+                String decoChars = decoObj.has("chars") ? decoObj.get("chars").getAsString() : "";
+                if (!decoChars.isEmpty()) {
+                    if (decoObj.has("underlineRanges") && decoObj.get("underlineRanges").isJsonArray()) {
+                        char[] uSlots = parseRangesToSlots(decoObj.getAsJsonArray("underlineRanges"), decoChars.length());
+                        for (int ci = 0; ci < decoChars.length(); ci++) {
+                            underlineMap[decoChars.charAt(ci)] = uSlots[ci];
+                        }
+                        hasDecorations = true;
+                    }
+                    if (decoObj.has("strikethroughRanges") && decoObj.get("strikethroughRanges").isJsonArray()) {
+                        char[] sSlots = parseRangesToSlots(decoObj.getAsJsonArray("strikethroughRanges"), decoChars.length());
+                        for (int ci = 0; ci < decoChars.length(); ci++) {
+                            strikeMap[decoChars.charAt(ci)] = sSlots[ci];
+                        }
+                        hasDecorations = true;
+                    }
+                }
+            }
+
             List<String> pagesUsed = readStringList(root, "pagesUsed");
             List<String> skipped = readStringList(root, "skippedOccupiedPages");
             int shades = root.has("uniqueShades") ? root.get("uniqueShades").getAsInt() : 0;
@@ -288,7 +315,10 @@ final class BedrockHexEngine {
                     baseColors,
                     shades,
                     pagesUsed,
-                    skipped
+                    skipped,
+                    underlineMap,
+                    strikeMap,
+                    hasDecorations
             );
             rebuildTables();
             if (log != null) {
@@ -384,9 +414,16 @@ final class BedrockHexEngine {
         Tier t0 = new Tier("default", charCount, DEFAULT_BASE_COLORS.length, slotTable);
         return new Layout(
                 "built-in default", 1, DEFAULT_LUMINANCE_WEIGHT, charCount,
-                charToTier, charToIndex, new Tier[]{t0}, DEFAULT_BASE_COLORS, 560, List.of(), List.of()
+                charToTier, charToIndex, new Tier[]{t0}, DEFAULT_BASE_COLORS, 560, List.of(), List.of(),
+                new char[65536], new char[65536], false
         );
     }
+
+    boolean hasDecorations() { return this.layout.hasDecorations(); }
+
+    char toUnderlinedChar(char c) { return this.layout.underlineMap()[c]; }
+
+    char toStrikethroughChar(char c) { return this.layout.strikeMap()[c]; }
 
     Mode getMode() { return mode; }
 

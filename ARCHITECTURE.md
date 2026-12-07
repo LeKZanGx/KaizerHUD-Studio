@@ -6,15 +6,16 @@
 
 ## English
 
-This document maps out how **KaizerHUD Studio** and its companion plugins fit together so new contributors can quickly find where changes belong.
+This document maps out how **KaizerHUD Studio** and its companion plugins (`KaizerCore` + `KaizerExtension`) fit together so new contributors can quickly find where changes belong.
 
 ### High-Level Data Flow
 
 ```text
 +-------------------------------------------------------------------+
 |  Frontend (ui/) — Vanilla HTML/CSS/JS inside Tauri WebView        |
-|  - HUD Editor (ui/index.html) & GUI Studio (ui/gui.html)          |
-|  - State in App.elements / GS model + override patches            |
+|  - HUD Studio (ui/index.html)                                     |
+|  - GUI Studio (ui/gui.html)                                       |
+|  - J2B Pack Converter (ui/j2b.html + WebGL 3D icon renderer)      |
 +-------------------------------+-----------------------------------+
                                 | Tauri IPC (invoke)
                                 v
@@ -26,25 +27,45 @@ This document maps out how **KaizerHUD Studio** and its companion plugins fit to
 |  - overrides.rs  : Non-destructive user JSON patch application    |
 |  - minimap.rs    : Live Bedrock HUD minimap UI & textures         |
 |  - export.rs     : Builds HUD zip (.mcpack + hud.yml) & sync      |
-|  - javahud.rs    : BetterHud / MythicHUD pack importer            |
+|  - javahud.rs    : BetterHud / MythicHUD / HappyHUD importer      |
 |  - javaexport.rs : BetterHud / MythicHUD config generator         |
 |  - guistudio.rs  : GUI Studio project storage & export            |
+|  - j2b/          : Full Java-to-Bedrock & Geyser V2 compiler:     |
+|      parsers.rs  : ItemsAdder / Nexo / Oraxen / CraftEngine / 1.21|
+|      model.rs    : Java model resolver, composite & glider detect |
+|      geometry.rs : 3D Bedrock geo + inverted-outline shell filter |
+|      attachable.rs: Armor, 2D/3D Elytra, Pure-RP 2D/3D Spears     |
+|      mappings.rs : Geyser V2 custom items/blocks + use_modifiers  |
+|      bbmodel.rs  : Native 1-entity ModelEngine 4 (.bbmodel)       |
+|      bedrock_hex.rs: OKLab 128x128 RGB + Underline/Strike fonts   |
+|      atlas.rs    : Lossless PNG compression & frame deduplication |
+|      pack.rs     : Bedrock .mcpack builder & kaizer:item_display  |
 +-------------------------------+-----------------------------------+
-                                | Exports KaizerHUD_<ns>.zip / KaizerUI_<ns>.zip
+                                | Exports KaizerHUD / KaizerUI / J2B .zip
                                 v
 +-------------------------------------------------------------------+
-|  Minecraft Server (plugins/) — Java 21 / Paper / Geyser           |
-|  - KaizerCore          : GUI Studio menus (hologram / form), the  |
-|                          Bedrock HUD data (hidden title) and the  |
-|                          minimap (subtitle). Replaces KaizerUI +  |
-|                          KaizerMultiBar (kept, no longer released)|
+|  Minecraft Server (plugins/) — Java 21 / Paper / Folia / Geyser   |
+|  - KaizerCore (plugins/KaizerCore/):                              |
+|      Menus (Java holograms + Bedrock forms), Bedrock HUD (hidden  |
+|      title), Minimap / World Map, KaizerLive Sync, BedrockHex     |
+|      (OKLab RGB + Underline/Strike), BedrockDisplayBridge         |
+|      (ITEM_DISPLAY + BLOCK_DISPLAY + CraftEngine furniture),      |
+|      BedrockTextDisplayBridge (LEFT/RIGHT align + V/H billboard), |
+|      BedrockModelBridge (1-entity ModelEngine 4),                 |
+|      BedrockElytraBridge (2D/3D Elytra sync), BedrockMoreRows,    |
+|      BedrockTridentFix. Replaces KaizerUI & KaizerMultiBar.       |
+|  - KaizerExtension (plugins/KaizerExtension/):                    |
+|      Geyser 2.12+ Extension registering `kaizer:item_display`     |
+|      (tx..rrz, tint, bb, mode), `kaizer_meg:*` entities, and      |
+|      `kaizer:elytra` on `minecraft:player`.                       |
 +-------------------------------------------------------------------+
 ```
 
 ### Key Subsystems & Documentation
 
 Detailed specs and notes live in `docs/` ([docs/README.md](docs/README.md)):
-- [docs/HUD_CHANNEL.md](docs/HUD_CHANNEL.md) — Bossbar vs. hidden Title data channel protocol
+- [docs/J2B_PACK_CONVERTER.md](docs/J2B_PACK_CONVERTER.md) — Java-to-Bedrock Pack Converter, BedrockHex V2, ModelEngine 4, Custom Elytra, Spears & Display Bridges
+- [docs/HUD_CHANNEL.md](docs/HUD_CHANNEL.md) — Hidden Title data channel protocol
 - [docs/HUD_ANIMATION.md](docs/HUD_ANIMATION.md) — Flip-book sprite strips & animation encoding
 - [docs/HUD_FORGE.md](docs/HUD_FORGE.md) — Template & theme generator system
 - [docs/GUI_STUDIO.md](docs/GUI_STUDIO.md) — GUI Studio architecture & 3D doll / cursor menus
@@ -58,31 +79,23 @@ Detailed specs and notes live in `docs/` ([docs/README.md](docs/README.md)):
 2. **Internationalization (i18n):** Extract UI strings in `ui/` to JSON locale files (EN, TH, ZH, ES, etc.).
 3. **Frontend modularization:** Split large vanilla JS files (`ui/js/hudforge*.js`, `ui/js/controls.js`, `ui/js/guistudio/gs_editor.js`) into clean ES modules.
 4. **Rust codegen modularization:** Break `src-tauri/src/codegen.rs` and `src-tauri/src/javahud.rs` into smaller focused submodules.
-5. **Additional Java HUD / resource pack adapters:** Add import/export support for popular community HUD/UI plugins.
+5. **Additional Java resource pack / HUD adapters:** Expand parser coverage for community resource-pack & hologram plugins.
 
 ---
 
 ## ภาษาไทย
 
-เอกสารนี้อธิบายโครงสร้างและการทำงานร่วมกันระหว่างโปรแกรม **KaizerHUD Studio** และปลั๊กอินฝั่งเซิร์ฟเวอร์ เพื่อให้นักพัฒนาใหม่หาจุดแก้โค้ดได้ทันที
+เอกสารนี้อธิบายโครงสร้างและการทำงานร่วมกันระหว่างโปรแกรม **KaizerHUD Studio** และปลั๊กอินฝั่งเซิร์ฟเวอร์ (**KaizerCore** + **KaizerExtension**) เพื่อให้นักพัฒนาใหม่หาจุดแก้โค้ดได้ทันที
 
 ### ภาพรวมการไหลของข้อมูล
 
-- **Frontend (`ui/`):** เขียนด้วย HTML / CSS / Vanilla JS รันใน Tauri WebView แยกเป็น 2 โหมดคือ HUD Editor (`ui/index.html`) และ GUI Studio (`ui/gui.html`) ส่งข้อมูลไปหลังบ้านผ่าน Tauri IPC (`invoke`)
+- **Frontend (`ui/`):** เขียนด้วย HTML / CSS / Vanilla JS รันใน Tauri WebView แยกเป็น 3 โหมดคือ **HUD Studio** (`ui/index.html`), **GUI Studio** (`ui/gui.html`), และ **J2B Pack Converter** (`ui/j2b.html` พร้อมตัวเรนเดอร์ไอคอน 3D WebGL)
 - **Desktop Backend (`src-tauri/src/`):** เขียนด้วย Rust
-  - `lib.rs`: จุดรวม Tauri commands และจัดการโปรเจกต์
-  - `storage.rs`: บันทึก/โหลดโปรเจกต์เป็นไฟล์ JSON ในเครื่องผู้ใช้
-  - `codegen.rs` & `overrides.rs`: สร้าง Bedrock JSON UI + `config.yml` พร้อมระบบ patch ทับโค้ดโดยไม่ทับค่าที่สร้างใหม่
-  - `minimap.rs`: สร้าง UI และเทกซ์เจอร์สำหรับมินิแมพฝั่ง Bedrock (รวมลูกศร 16 ทิศและหมุดบ้าน)
-  - `export.rs`: แพ็คไฟล์เป็น `KaizerHUD_<namespace>.zip` (`.mcpack` ตามโฟลเดอร์ Geyser ที่เลือก + `hud.yml` ของ KaizerCore) และซิงก์ลงโฟลเดอร์ทดสอบแบบเรียลไทม์
-  - `javahud.rs` & `javaexport.rs`: นำเข้า/ส่งออกคอนฟิก BetterHud และ MythicHUD
+  - `lib.rs` & `storage.rs`: จุดรวม Tauri commands และบันทึก/โหลดโปรเจกต์
+  - `codegen.rs`, `overrides.rs`, `minimap.rs`, `export.rs`: สร้าง Bedrock JSON UI, มินิแมพ, `hud.yml`, และส่งออก `.zip`
+  - `javahud.rs` & `javaexport.rs`: นำเข้า/ส่งออกคอนฟิก BetterHud / MythicHUD / HappyHUD
   - `guistudio.rs`: ระบบจัดการโปรเจกต์และ export ของ GUI Studio
-- **Server Plugins (`plugins/`):** เขียนด้วย Java 21 (Paper / Purpur / Folia / Geyser)
-  - `KaizerCore`: แสดงเมนูจาก GUI Studio (Java เป็น hologram + เคอร์เซอร์, Bedrock เป็น server form), ส่งข้อมูล HUD ให้ผู้เล่น Bedrock ผ่าน hidden title และส่งมินิแมพผ่าน subtitle ใช้แทน `KaizerUI` + `KaizerMultiBar` (โค้ดเก่าเก็บไว้ แต่ไม่ปล่อยแล้ว)
-
-### แนวทางงานที่เปิดรับอาสาสมัคร (Good First Issues)
-
-1. **รองรับ macOS / Linux:** เปลี่ยนการเปิดโฟลเดอร์และลิงก์ใน `src-tauri/src/lib.rs` จากคำสั่งเฉพาะ Windows ไปใช้ `tauri-plugin-opener`
-2. **ระบบแปลภาษา (i18n):** แยกข้อความใน `ui/` ออกมาเป็นไฟล์ภาษา (EN / TH / อื่นๆ)
-3. **แยกโมดูลโค้ดขนาดใหญ่:** แบ่งไฟล์ใน `ui/js/` และ `src-tauri/src/` (`codegen.rs`, `javahud.rs`) ออกเป็นโมดูลย่อยที่อ่านง่ายขึ้น
-4. **รองรับปลั๊กอิน HUD เพิ่มเติม:** เพิ่มตัวนำเข้า/ส่งออกสำหรับปลั๊กอินยอดนิยมในชุมชน Minecraft
+  - `j2b/`: เอนจินแปลงแพ็ก Java → Bedrock และ Geyser V2 ครบวงจร (`parsers`, `model`, `geometry`, `attachable`, `mappings`, `bbmodel` สำหรับ ModelEngine 4, `bedrock_hex` ฟอนต์ไล่สี 128×128 + ขีดเส้นใต้/ขีดฆ่า, `atlas` บีบอัด PNG, และ `pack`)
+- **Server Plugins (`plugins/`):** เขียนด้วย Java 21 (Paper / Purpur / Folia / Geyser 2.12+)
+  - `KaizerCore`: เมนู GUI Studio, HUD Bedrock, มินิแมพ/World Map, KaizerLive Sync, **BedrockHex** (RGB + ขีดเส้นใต้/ขีดฆ่า), **BedrockDisplayBridge** (`ITEM_DISPLAY` + `BLOCK_DISPLAY` + เฟอร์นิเจอร์ CraftEngine), **BedrockTextDisplayBridge** (จัดแนวซ้าย/ขวา + หมุนแกนเดี่ยว `VERTICAL`/`HORIZONTAL`), **BedrockModelBridge** (ModelEngine 4 แบบ 1 Entity), **BedrockElytraBridge** (ปีก 2D/3D), **MoreRows**, และแก้สามง่ามลอย ใช้แทน `KaizerUI` + `KaizerMultiBar`
+  - `KaizerExtension`: Extension ของ Geyser 2.12+ สำหรับลงทะเบียน `kaizer:item_display` (รวม MoLang Billboard `kaizer:bb`, โหมด `kaizer:mode`, สี `kaizer:tint`), `kaizer_meg:*` และ `kaizer:elytra` บน `minecraft:player`

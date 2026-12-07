@@ -57,6 +57,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     private BedrockTridentFix tridentFix;
     private BedrockMoreRows moreRows;
     private BedrockDisplayBridge displayBridge;
+    private BedrockTextDisplayBridge textDisplayBridge;
     private BedrockModelBridge modelBridge;
     private BedrockElytraBridge elytraBridge;
     private BedrockHex bedrockHex;
@@ -168,6 +169,8 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
                 moreRows.start();
                 displayBridge = new BedrockDisplayBridge(this);
                 displayBridge.start();
+                textDisplayBridge = new BedrockTextDisplayBridge(this);
+                textDisplayBridge.start();
                 modelBridge = new BedrockModelBridge(this);
                 modelBridge.start();
             }
@@ -235,6 +238,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         if (tridentFix != null) { tridentFix.stop(); tridentFix = null; }
         if (moreRows != null) { moreRows.stop(); moreRows = null; }
         if (displayBridge != null) { displayBridge.stop(); displayBridge = null; }
+        if (textDisplayBridge != null) { textDisplayBridge.stop(); textDisplayBridge = null; }
         if (modelBridge != null) { modelBridge.stop(); modelBridge = null; }
         if (elytraBridge != null) { elytraBridge.stop(); elytraBridge = null; }
         if (bedrockHex != null) { bedrockHex.stop(); bedrockHex = null; }

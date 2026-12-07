@@ -414,12 +414,14 @@ pub fn inject_kaizer_display_entity_assets(entries: &mut IndexMap<String, Vec<u8
             },
             "bones": [
                 { "name": "root", "pivot": [0, 0, 0] },
-                { "name": "trans", "parent": "root", "pivot": [0, 0, 0] },
+                { "name": "bb", "parent": "root", "pivot": [0, 0, 0] },
+                { "name": "trans", "parent": "bb", "pivot": [0, 0, 0] },
                 { "name": "left", "parent": "trans", "pivot": [0, 0, 0] },
                 { "name": "scale", "parent": "left", "pivot": [0, 0, 0] },
                 { "name": "right", "parent": "scale", "pivot": [0, 0, 0] },
-                { "name": "head", "parent": "right", "pivot": [0, 0, 0] },
-                { "name": "rightArm", "parent": "right", "pivot": [0, 0, 0] },
+                { "name": "mode_adj", "parent": "right", "pivot": [0, 0, 0] },
+                { "name": "head", "parent": "mode_adj", "pivot": [0, 0, 0] },
+                { "name": "rightArm", "parent": "mode_adj", "pivot": [0, 0, 0] },
                 { "name": "rightItem", "parent": "rightArm", "pivot": [0, 0, 0] }
             ]
         }]
@@ -435,6 +437,13 @@ pub fn inject_kaizer_display_entity_assets(entries: &mut IndexMap<String, Vec<u8
             "animation.kaizer.item_display.transform": {
                 "loop": true,
                 "bones": {
+                    "bb": {
+                        "rotation": [
+                            "(q.property('kaizer:bb') == 2 || q.property('kaizer:bb') == 3) ? -q.camera_rotation(0) : 0.0",
+                            "(q.property('kaizer:bb') == 1 || q.property('kaizer:bb') == 3) ? (q.camera_rotation(1) + 180.0) : 0.0",
+                            0.0
+                        ]
+                    },
                     "trans": {
                         "position": [
                             "q.property('kaizer:tx') * 16.0",
@@ -463,11 +472,31 @@ pub fn inject_kaizer_display_entity_assets(entries: &mut IndexMap<String, Vec<u8
                             "q.property('kaizer:rrz')"
                         ]
                     },
+                    "mode_adj": {
+                        "rotation": [
+                            "q.property('kaizer:mode') == 1 ? -35.0 : 0.0",
+                            "q.property('kaizer:mode') == 1 ? -45.0 : 0.0",
+                            "q.property('kaizer:mode') == 3 ? 45.0 : 0.0"
+                        ],
+                        "scale": [
+                            "q.property('kaizer:mode') == 1 ? 2.0 : (q.property('kaizer:mode') == 2 ? 1.35 : 1.0)",
+                            "q.property('kaizer:mode') == 1 ? 2.0 : (q.property('kaizer:mode') == 2 ? 1.35 : 1.0)",
+                            "q.property('kaizer:mode') == 1 ? 2.0 : (q.property('kaizer:mode') == 2 ? 1.35 : 1.0)"
+                        ]
+                    },
                     "rightArm": {
-                        "rotation": [-90.0, 0.0, 0.0]
+                        "rotation": [
+                            "q.property('kaizer:mode') == 1 ? 0.0 : -90.0",
+                            0.0,
+                            0.0
+                        ]
                     },
                     "rightItem": {
-                        "position": [0.0, 3.0, 3.0]
+                        "position": [
+                            0.0,
+                            "q.property('kaizer:mode') == 1 ? 0.0 : 3.0",
+                            "q.property('kaizer:mode') == 1 ? 0.0 : 3.0"
+                        ]
                     }
                 }
             }

@@ -46,6 +46,8 @@ final class DisplayEntityRegistrar {
     private GeyserFloatEntityProperty propRry;
     private GeyserFloatEntityProperty propRrz;
     private GeyserIntEntityProperty propTint;
+    private GeyserIntEntityProperty propBillboard;
+    private GeyserIntEntityProperty propMode;
 
     void registerEntity(GeyserDefineEntitiesEvent event) {
         displayDef = CustomEntityDefinition.of(ENTITY_ID);
@@ -66,6 +68,10 @@ final class DisplayEntityRegistrar {
         propRry = event.registerFloatProperty(ENTITY_ID, Identifier.of("kaizer:rry"), -180.0f, 180.0f, 0.0f);
         propRrz = event.registerFloatProperty(ENTITY_ID, Identifier.of("kaizer:rrz"), -180.0f, 180.0f, 0.0f);
         propTint = event.registerIntegerProperty(ENTITY_ID, Identifier.of("kaizer:tint"), 0, TINT_MAX, 0);
+        // Billboard constraint: 0=FIXED, 1=VERTICAL, 2=HORIZONTAL, 3=CENTER (client-side 60fps MoLang)
+        propBillboard = event.registerIntegerProperty(ENTITY_ID, Identifier.of("kaizer:bb"), 0, 3, 0);
+        // Render calibration mode: 0=custom attachable, 1=vanilla block, 2=vanilla flat item, 3=vanilla tool/sword
+        propMode = event.registerIntegerProperty(ENTITY_ID, Identifier.of("kaizer:mode"), 0, 3, 0);
     }
 
     boolean handleSpawn(ServerSpawnEntityEvent event) {

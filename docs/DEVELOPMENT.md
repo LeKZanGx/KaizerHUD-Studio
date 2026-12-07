@@ -6,7 +6,7 @@
 
 ## English
 
-This guide is for **developers and contributors** who want to fork/clone the repository, run the editor in dev mode, run tests, or build the desktop app and plugins from source.
+This guide is for **developers and contributors** who want to fork/clone the repository, run the editor in dev mode, run tests, or build the desktop app and server plugins from source.
 
 > Looking to **just use** the app and plugins? Go to **[USER_GUIDE.md](USER_GUIDE.md)** and download prebuilt binaries from **[Releases](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)**.
 
@@ -23,10 +23,12 @@ This guide is for **developers and contributors** who want to fork/clone the rep
 
 | Path | Description |
 |---|---|
-| `src-tauri/` | Rust / Tauri desktop backend (JSON UI codegen, `.mcpack` export, GUI Studio, Java HUD import/export, local storage) |
-| `ui/` | Desktop editor frontend (vanilla HTML, CSS, JavaScript) |
-| `plugins/KaizerCore/` | The server plugin (Paper/Purpur/Folia 1.21.x–26.x): GUI Studio menus (Java holograms + Bedrock forms), Bedrock HUD data and minimap |
-| `plugins/KaizerUI/`, `plugins/KaizerMultiBar/` | The two older plugins KaizerCore replaces (kept, no longer built by CI or released) |
+| `src-tauri/` | Rust / Tauri desktop backend (HUD JSON UI codegen, `.mcpack` export, GUI Studio, Java HUD import/export, and `src-tauri/src/j2b/` Java-to-Bedrock converter) |
+| `ui/` | Desktop editor frontend (vanilla HTML, CSS, JavaScript: `index.html` HUD Studio, `gui.html` GUI Studio, `j2b.html` J2B Pack Converter) |
+| `plugins/KaizerCore/` | Main server plugin (Paper/Purpur/Folia `1.21.x–26.x`): GUI Studio menus, Bedrock HUD, Minimap, BedrockHex, Display/Hologram Bridges, ModelEngine 4, Custom Elytra, MoreRows, Thrown Trident Fix |
+| `plugins/KaizerExtension/` | Geyser 2.12+ Extension registering `kaizer:item_display`, `kaizer_meg:*` ModelEngine 4 entities, and `kaizer:elytra` on `minecraft:player` |
+| `plugins/KaizerUI/`, `plugins/KaizerMultiBar/` | Legacy plugins replaced by KaizerCore (kept for reference, no longer built by CI or released) |
+| `mcp-server/` | Local zero-dependency Node.js MCP server for AI-assisted GUI Studio workflows |
 | `docs/` | Technical specs and contributor notes ([docs/README.md](README.md)) |
 
 ### 3. Desktop App (Rust / Tauri)
@@ -39,6 +41,7 @@ This guide is for **developers and contributors** who want to fork/clone the rep
 ```powershell
 cd src-tauri
 cargo test --lib
+cargo test j2b
 cargo check
 ```
 
@@ -57,11 +60,15 @@ cargo tauri build       # builds both standalone .exe and NSIS installer (requir
 
 ### 4. Server Plugins (Java 21 + Maven)
 
-**Prerequisites:** JDK 21+ and Maven 3.9+ (the Windows helper `build_kaizercore.bat` locates JDK 21+ and downloads portable Maven automatically if needed).
+**Prerequisites:** JDK 21+ and Maven 3.9+ (the Windows helper `build_kaizercore.bat` locates JDK 21+ and downloads portable Maven into `plugins/.tools/` automatically if needed).
 
 ```powershell
 # KaizerCore -> plugins/KaizerCore/target/KaizerCore-<version>.jar
 cd plugins/KaizerCore
+mvn -B clean package
+
+# KaizerExtension -> plugins/KaizerExtension/target/KaizerExtension-<version>.jar
+cd ../KaizerExtension
 mvn -B clean package
 ```
 
@@ -77,7 +84,7 @@ mvn -B clean package
 
 คู่มือนี้สำหรับ **นักพัฒนาและผู้ที่ต้องการร่วมแก้ไขโค้ด** (Fork, Clone, รัน Dev Mode, รัน Test และ Build `.exe` / `.jar` เองจากซอร์สโค้ด)
 
-> ถ้าต้องการ **ดาวน์โหลดไปใช้งานอย่างเดียว** ไม่ต้องทำตามหน้านี้ครับ ดูคู่มือผู้ใช้ได้ที่ **[USER_GUIDE.md](USER_GUIDE.md)** และโหลดไฟล์สำเร็จรูปจาก **[Releases](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)**
+> ถ้าต้องการ **ดาวน์โหลดไปใช้งานอย่างเดียว** ดูคู่มือผู้ใช้ได้ที่ **[USER_GUIDE.md](USER_GUIDE.md)** และโหลดไฟล์สำเร็จรูปจาก **[Releases](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)**
 
 ### 1. Fork และ Clone โปรเจกต์
 
@@ -92,10 +99,12 @@ mvn -B clean package
 
 | โฟลเดอร์ | หน้าที่ |
 |---|---|
-| `src-tauri/` | หลังบ้านฝั่ง Desktop (Rust / Tauri — Gen JSON UI, Export `.mcpack`, GUI Studio, Java HUD Import/Export) |
-| `ui/` | หน้าจอ Editor ทั้งหมด (HTML / CSS / Vanilla JS) |
-| `plugins/KaizerCore/` | ปลั๊กอินเซิร์ฟเวอร์ (Paper / Purpur / Folia 1.21.x–26.x): เมนู GUI Studio, ข้อมูล HUD และมินิแมพของ Bedrock |
-| `plugins/KaizerUI/`, `plugins/KaizerMultiBar/` | ปลั๊กอินรุ่นเก่าสองตัวที่ KaizerCore ใช้แทน (เก็บไว้ ไม่ build และไม่ปล่อยแล้ว) |
+| `src-tauri/` | หลังบ้านฝั่ง Desktop (Rust / Tauri — HUD JSON UI, Export `.mcpack`, GUI Studio, Java HUD Import/Export, และ `src-tauri/src/j2b/` ตัวแปลงแพ็ก Java → Bedrock) |
+| `ui/` | หน้าจอ Editor ทั้งหมด (HTML / CSS / Vanilla JS: `index.html` HUD, `gui.html` GUI, `j2b.html` J2B) |
+| `plugins/KaizerCore/` | ปลั๊กอินเซิร์ฟเวอร์หลัก (Paper / Purpur / Folia `1.21.x–26.x`): เมนู GUI, HUD, มินิแมพ, BedrockHex, Display/Hologram Bridge, ModelEngine 4, Custom Elytra, MoreRows, แก้สามง่าม |
+| `plugins/KaizerExtension/` | Geyser 2.12+ Extension สำหรับลงทะเบียน `kaizer:item_display`, `kaizer_meg:*` และ `kaizer:elytra` |
+| `plugins/KaizerUI/`, `plugins/KaizerMultiBar/` | ปลั๊กอินรุ่นเก่าที่ KaizerCore ใช้แทน (เก็บไว้อ้างอิง ไม่ build และไม่ปล่อยแล้ว) |
+| `mcp-server/` | Local MCP Server (Node.js ไม่ต้องลงแพ็กเกจเพิ่ม) สำหรับเชื่อมต่อ AI ช่วยสร้าง GUI |
 | `docs/` | เอกสารสเปกเทคนิคทั้งหมด ([docs/README.md](README.md)) |
 
 ### 3. ฝั่ง Desktop App (Rust / Tauri)
@@ -108,15 +117,16 @@ mvn -B clean package
 ```powershell
 cd src-tauri
 cargo test --lib
+cargo test j2b
 cargo check
 ```
 
-**รันโหมดพัฒนา (Dev Mode — แก้ไฟล์ใน `ui/` แล้วรีเฟรชดูผลได้ทันที):**
+**รันโหมดพัฒนา (Dev Mode):**
 ```powershell
 .\dev_kaizerhud.bat
 ```
 
-**Build ไฟล์ `.exe` ตัวจริง (`src-tauri/target/release/kaizerhud.exe`) และตัวติดตั้ง Windows NSIS Installer (`target/release/bundle/nsis/*-setup.exe`):**
+**Build ไฟล์ `.exe` ตัวจริงและตัวติดตั้ง Windows NSIS Installer:**
 ```powershell
 cd src-tauri
 cargo build --release   # สร้างเฉพาะ .exe แบบพกพา
@@ -126,10 +136,15 @@ cargo tauri build       # สร้างทั้ง .exe และตัวต
 
 ### 4. ฝั่ง Server Plugins (Java 21 + Maven)
 
-**เครื่องมือที่ต้องมี:** JDK 21+ และ Maven 3.9+ (หรือดับเบิลคลิก `build_kaizercore.bat` บน Windows ซึ่งจะหา JDK และโหลด Maven พกพาให้เอง)
+**เครื่องมือที่ต้องมี:** JDK 21+ และ Maven 3.9+ (หรือดับเบิลคลิก `build_kaizercore.bat` บน Windows)
 
 ```powershell
+# KaizerCore
 cd plugins/KaizerCore
+mvn -B clean package
+
+# KaizerExtension
+cd ../KaizerExtension
 mvn -B clean package
 ```
 

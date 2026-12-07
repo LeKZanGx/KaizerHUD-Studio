@@ -39,7 +39,284 @@ final class BedrockHexConverter {
 
     ConvertResult convert(Component root) {
         if (root == null) return new ConvertResult(null, false);
+        // Fast flat run-coalesced path for pure text trees (Holograms, TextDisplays, Scoreboards,
+        // Actionbars, Titles, Item Names/Lore): eliminates redundant §r§f§l prefixes between
+        // MiniMessage per-character gradient children, cutting Bedrock UTF-8 length by 2-3x and
+        // preventing Bedrock DebugText per-line truncation!
+        if (canFlatten(root) && containsHexInTree(root, Style.empty())) {
+            StringBuilder out = new StringBuilder(64);
+            FlatState state = new FlatState();
+            flattenWalk(root, Style.empty(), out, state);
+            return new ConvertResult(Component.text(out.toString()), true);
+        }
         return walk(root, Style.empty());
+    }
+
+    private boolean canFlatten(Component comp) {
+        if (!(comp instanceof TextComponent)) return false;
+        Style s = comp.style();
+        if (s.clickEvent() != null || s.hoverEvent() != null || s.insertion() != null || s.font() != null) {
+            return false;
+        }
+        for (Component child : comp.children()) {
+            if (!canFlatten(child)) return false;
+        }
+        return true;
+    }
+
+    private boolean containsHexInTree(Component comp, Style inheritedStyle) {
+        Style effective = comp.style().merge(inheritedStyle, Style.Merge.Strategy.IF_ABSENT_ON_TARGET);
+        if (comp instanceof TextComponent tc) {
+            String content = tc.content();
+            if (!content.isEmpty()) {
+                TextColor c = effective.color();
+                if (c != null && !(c instanceof NamedTextColor)) return true;
+                if (containsEmbeddedHex(content)) return true;
+                if (engine.hasDecorations()) {
+                    if (effective.decoration(TextDecoration.UNDERLINED) == TextDecoration.State.TRUE
+                            || effective.decoration(TextDecoration.STRIKETHROUGH) == TextDecoration.State.TRUE) {
+                        return true;
+                    }
+                    if (content.contains("§n") || content.contains("§m") || content.contains("§N") || content.contains("§M")
+                            || (parseAmpersandHex && (content.contains("&n") || content.contains("&m") || content.contains("&N") || content.contains("&M")))) {
+                        return true;
+                    }
+                }
+            }
+        }
+        for (Component child : comp.children()) {
+            if (containsHexInTree(child, effective)) return true;
+        }
+        return false;
+    }
+
+    private static final class FlatState {
+        char color = 0; // 0 = unset/white, '0'..'f', 'g'..'v'
+        boolean bold;
+        boolean italic;
+        boolean obf;
+
+        void resetLine() {
+            color = 0;
+            bold = false;
+            italic = false;
+            obf = false;
+        }
+
+        void transition(StringBuilder out, char targetColor, boolean wantBold, boolean wantItalic, boolean wantObf) {
+            boolean needReset = (bold && !wantBold) || (italic && !wantItalic) || (obf && !wantObf);
+            if (needReset) {
+                out.append("§r");
+                color = 'f';
+                bold = false;
+                italic = false;
+                obf = false;
+            }
+            char effectiveTarget = (targetColor == 0) ? 'f' : targetColor;
+            if (effectiveTarget != color) {
+                if (effectiveTarget == 'f') {
+                    // Use §r instead of §f when returning to white so Geyser's TextDisplay
+                    // convertNoColorMessage (which strips "§f") never loses white resets.
+                    if (color != 0) {
+                        out.append("§r");
+                        bold = false;
+                        italic = false;
+                        obf = false;
+                    }
+                    color = 'f';
+                } else {
+                    out.append('§').append(effectiveTarget);
+                    color = effectiveTarget;
+                    // Bedrock resets decorations whenever any color code is emitted
+                    bold = false;
+                    italic = false;
+                    obf = false;
+                }
+            }
+            if (wantBold && !bold) {
+                out.append("§l");
+                bold = true;
+            }
+            if (wantItalic && !italic) {
+                out.append("§o");
+                italic = true;
+            }
+            if (wantObf && !obf) {
+                out.append("§k");
+                obf = true;
+            }
+        }
+    }
+
+    private static char legacyCodeForNamed(NamedTextColor named) {
+        if (named == null) return 0;
+        if (named == NamedTextColor.BLACK) return '0';
+        if (named == NamedTextColor.DARK_BLUE) return '1';
+        if (named == NamedTextColor.DARK_GREEN) return '2';
+        if (named == NamedTextColor.DARK_AQUA) return '3';
+        if (named == NamedTextColor.DARK_RED) return '4';
+        if (named == NamedTextColor.DARK_PURPLE) return '5';
+        if (named == NamedTextColor.GOLD) return '6';
+        if (named == NamedTextColor.GRAY) return '7';
+        if (named == NamedTextColor.DARK_GRAY) return '8';
+        if (named == NamedTextColor.BLUE) return '9';
+        if (named == NamedTextColor.GREEN) return 'a';
+        if (named == NamedTextColor.AQUA) return 'b';
+        if (named == NamedTextColor.RED) return 'c';
+        if (named == NamedTextColor.LIGHT_PURPLE) return 'd';
+        if (named == NamedTextColor.YELLOW) return 'e';
+        if (named == NamedTextColor.WHITE) return 'f';
+        return 0;
+    }
+
+    private void flattenWalk(Component comp, Style inheritedStyle, StringBuilder out, FlatState state) {
+        Style effective = comp.style().merge(inheritedStyle, Style.Merge.Strategy.IF_ABSENT_ON_TARGET);
+        if (comp instanceof TextComponent tc) {
+            String content = tc.content();
+            if (!content.isEmpty()) {
+                TextColor tcColor = effective.color();
+                int activeRgb = (tcColor != null && !(tcColor instanceof NamedTextColor)) ? tcColor.value() : -1;
+                char activeNamed = (tcColor instanceof NamedTextColor n) ? legacyCodeForNamed(n) : 0;
+                boolean curBold = effective.decoration(TextDecoration.BOLD) == TextDecoration.State.TRUE;
+                boolean curItalic = effective.decoration(TextDecoration.ITALIC) == TextDecoration.State.TRUE;
+                boolean curObf = effective.decoration(TextDecoration.OBFUSCATED) == TextDecoration.State.TRUE;
+                boolean curUnder = effective.decoration(TextDecoration.UNDERLINED) == TextDecoration.State.TRUE;
+                boolean curStrike = effective.decoration(TextDecoration.STRIKETHROUGH) == TextDecoration.State.TRUE;
+
+                BedrockHexEngine.Mode mode = engine.getMode();
+                boolean hasDecos = engine.hasDecorations();
+                int len = content.length();
+                int i = 0;
+                while (i < len) {
+                    char c = content.charAt(i);
+
+                    if (parseLegacySectionHex && c == '§' && i + 13 < len
+                            && (content.charAt(i + 1) == 'x' || content.charAt(i + 1) == 'X')) {
+                        int parsed = parseSpigotHex(content, i, '§');
+                        if (parsed >= 0) {
+                            activeRgb = parsed;
+                            activeNamed = 0;
+                            i += 14;
+                            continue;
+                        }
+                    }
+                    if (parseAmpersandHex && c == '&' && i + 13 < len
+                            && (content.charAt(i + 1) == 'x' || content.charAt(i + 1) == 'X')) {
+                        int parsed = parseSpigotHex(content, i, '&');
+                        if (parsed >= 0) {
+                            activeRgb = parsed;
+                            activeNamed = 0;
+                            i += 14;
+                            continue;
+                        }
+                    }
+                    if (parseAmpersandHex && c == '&' && i + 7 < len && content.charAt(i + 1) == '#') {
+                        int parsed = parseSixHex(content, i + 2);
+                        if (parsed >= 0) {
+                            activeRgb = parsed;
+                            activeNamed = 0;
+                            i += 8;
+                            continue;
+                        }
+                    }
+                    if ((c == '§' || (parseAmpersandHex && c == '&')) && i + 1 < len) {
+                        char code = Character.toLowerCase(content.charAt(i + 1));
+                        if (isStandardLegacyColorOrReset(code)) {
+                            activeRgb = -1;
+                            activeNamed = (code == 'r') ? 'f' : code;
+                            if (code == 'r') {
+                                curBold = false;
+                                curItalic = false;
+                                curObf = false;
+                                curUnder = false;
+                                curStrike = false;
+                            }
+                            i += 2;
+                            continue;
+                        } else if (code == 'l') {
+                            curBold = true;
+                            i += 2;
+                            continue;
+                        } else if (code == 'o') {
+                            curItalic = true;
+                            i += 2;
+                            continue;
+                        } else if (code == 'k') {
+                            curObf = true;
+                            i += 2;
+                            continue;
+                        } else if (code == 'n') {
+                            curUnder = true;
+                            i += 2;
+                            continue;
+                        } else if (code == 'm') {
+                            curStrike = true;
+                            i += 2;
+                            continue;
+                        }
+                    }
+
+                    if (c == '\n') {
+                        out.append('\n');
+                        // Do NOT reset state.color on '\n': Bedrock DebugText carries the previous
+                        // line's active color/style across newlines, so keeping state intact ensures
+                        // the next line emits §r / §<code> whenever its color differs!
+                        i++;
+                        continue;
+                    }
+
+                    // Native Bedrock Underline & Strikethrough via J2B white decorated glyph pages
+                    if (hasDecos && (curStrike || curUnder)) {
+                        char decoGlyph = curStrike ? engine.toStrikethroughChar(c) : engine.toUnderlinedChar(c);
+                        if (decoGlyph != 0) {
+                            char tintCode = (activeRgb >= 0)
+                                    ? engine.matchPlain(activeRgb).tint().code()
+                                    : activeNamed;
+                            state.transition(out, tintCode, curBold, curItalic, curObf);
+                            out.append(decoGlyph);
+                            i++;
+                            continue;
+                        }
+                    }
+
+                    if (c == ' ' || c == '\u00A0') {
+                        // Spaces / NBSP are invisible in foreground color: keep current color run intact
+                        // so we don't emit pointless §r / §color codes around every word gap.
+                        if (state.bold != curBold || state.italic != curItalic || state.obf != curObf) {
+                            state.transition(out, state.color != 0 ? state.color : activeNamed, curBold, curItalic, curObf);
+                        }
+                        out.append(c);
+                        i++;
+                        continue;
+                    }
+
+                    if (activeRgb < 0 || BedrockHexEngine.isPrivateUseChar(c)) {
+                        state.transition(out, activeNamed, curBold, curItalic, curObf);
+                        out.append(c);
+                        i++;
+                        continue;
+                    }
+
+                    char tintCode;
+                    char outChar;
+                    if (mode == BedrockHexEngine.Mode.HYBRID_GLYPH && engine.isMappable(c)) {
+                        BedrockHexEngine.MatchResult match = engine.matchGlyphForChar(activeRgb, c);
+                        tintCode = match.tint().code();
+                        outChar = engine.toColoredGlyphChar(c, match.baseIndex());
+                    } else {
+                        BedrockHexEngine.MatchResult match = engine.matchPlain(activeRgb);
+                        tintCode = match.tint().code();
+                        outChar = c;
+                    }
+                    state.transition(out, tintCode, curBold, curItalic, curObf);
+                    out.append(outChar);
+                    i++;
+                }
+            }
+        }
+        for (Component child : comp.children()) {
+            flattenWalk(child, effective, out, state);
+        }
     }
 
     private ConvertResult walk(Component comp, Style inheritedStyle) {
@@ -274,13 +551,18 @@ final class BedrockHexConverter {
             out.add(Component.text(str).style(decoStyle.color(tint.namedColor())));
         } else {
             // Bedrock material tint (§g, §h, §i, §j, §p, §q, §s, §t, §u, §v):
-            // Bedrock resets §l/§o/§k when a color code appears in text, so re-apply active decorations AFTER §<code>!
+            // Bedrock resets §l/§o/§k when a color code appears in text, so re-apply active decorations AFTER §<code>
+            // and clear bold/italic/obfuscated/color from the Adventure style so Geyser does not prepend redundant §f§l!
             StringBuilder prefix = new StringBuilder(8);
             prefix.append('§').append(tint.code());
             if (decoStyle.decoration(TextDecoration.BOLD) == TextDecoration.State.TRUE) prefix.append("§l");
             if (decoStyle.decoration(TextDecoration.ITALIC) == TextDecoration.State.TRUE) prefix.append("§o");
             if (decoStyle.decoration(TextDecoration.OBFUSCATED) == TextDecoration.State.TRUE) prefix.append("§k");
-            out.add(Component.text(prefix + str).style(decoStyle.color(NamedTextColor.WHITE)));
+            Style cleanStyle = decoStyle.color(null)
+                    .decoration(TextDecoration.BOLD, TextDecoration.State.NOT_SET)
+                    .decoration(TextDecoration.ITALIC, TextDecoration.State.NOT_SET)
+                    .decoration(TextDecoration.OBFUSCATED, TextDecoration.State.NOT_SET);
+            out.add(Component.text(prefix + str).style(cleanStyle));
         }
         text.setLength(0);
     }
