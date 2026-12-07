@@ -303,7 +303,20 @@ pub fn inject_bedrock_hex(
         atlas_index_map.insert(ch, 94 + SMALLCAPS_CHARS.len() + i);
     }
 
-    // 2. Collect all free proportional slots by dynamically skipping every occupied page
+    // 2. Collect free proportional slots by dynamically skipping every occupied page.
+    //    Reserve the first clean page with >= 190 slots exclusively as a dedicated pure-white 256x256
+    //    decoration page (16x16 per cell gives a clean transparent gap above the underline and exact
+    //    Java-aligned strikethrough height, while keeping all colored BedrockHex sheets at native 128x128).
+    let mut deco_chars: Vec<char> = Vec::with_capacity(95);
+    deco_chars.push(' ');
+    for cp in ASCII_START..=ASCII_END {
+        if let Some(ch) = char::from_u32(cp) {
+            deco_chars.push(ch);
+        }
+    }
+    let deco_needed = deco_chars.len() * 2;
+
+    let mut deco_page: Option<(u8, Vec<u32>)> = None;
     let mut all_slots: Vec<u32> = Vec::with_capacity(6000);
     let mut skipped_pages: Vec<String> = Vec::new();
     for &(page, ranges) in CANDIDATE_PAGES {
@@ -311,10 +324,25 @@ pub fn inject_bedrock_hex(
             skipped_pages.push(format!("{:02X}", page));
             continue;
         }
+        let mut page_slots: Vec<u32> = Vec::new();
         for &(start, end) in ranges {
             for cp in start..=end {
-                all_slots.push(cp);
+                page_slots.push(cp);
             }
+        }
+        if deco_page.is_none() && page_slots.len() >= deco_needed {
+            deco_page = Some((page, page_slots));
+        } else {
+            all_slots.extend_from_slice(&page_slots);
+        }
+    }
+
+    // If the pack is extremely tight on font pages, fall back to reclaiming the decoration page for colors
+    if all_slots.len() < total_mapped_chars * 8 {
+        if let Some((_, page_slots)) = deco_page.take() {
+            let mut combined = page_slots;
+            combined.extend_from_slice(&all_slots);
+            all_slots = combined;
         }
     }
 
@@ -327,27 +355,9 @@ pub fn inject_bedrock_hex(
         ));
     }
 
-    // 3. Reserve 190 slots (95 printable ASCII 0x20..=0x7E x 2) for native Bedrock Underline & Strikethrough glyphs
-    //    (Minecraft Bedrock lacks §n/§m formatting codes; rendering white underlined/strikethrough glyphs lets
-    //    KaizerCore tint them with any of the 26 Bedrock § colors across Holograms, Chat, Scoreboard, Items & Lore!)
-    let mut deco_chars: Vec<char> = Vec::with_capacity(95);
-    deco_chars.push(' ');
-    for cp in ASCII_START..=ASCII_END {
-        if let Some(ch) = char::from_u32(cp) {
-            deco_chars.push(ch);
-        }
-    }
-    let deco_needed = deco_chars.len() * 2;
-    let include_decorations = avail >= total_mapped_chars * 8 + deco_needed;
-    let color_slot_budget = if include_decorations {
-        avail - deco_needed
-    } else {
-        avail
-    };
-
-    // Compute dynamic 3-tier base-color budgets that fit cleanly into `color_slot_budget`
+    // 3. Compute dynamic 3-tier base-color budgets that fit cleanly into `avail`
     let (core_bases, smallcaps_bases, symbols_bases) = compute_tier_budgets(
-        color_slot_budget,
+        avail,
         core_chars.len(),
         smallcaps_chars.len(),
         symbol_chars.len(),
@@ -424,53 +434,99 @@ pub fn inject_bedrock_hex(
     let mut tiers_json: Vec<Value> = Vec::with_capacity(3);
     let mut cursor = 0usize;
 
-    // 6a. Allocate white Underlined & Strikethrough ASCII glyph sets (0x20..=0x7E) FIRST from Tier 1
-    // zero-shaping pages (e.g. 0x14) so decorated text never lands on Indic fallback pages.
-    let decorations_json: Option<Value> = if include_decorations && cursor + deco_needed <= all_slots.len() {
-        let under_slots = &all_slots[cursor..cursor + deco_chars.len()];
-        cursor += deco_chars.len();
-        let strike_slots = &all_slots[cursor..cursor + deco_chars.len()];
-        cursor += deco_chars.len();
+    // 6a. Render dedicated pure-white 256x256 (16x16 per cell) Underlined & Strikethrough ASCII sheet.
+    //     Using 16x16 cells (pure white = immune to RGB subpixel fringing) gives:
+    //       - Underline at row 15 with row 14 transparent -> clean visible gap below letters (rows 0..13)
+    //       - Strikethrough at rows 8..=9 -> exact Java y=4 strike height, keeping 'e' loop (rows 6..7),
+    //         't' crossbar (rows 4..5), and 'r' arch (rows 4..7) crisp and open!
+    let decorations_json: Option<Value> = if let Some((deco_page_id, ref deco_slots)) = deco_page {
+        let under_slots = &deco_slots[0..deco_chars.len()];
+        let strike_slots = &deco_slots[deco_chars.len()..deco_chars.len() * 2];
+        let mut deco_sheet: RgbaImage = ImageBuffer::from_pixel(256, 256, Rgba([0, 0, 0, 0]));
 
         for (ci, &ch) in deco_chars.iter().enumerate() {
-            let mask_opt = mask_cache.get(&ch);
-            // Keep exact natural proportional glyph width so underlined/strikethrough words keep crisp kerning
-            let mut max_x: u32 = if ch == ' ' { 3 } else { 0 };
-            if let Some(mask) = mask_opt {
-                for y in 0..8u32 {
-                    for x in 0..8u32 {
-                        if mask.get_pixel(x, y)[3] > 0 && x > max_x {
-                            max_x = x;
+            let mut cell16: RgbaImage = ImageBuffer::from_pixel(16, 16, Rgba([0, 0, 0, 0]));
+            let mut max_x: u32 = if ch == ' ' { 7 } else { 0 };
+            let code = ch as u32;
+            if (ASCII_START..=ASCII_END).contains(&code) {
+                if let Some(ref custom) = custom_ascii_img {
+                    let cw = (custom.width() / 16).max(1);
+                    let ch_h = (custom.height() / 16).max(1);
+                    let scol = (code & 0x0F) * cw;
+                    let srow = ((code >> 4) & 0x0F) * ch_h;
+                    for y in 0..16u32 {
+                        let sy = srow + (y * ch_h) / 16;
+                        for x in 0..16u32 {
+                            let sx = scol + (x * cw) / 16;
+                            if sx < custom.width() && sy < custom.height() {
+                                let px = *custom.get_pixel(sx, sy);
+                                if px[3] > 0 {
+                                    cell16.put_pixel(x, y, Rgba([255, 255, 255, 255]));
+                                    if x > max_x {
+                                        max_x = x;
+                                    }
+                                }
+                            }
                         }
                     }
-                }
-            }
-            let bar_end = max_x.min(7);
-
-            for &(cp, bar_row) in &[(under_slots[ci], 7u32), (strike_slots[ci], 3u32)] {
-                let page = ((cp >> 8) & 0xFF) as u8;
-                let local = (cp & 0xFF) as u32;
-                let dst_x = (local & 0x0F) * 8;
-                let dst_y = ((local >> 4) & 0x0F) * 8;
-                let sheet = page_sheets
-                    .entry(page)
-                    .or_insert_with(|| ImageBuffer::from_pixel(128, 128, Rgba([0, 0, 0, 0])));
-                if let Some(mask) = mask_opt {
-                    for y in 0..8u32 {
-                        for x in 0..8u32 {
-                            let px = mask.get_pixel(x, y);
+                } else if let Some(&atlas_idx) = atlas_index_map.get(&ch) {
+                    let acol = ((atlas_idx % 16) as u32) * 16;
+                    let arow = ((atlas_idx / 16) as u32) * 16;
+                    for y in 0..16u32 {
+                        for x in 0..16u32 {
+                            let px = *base_atlas.get_pixel(acol + x, arow + y);
                             if px[3] > 0 {
-                                sheet.put_pixel(dst_x + x, dst_y + y, Rgba([px[0], px[1], px[2], 255]));
+                                cell16.put_pixel(x, y, Rgba([255, 255, 255, 255]));
+                                if x > max_x {
+                                    max_x = x;
+                                }
                             }
                         }
                     }
                 }
+            }
+            let bar_end = max_x.min(15);
+
+            // Underline: row 15 (leaves row 14 cleanly transparent below normal glyph baseline 0..13)
+            {
+                let local = (under_slots[ci] & 0xFF) as u32;
+                let dst_x = (local & 0x0F) * 16;
+                let dst_y = ((local >> 4) & 0x0F) * 16;
+                for y in 0..16u32 {
+                    for x in 0..16u32 {
+                        let px = *cell16.get_pixel(x, y);
+                        if px[3] > 0 {
+                            deco_sheet.put_pixel(dst_x + x, dst_y + y, px);
+                        }
+                    }
+                }
                 for x in 0..=bar_end {
-                    sheet.put_pixel(dst_x + x, dst_y + bar_row, Rgba([255, 255, 255, 255]));
+                    deco_sheet.put_pixel(dst_x + x, dst_y + 15, Rgba([255, 255, 255, 255]));
+                }
+            }
+
+            // Strikethrough: rows 8..=9 (exact Java y=4 height -> keeps 'e' loop & 't' crossbar open!)
+            {
+                let local = (strike_slots[ci] & 0xFF) as u32;
+                let dst_x = (local & 0x0F) * 16;
+                let dst_y = ((local >> 4) & 0x0F) * 16;
+                for y in 0..16u32 {
+                    for x in 0..16u32 {
+                        let px = *cell16.get_pixel(x, y);
+                        if px[3] > 0 {
+                            deco_sheet.put_pixel(dst_x + x, dst_y + y, px);
+                        }
+                    }
+                }
+                for y in 8..=9u32 {
+                    for x in 0..=bar_end {
+                        deco_sheet.put_pixel(dst_x + x, dst_y + y, Rgba([255, 255, 255, 255]));
+                    }
                 }
             }
         }
 
+        page_sheets.insert(deco_page_id, deco_sheet);
         let deco_chars_str: String = deco_chars.iter().collect();
         Some(json!({
             "chars": deco_chars_str,
@@ -871,7 +927,9 @@ mod tests {
         assert!(res.base_colors_count >= 64, "expected >=64 core base colors, got {}", res.base_colors_count);
         assert!(res.unique_shades >= 1300, "expected >=1300 unique shades, got {}", res.unique_shades);
         let sheet14 = image::load_from_memory(rp.get("font/glyph_14.png").unwrap()).unwrap();
-        assert_eq!(sheet14.dimensions(), (128, 128), "BedrockHex sheets must be native 128x128");
+        assert_eq!(sheet14.dimensions(), (256, 256), "Dedicated pure-white decoration sheet must be 256x256");
+        let sheet15 = image::load_from_memory(rp.get("font/glyph_15.png").unwrap()).unwrap();
+        assert_eq!(sheet15.dimensions(), (128, 128), "Colored BedrockHex sheets must be native 128x128");
         let deco = res.manifest_json.get("decorations").expect("decorations must be exported");
         assert!(deco["underlineRanges"].as_array().unwrap().len() >= 1);
         assert!(deco["strikethroughRanges"].as_array().unwrap().len() >= 1);
