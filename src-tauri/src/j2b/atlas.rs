@@ -889,6 +889,161 @@ pub fn png_dimensions_fast(bytes: &[u8]) -> Option<(u32, u32)> {
     Some((w, h))
 }
 
+pub struct Baked2dAnim {
+    pub frame_paths: Vec<String>,
+    pub step_ticks: u32,
+    pub frame_width: u32,
+    pub frame_height: u32,
+}
+
+/// Slice a `.png.mcmeta`-animated 2D item texture into deduplicated per-frame PNGs
+/// (supporting custom `frames` order, `frametime`, and smooth `interpolate: true` cross-fading).
+/// Returns `None` if the texture has no `.mcmeta` or `<= 1` frame.
+pub fn bake_2d_animated_frames(
+    vfs: &PackVfs,
+    tex_ref: &str,
+    out_prefix: &str,
+    rp_entries: &mut indexmap::IndexMap<String, Vec<u8>>,
+) -> Option<Baked2dAnim> {
+    if !vfs.has_texture_mcmeta(tex_ref) {
+        return None;
+    }
+    let (_, bytes) = vfs.get_texture(tex_ref)?;
+    let img = image::load_from_memory(bytes).ok()?;
+    let (w, h) = img.dimensions();
+    let meta = parse_animation_meta(vfs, tex_ref, w, h)?;
+    let fw = meta.frame_width.unwrap_or(w).min(w).max(1);
+    let fh = meta.frame_height.unwrap_or(w).min(h).max(1);
+    let count = (h / fh).max(1);
+    if count <= 1 {
+        return None;
+    }
+
+    let rgba = img.to_rgba8();
+    let mut raw_frames: Vec<RgbaImage> = Vec::with_capacity(count as usize);
+    for f in 0..count {
+        raw_frames.push(image::imageops::crop_imm(&rgba, 0, f * fh, fw, fh).to_image());
+    }
+
+    let max_idx = raw_frames.len().saturating_sub(1);
+    let key_seq: Vec<(usize, u32)> = if meta.frame_ticks.is_empty() {
+        (0..raw_frames.len()).map(|i| (i, 1)).collect()
+    } else {
+        meta.frame_ticks
+            .iter()
+            .map(|&(fi, t)| ((fi as usize).min(max_idx), t.clamp(1, 200)))
+            .collect()
+    };
+
+    // If `interpolate: true` and keyframes hold for >= 4 ticks, emit smooth blended sub-frames
+    let mut hash_to_path: HashMap<(u64, usize), String> = HashMap::new();
+    let mut frame_paths: Vec<String> = Vec::new();
+    let mut unique_counter = 0usize;
+
+    let mut push_image = |img_buf: &RgbaImage| -> Option<String> {
+        let png = encode_rgba_png(img_buf)?;
+        let key = (fnv1a64(&png), png.len());
+        if let Some(existing) = hash_to_path.get(&key) {
+            return Some(existing.clone());
+        }
+        let rel = format!("{}_f{}", out_prefix, unique_counter);
+        unique_counter += 1;
+        rp_entries.insert(format!("{}.png", rel), png);
+        hash_to_path.insert(key, rel.clone());
+        Some(rel)
+    };
+
+    let step_ticks: u32;
+    if meta.interpolate && key_seq.len() >= 2 && key_seq.iter().any(|&(_, t)| t >= 4) {
+        let total_ticks: u32 = key_seq.iter().map(|&(_, t)| t).sum::<u32>().max(1);
+        let desired_steps = (total_ticks / 2).clamp(key_seq.len() as u32, 64);
+        step_ticks = (total_ticks / desired_steps).max(1);
+        let steps = (total_ticks / step_ticks).clamp(2, 64);
+
+        // Build cumulative tick offsets for keyframe lookup
+        let mut cum: Vec<u32> = Vec::with_capacity(key_seq.len() + 1);
+        cum.push(0);
+        for &(_, t) in &key_seq {
+            cum.push(cum.last().unwrap() + t);
+        }
+
+        for s in 0..steps {
+            let tick = (s * step_ticks) % total_ticks;
+            let mut ki = 0usize;
+            while ki + 1 < key_seq.len() && tick >= cum[ki + 1] {
+                ki += 1;
+            }
+            let next_ki = (ki + 1) % key_seq.len();
+            let a_idx = key_seq[ki].0;
+            let b_idx = key_seq[next_ki].0;
+            let span = key_seq[ki].1.max(1) as f32;
+            let alpha_t = ((tick - cum[ki]) as f32 / span).clamp(0.0, 1.0);
+
+            let img_buf = if a_idx == b_idx || alpha_t <= 0.02 {
+                raw_frames[a_idx].clone()
+            } else if alpha_t >= 0.98 {
+                raw_frames[b_idx].clone()
+            } else {
+                blend_rgba_frames(&raw_frames[a_idx], &raw_frames[b_idx], alpha_t)
+            };
+            if let Some(p) = push_image(&img_buf) {
+                frame_paths.push(p);
+            }
+        }
+    } else {
+        let strip = AnimatedStrip {
+            tex_ref: tex_ref.to_string(),
+            frames: Vec::new(),
+            frame_width: fw,
+            frame_height: fh,
+            meta: meta.clone(),
+        };
+        // Expand using raw frame indices without needing encoded PNGs up front
+        let mut fake_frames = vec![Vec::new(); raw_frames.len()];
+        let mut strip_with_len = strip;
+        std::mem::swap(&mut strip_with_len.frames, &mut fake_frames);
+        let (timeline, st) = compute_combined_timeline(&[&strip_with_len]);
+        step_ticks = st;
+        let mut idx_to_path: HashMap<usize, String> = HashMap::new();
+        for step in timeline {
+            let fidx = step[0].min(max_idx);
+            let p = if let Some(existing) = idx_to_path.get(&fidx) {
+                existing.clone()
+            } else {
+                let np = push_image(&raw_frames[fidx])?;
+                idx_to_path.insert(fidx, np.clone());
+                np
+            };
+            frame_paths.push(p);
+        }
+    }
+
+    if frame_paths.len() <= 1 {
+        return None;
+    }
+
+    Some(Baked2dAnim {
+        frame_paths,
+        step_ticks,
+        frame_width: fw,
+        frame_height: fh,
+    })
+}
+
+fn blend_rgba_frames(a: &RgbaImage, b: &RgbaImage, t: f32) -> RgbaImage {
+    let (w, h) = a.dimensions();
+    let inv = 1.0 - t;
+    ImageBuffer::from_fn(w, h, |x, y| {
+        let pa = a.get_pixel(x, y);
+        let pb = b.get_pixel(x, y);
+        let r = (pa[0] as f32 * inv + pb[0] as f32 * t).round().clamp(0.0, 255.0) as u8;
+        let g = (pa[1] as f32 * inv + pb[1] as f32 * t).round().clamp(0.0, 255.0) as u8;
+        let bl = (pa[2] as f32 * inv + pb[2] as f32 * t).round().clamp(0.0, 255.0) as u8;
+        let al = (pa[3] as f32 * inv + pb[3] as f32 * t).round().clamp(0.0, 255.0) as u8;
+        Rgba([r, g, bl, al])
+    })
+}
+
 pub fn slice_frame0_png(bytes: &[u8], vfs: &PackVfs, tex_ref: &str) -> Option<Vec<u8>> {
     if !vfs.has_texture_mcmeta(tex_ref) {
         return Some(bytes.to_vec());

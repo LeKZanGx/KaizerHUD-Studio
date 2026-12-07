@@ -29,7 +29,9 @@ use crate::j2b::assets::{
     collect_lang_overrides, compile_glyph_sheets, convert_blocks, convert_sounds,
     extract_font_glyphs, ExtractedGlyph,
 };
-use crate::j2b::atlas::{build_atlases, encode_rgba_png, png_dimensions_fast, slice_frame0_png};
+use crate::j2b::atlas::{
+    bake_2d_animated_frames, build_atlases, encode_rgba_png, png_dimensions_fast, slice_frame0_png,
+};
 use crate::j2b::attachable::{
     build_2d_spear_attachable, build_2d_spear_pack_files, build_animated_elytra_attachable,
     build_armor_player_attachable, build_elytra_attachable, build_elytra_slot_ui_json,
@@ -43,7 +45,9 @@ use crate::j2b::chest_gui::{
     build_chest_screen_json, extract_gui_config_hints, extract_space_advances, ChestGuiEntry,
     GlyphSheetPreview, GlyphUiEntry, GuiConfigHint,
 };
-use crate::j2b::geometry::{build_2d_flat_geometry, build_3d_elytra_geometry, build_3d_geometry};
+use crate::j2b::geometry::{
+    build_2d_flat_geometry_sized, build_3d_elytra_geometry, build_3d_geometry,
+};
 use crate::j2b::mappings::{build_item_mappings, build_report_text, MappingEntryInput};
 use crate::j2b::model::{parse_animation_meta, resolve_item_model};
 use crate::j2b::pack::{
@@ -501,6 +505,8 @@ fn run_conversion(
     let mut copied_armor_tex: HashMap<String, String> = HashMap::new();
     let mut copied_elytra_wings: HashMap<String, (Vec<String>, u32)> = HashMap::new();
     let mut compiled_3d_elytra_geos: HashMap<String, String> = HashMap::new();
+    let mut compiled_flat_geos: HashMap<(u32, u32), String> = HashMap::new();
+    let mut baked_2d_anims: HashMap<String, Option<(Vec<String>, u32, u32, u32)>> = HashMap::new();
     let mut elytra_entries: Vec<ElytraOverrideEntry> = Vec::new();
     let mut elytra_dedup: HashMap<String, u32> = HashMap::new();
     let mut lang_lines: Vec<String> = Vec::new();
@@ -803,12 +809,37 @@ fn run_conversion(
         } else {
             Vec::new()
         };
-        // Emit attachable for 3D items (including 3D bows, crossbows, shields, helmets, and 3D wings on elytra).
-        // Non-animated 2D items (including 2D bows/crossbows) use Bedrock's native 2D item rendering via `item_texture.json`.
-        // Skip only if an armor/elytra flat layer attachable was already generated above (`has_armor_layer`).
-        let needs_attachable = is_3d
+        // Emit attachable for 3D items (including 3D bows, crossbows, shields, helmets, and 3D wings on elytra)
+        // AND for `.mcmeta`-animated 2D items (using `texture_meshes` + `array.frames[...]`).
+        // Static 2D items use Bedrock's native 2D item rendering via `item_texture.json`.
+        // Skip only if an armor/elytra flat layer or 2D spear attachable was already generated above.
+        let baked_2d_opt = if !is_3d
+            && opts.convert_animations
             && is_independent_state
-            && !has_armor_layer;
+            && !has_armor_layer
+            && item.kind != ItemKind::Spear
+        {
+            resolved.and_then(|m| m.primary_texture.as_deref()).and_then(|ptex| {
+                baked_2d_anims
+                    .entry(ptex.to_string())
+                    .or_insert_with(|| {
+                        let out_prefix = format!(
+                            "textures/zitems/a2d_{}",
+                            types::stable_short_id(ptex)
+                        );
+                        bake_2d_animated_frames(&session.vfs, ptex, &out_prefix, &mut rp_entries)
+                            .map(|b| (b.frame_paths, b.step_ticks, b.frame_width, b.frame_height))
+                    })
+                    .clone()
+            })
+        } else {
+            None
+        };
+        let is_2d_anim = baked_2d_opt.is_some();
+        let needs_attachable = (is_3d || is_2d_anim)
+            && is_independent_state
+            && !has_armor_layer
+            && !(item.kind == ItemKind::Spear && !is_3d);
 
         if needs_attachable {
             if let Some(m) = resolved {
@@ -828,18 +859,29 @@ fn run_conversion(
                         (gid, "textures/zmodels/m_0".into(), Vec::new(), 1)
                     }
                 } else {
-                    let gkey = format!("flat_{}", item.bedrock_id);
-                    let flat_geo = build_2d_flat_geometry(&ns, &gkey);
-                    rp_entries.insert(
-                        format!("models/entity/{}.geo.json", gkey),
-                        serde_json::to_vec(&flat_geo).map_err(|e| e.to_string())?,
-                    );
-                    geometries_generated += 1;
-                    let tex_path = icon_targets
-                        .get(&icon_key)
+                    let (frames, tpf, fw, fh) = baked_2d_opt.unwrap_or_default();
+                    let gid = compiled_flat_geos
+                        .entry((fw.max(1), fh.max(1)))
+                        .or_insert_with(|| {
+                            let gkey = format!("flat_{}x{}", fw.max(1), fh.max(1));
+                            let flat_geo = build_2d_flat_geometry_sized(&ns, &gkey, fw.max(1), fh.max(1));
+                            let gpath = format!("models/entity/{}.geo.json", gkey);
+                            if let Ok(bytes) = serde_json::to_vec(&flat_geo) {
+                                rp_entries.insert(gpath, bytes);
+                                geometries_generated += 1;
+                            }
+                            format!("geometry.{}.{}", ns, gkey)
+                        })
+                        .clone();
+                    if frames.len() > 1 {
+                        animated_layers_total += 1;
+                    }
+                    let tex_path = frames
+                        .first()
                         .cloned()
+                        .or_else(|| icon_targets.get(&icon_key).cloned())
                         .unwrap_or_else(|| format!("textures/zicons/{}", icon_key));
-                    (format!("geometry.{}.{}", ns, gkey), tex_path, Vec::new(), 1)
+                    (gid, tex_path, frames, tpf.max(1))
                 };
 
                 // Build state variants (`pulling_0/1/2` for bow/crossbow, `blocking` for shield) with baked anim frames
@@ -936,6 +978,53 @@ fn run_conversion(
                                 || low.ends_with("_chest"))
                     };
 
+                let effective_display = if !is_3d && m.display.thirdperson_righthand.is_none() {
+                    let mut d = m.display.clone();
+                    if is_handheld {
+                        d.thirdperson_righthand = Some(crate::j2b::types::DisplayTransform {
+                            rotation: [0.0, -90.0, 55.0],
+                            translation: [0.0, 4.0, 0.5],
+                            scale: [0.85, 0.85, 0.85],
+                        });
+                        d.thirdperson_lefthand = Some(crate::j2b::types::DisplayTransform {
+                            rotation: [0.0, 90.0, -55.0],
+                            translation: [0.0, 4.0, 0.5],
+                            scale: [0.85, 0.85, 0.85],
+                        });
+                        d.firstperson_righthand = Some(crate::j2b::types::DisplayTransform {
+                            rotation: [0.0, -90.0, 25.0],
+                            translation: [1.13, 3.2, 1.13],
+                            scale: [0.68, 0.68, 0.68],
+                        });
+                        d.firstperson_lefthand = Some(crate::j2b::types::DisplayTransform {
+                            rotation: [0.0, 90.0, -25.0],
+                            translation: [1.13, 3.2, 1.13],
+                            scale: [0.68, 0.68, 0.68],
+                        });
+                    } else {
+                        d.thirdperson_righthand = Some(crate::j2b::types::DisplayTransform {
+                            rotation: [0.0, 0.0, 0.0],
+                            translation: [0.0, 3.0, 1.0],
+                            scale: [0.55, 0.55, 0.55],
+                        });
+                        d.firstperson_righthand = Some(crate::j2b::types::DisplayTransform {
+                            rotation: [0.0, -90.0, 25.0],
+                            translation: [1.13, 3.2, 1.13],
+                            scale: [0.68, 0.68, 0.68],
+                        });
+                    }
+                    if d.head.is_none() {
+                        d.head = Some(crate::j2b::types::DisplayTransform {
+                            rotation: [0.0, 180.0, 0.0],
+                            translation: [0.0, 13.0, 7.0],
+                            scale: [1.0, 1.0, 1.0],
+                        });
+                    }
+                    Some(d)
+                } else {
+                    None
+                };
+
                 let att_json = build_item_attachable(
                     &AttachableSpec {
                         namespace: &ns,
@@ -944,7 +1033,7 @@ fn run_conversion(
                         default_texture: &def_tex_path,
                         default_anim_frames: &def_anim_frames,
                         default_anim_ticks_per_frame: def_anim_tpf,
-                        display: &m.display,
+                        display: effective_display.as_ref().unwrap_or(&m.display),
                         blocking_display,
                         throwing_display,
                         kind: item.kind,
@@ -1015,9 +1104,10 @@ fn run_conversion(
             mapping_inputs.push((idx, icon_key.clone(), is_handheld, is_armor_flag, is_3d, strip_wearable_flag));
         }
 
-        let has_animation = resolved
-            .map(|m| m.used_textures.iter().any(|t| atlases.animated_strips.contains_key(t)))
-            .unwrap_or(false);
+        let has_animation = is_2d_anim
+            || resolved
+                .map(|m| m.used_textures.iter().any(|t| atlases.animated_strips.contains_key(t)))
+                .unwrap_or(false);
 
         let is_entity_bone = is_entity_bone_item(&item.base_item, &item.model_ref, item.item_model.as_deref());
 
@@ -5053,5 +5143,83 @@ equipments:
         assert!(controls.len() >= 2, "expected vanilla hide + custom elytra icon controls");
         let ui_str = ui_common.to_string();
         assert!(ui_str.contains("§z§y§w§w§w§w§w§x"), "expected non-color invisible marker for ID 1 in ui_common.json");
+    }
+
+    #[test]
+    fn converts_2d_animated_item_with_mcmeta_and_interpolation() {
+        use image::GenericImageView;
+        let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+        entries.push(("pack.mcmeta".into(), br#"{"pack":{"pack_format":46,"description":"2d anim"}}"#.to_vec()));
+
+        // 16x48 vertical strip (3 frames: red -> green -> blue) with interpolate=true & frametime=10
+        let strip = image::RgbaImage::from_fn(16, 48, |_x, y| {
+            if y < 16 {
+                image::Rgba([255, 0, 0, 255])
+            } else if y < 32 {
+                image::Rgba([0, 255, 0, 255])
+            } else {
+                image::Rgba([0, 0, 255, 255])
+            }
+        });
+        let strip_png = encode_rgba_png(&strip).unwrap();
+        entries.push(("assets/myns/textures/item/topaz_sword.png".into(), strip_png));
+        entries.push((
+            "assets/myns/textures/item/topaz_sword.png.mcmeta".into(),
+            br#"{"animation":{"interpolate":true,"frametime":10}}"#.to_vec(),
+        ));
+        entries.push((
+            "assets/myns/models/item/topaz_sword.json".into(),
+            br#"{"parent":"minecraft:item/handheld","textures":{"layer0":"myns:item/topaz_sword"}}"#.to_vec(),
+        ));
+        entries.push((
+            "assets/minecraft/items/netherite_sword.json".into(),
+            serde_json::to_vec(&json!({
+                "model": {
+                    "type": "range_dispatch",
+                    "property": "custom_model_data",
+                    "entries": [
+                        { "threshold": 100, "model": { "type": "model", "model": "myns:item/topaz_sword" } }
+                    ]
+                }
+            }))
+            .unwrap(),
+        ));
+
+        let vfs = PackVfs::from_entries("test_2d_anim", entries);
+        let (mut session, _scan) = run_scan(vfs, vec!["test_2d_anim".into()], None);
+        let opts = ConvertOptions {
+            namespace: "test2d".into(),
+            pack_name: "Test 2D Anim".into(),
+            convert_animations: true,
+            ..ConvertOptions::default()
+        };
+        let summary = run_conversion(&mut session, opts, None).unwrap();
+        let out = session.built.as_ref().expect("conversion output");
+
+        assert_eq!(summary.attachables_generated, 1, "animated 2D sword must emit attachable");
+        assert!(summary.animated_layers >= 1, "animated_layers should count 2D anim");
+        assert!(out.rp_entries.contains_key("models/entity/flat_16x16.geo.json"), "flat 16x16 texture_meshes geo emitted");
+
+        let att_bytes = out.rp_entries.iter()
+            .find(|(k, _)| k.starts_with("attachables/") && k.ends_with(".attachable.json"))
+            .map(|(_, v)| v)
+            .expect("attachable emitted");
+        let att: Value = serde_json::from_slice(att_bytes).unwrap();
+        let texs = att["minecraft:attachable"]["description"]["textures"].as_object().unwrap();
+        let af_count = texs.keys().filter(|k| k.starts_with("af_")).count();
+        assert!(af_count > 3, "interpolate:true must bake blended transition frames (>3, got {})", af_count);
+
+        // Verify render controller cycles array.frames
+        let rc_val = out.rp_entries.iter()
+            .find(|(k, _)| k.starts_with("render_controllers/"))
+            .map(|(_, v)| serde_json::from_slice::<Value>(v).unwrap())
+            .expect("render controller emitted");
+        let rc_str = rc_val.to_string();
+        assert!(rc_str.contains("array.frames"), "render controller must cycle array.frames: {}", rc_str);
+
+        // Verify static inventory icon in textures/zitems/ is cropped frame 0 (16x16)
+        let icon_png = out.rp_entries.get("textures/zitems/myns/item/topaz_sword.png").expect("icon PNG emitted");
+        let icon_img = image::load_from_memory(icon_png).unwrap();
+        assert_eq!(icon_img.dimensions(), (16, 16), "inventory icon must be cropped frame 0 (16x16)");
     }
 }

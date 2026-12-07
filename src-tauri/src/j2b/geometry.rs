@@ -254,15 +254,38 @@ pub fn build_3d_elytra_geometry(
 }
 
 /// Compile a flat 2D item (used when a 2D item needs an attachable, e.g. animated 2D items or custom bows/shields).
+#[allow(dead_code)]
 pub fn build_2d_flat_geometry(namespace: &str, geo_key: &str) -> Value {
+    build_2d_flat_geometry_sized(namespace, geo_key, 16, 16)
+}
+
+/// Compile a flat 2D `texture_meshes` geometry scaled to match `16x16` world units regardless of
+/// whether the animated 2D sprite is `16x16`, `32x32`, or `64x64` per frame.
+pub fn build_2d_flat_geometry_sized(namespace: &str, geo_key: &str, tex_w: u32, tex_h: u32) -> Value {
     let identifier = format!("geometry.{}.{}", namespace, geo_key);
+    let tw = tex_w.max(1);
+    let th = tex_h.max(1);
+    let mut mesh = json!({
+        "texture": "default",
+        "position": [0.0, 8.0, 0.0],
+        "rotation": [90.0, 0.0, -180.0],
+        "local_pivot": [tw as f64 * 0.5, 0.5, th as f64 * 0.5]
+    });
+    if tw != 16 || th != 16 {
+        if let Some(obj) = mesh.as_object_mut() {
+            obj.insert(
+                "scale".into(),
+                json!([16.0 / (tw as f64), 1.0, 16.0 / (th as f64)]),
+            );
+        }
+    }
     json!({
         "format_version": "1.21.0",
         "minecraft:geometry": [{
             "description": {
                 "identifier": identifier,
-                "texture_width": 16,
-                "texture_height": 16,
+                "texture_width": tw,
+                "texture_height": th,
                 "visible_bounds_width": 4.0,
                 "visible_bounds_height": 4.5,
                 "visible_bounds_offset": [0.0, 0.75, 0.0]
@@ -287,12 +310,7 @@ pub fn build_2d_flat_geometry(namespace: &str, geo_key: &str) -> Value {
                     "name": "kz_z",
                     "parent": "kz_y",
                     "pivot": [0.0, 8.0, 0.0],
-                    "texture_meshes": [{
-                        "texture": "default",
-                        "position": [0.0, 8.0, 0.0],
-                        "rotation": [90.0, 0.0, -180.0],
-                        "local_pivot": [8.0, 0.5, 8.0]
-                    }]
+                    "texture_meshes": [mesh]
                 }
             ]
         }]
