@@ -392,7 +392,6 @@
     const t = activeThemeObj();
     const speaker = (p.speaker && p.speaker.trim()) || proj.speaker || 'NPC';
 
-    $('#prev-npc-nametag').textContent = speaker;
     $('#prev-fog').style.opacity = proj.settings.backgroundFog ? '1' : '0';
 
     const bgSrc = proj.customTextures?.dialogueBg || t.bgPreview;

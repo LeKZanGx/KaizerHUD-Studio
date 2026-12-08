@@ -228,14 +228,19 @@
   background-position: 0 0, 0 12px, 12px -12px, -12px 0;
 }
 
-/* 16:9 game screen, framed exactly like the HUD editor's .preview-screen */
+/* 16:9 canvas stage, matching GUI Studio's dark checkerboard canvas 1:1 */
 .dlg-stage {
   position: relative;
   width: min(100%, 960px, calc((100vh - 220px) * 16 / 9));
   aspect-ratio: 16 / 9;
   flex-shrink: 0;
   overflow: hidden;
-  background: #262626 url("../img/editor_bg.png") center / cover no-repeat;
+  background:
+    linear-gradient(45deg, rgba(255, 255, 255, .035) 25%, transparent 25%, transparent 75%, rgba(255, 255, 255, .035) 75%),
+    linear-gradient(45deg, rgba(255, 255, 255, .035) 25%, transparent 25%, transparent 75%, rgba(255, 255, 255, .035) 75%),
+    #22262b;
+  background-size: 16px 16px;
+  background-position: 0 0, 8px 8px;
   outline: 1px solid #000;
   box-shadow: 0 0 0 1px #3a3a3a, 0 18px 50px rgba(0, 0, 0, .65);
 }
@@ -271,57 +276,6 @@
 .dlg-center .doc-meta { white-space: nowrap; }
 @media (max-width: 1180px) {
   .dlg-center .doc-meta { display: none; }
-}
-
-/* Sample NPC in front of the player */
-.dlg-npc-mock {
-  position: absolute;
-  top: 16%;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  z-index: 2;
-  pointer-events: none;
-}
-.npc-tag {
-  background: rgba(0, 0, 0, .45);
-  color: #fff;
-  font-size: 11px;
-  padding: 1px 6px;
-  margin-bottom: 14px;
-  font-family: Consolas, monospace;
-}
-.npc-head {
-  width: 48px;
-  height: 48px;
-  background: linear-gradient(180deg, #b82525, #7d1515);
-  border: 2px solid #2b0909;
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-}
-.npc-crown {
-  position: absolute;
-  top: -11px;
-  left: 4px;
-  right: 4px;
-  height: 11px;
-  background: #f5c542;
-  clip-path: polygon(0 100%, 0 30%, 22% 65%, 50% 0%, 78% 65%, 100% 30%, 100% 100%);
-}
-.npc-eyes { display: flex; gap: 14px; margin-top: 2px; }
-.npc-eyes span { width: 6px; height: 6px; background: #1a0606; }
-.npc-mouth { width: 14px; height: 4px; background: #1a0606; margin-top: 7px; }
-.npc-torso {
-  width: 60px;
-  height: 72px;
-  background: linear-gradient(180deg, #961b1b, #5e0f0f);
-  border: 2px solid #2b0909;
-  border-top: none;
 }
 
 /* Dialogue box + answers */
