@@ -1374,13 +1374,14 @@ pub fn build_dialogue_bundle_zip(payload: &DialogueExportPayload) -> Result<Vec<
         );
 
         let base_cp = 0xE200u32 + (ti as u32) * 16;
+        // Every bitmap provider strictly keeps ascent <= height (Minecraft 1.21+ / 26.2 + CraftEngine requirement)
         let glyphs: &[(u32, &str, i32, i32)] = &[
-            (0, "dialogue_bg", 44, 68),
-            (1, "portrait_frame", 58, 36),
-            (2, "avatar", 52, 26),
-            (3, "nameplate", 46, 16),
-            (4, "answer_bg", 76, 22),
-            (5, "arrow", 0, 10),
+            (0, "dialogue_bg", 6, 68),
+            (1, "portrait_frame", 18, 36),
+            (2, "avatar", 13, 26),
+            (3, "nameplate", 11, 16),
+            (4, "answer_bg", 14, 22),
+            (5, "arrow", -48, 10),
         ];
         for &(off, gname, ascent, height) in glyphs {
             if let Some(ch) = char::from_u32(base_cp + off) {
@@ -1401,7 +1402,7 @@ pub fn build_dialogue_bundle_zip(payload: &DialogueExportPayload) -> Result<Vec<
         java_overlay_providers.push(json!({
             "type": "bitmap",
             "file": format!("{}:dialogue/fog.png", ns),
-            "ascent": 180,
+            "ascent": 160,
             "height": 256,
             "chars": ["\u{E1F0}"]
         }));
@@ -1433,16 +1434,16 @@ pub fn build_dialogue_bundle_zip(payload: &DialogueExportPayload) -> Result<Vec<
     );
     java_pack.insert(
         format!("assets/{}/font/name.json", ns),
-        serde_json::to_vec_pretty(&build_java_line_font_json(&ns, 41)).map_err(|e| e.to_string())?,
+        serde_json::to_vec_pretty(&build_java_line_font_json(&ns, 7)).map_err(|e| e.to_string())?,
     );
-    for (li, ascent) in [(0, 26), (1, 16), (2, 6), (3, -4)] {
+    for (li, ascent) in [(0, -8), (1, -19), (2, -30), (3, -41)] {
         java_pack.insert(
             format!("assets/{}/font/line_{}.json", ns, li),
             serde_json::to_vec_pretty(&build_java_line_font_json(&ns, ascent))
                 .map_err(|e| e.to_string())?,
         );
     }
-    for (ai, ascent) in [(0, 72), (1, 61), (2, 50), (3, 39)] {
+    for (ai, ascent) in [(0, 7), (1, -7), (2, -21), (3, -35)] {
         java_pack.insert(
             format!("assets/{}/font/answer_{}.json", ns, ai),
             serde_json::to_vec_pretty(&build_java_line_font_json(&ns, ascent))
@@ -1453,6 +1454,15 @@ pub fn build_dialogue_bundle_zip(payload: &DialogueExportPayload) -> Result<Vec<
     let bedrock_mcpack_bytes = zip_map(&bed)?;
     let java_pack_bytes = zip_map(&java_pack)?;
     let dialogue_yml = dialogue_project_to_yml(project, &ns);
+    let ce_pack_dir = format!("plugins/CraftEngine/resources/kaizer_dialogue_{}", ns);
+    let ce_pack_yml = format!(
+        "author: KaizerHUD Studio\n\
+         version: 1.0.0\n\
+         description: KaizerCore RPG Dialogue pack ({ns}) — 5 themes + shifted fonts\n\
+         namespace: {ns}\n\
+         enable: true\n",
+        ns = ns
+    );
 
     let readme = format!(
         "KaizerCore — Dialogue Studio Export ({ns})\r\n\
@@ -1462,19 +1472,22 @@ pub fn build_dialogue_bundle_zip(payload: &DialogueExportPayload) -> Result<Vec<
             -> Drop into plugins/KaizerCore/dialogues/ on your Paper / Purpur / Folia server.\r\n\
          2. {gdir}/KaizerDialogue_{ns}.mcpack\r\n\
             -> Drop into your Geyser packs folder (restart Geyser so Bedrock downloads the UI pack).\r\n\
-         3. KaizerDialogue_{ns}_java_pack.zip\r\n\
-            -> Merge into your Java Resource Pack (or host via server.properties / CraftEngine / ItemsAdder / Nexo).\r\n\r\n\
+         3. {ce_dir}/\r\n\
+            -> Ready-to-use CraftEngine resource pack (pack.yml + resourcepack/assets/...). Run /ce reload!\r\n\
+         4. KaizerDialogue_{ns}_java_pack.zip\r\n\
+            -> Standalone Java Resource Pack (for servers not using CraftEngine).\r\n\r\n\
          In-Game Commands:\r\n\
-           /kcore dialogue start {dlg_id} [page] [player]\r\n\
-           /kcore dialogue stop [player]\r\n\
-           /kcore dialogue list\r\n\
-           /kcore dialogue reload\r\n\r\n\
+           /kcore dlg start {dlg_id} [page] [player]\r\n\
+           /kcore dlg stop [player]\r\n\
+           /kcore dlg list\r\n\
+           /kcore dlg reload\r\n\r\n\
          Controls:\r\n\
            - Java: Scroll Hotbar to pick answer, Right-Click/Left-Click to skip or confirm, Sneak to exit.\r\n\
            - Bedrock (Hybrid): Live RPG Typewriter box on HUD; Right-Click/Tap/Jump to advance, clickable RPG Bottom Form for choices!\r\n",
         ns = ns,
         dlg_id = dlg_id,
         gdir = geyser_pack_dir(platform),
+        ce_dir = ce_pack_dir,
     );
 
     let mut bundle: IndexMap<String, Vec<u8>> = IndexMap::new();
@@ -1486,6 +1499,13 @@ pub fn build_dialogue_bundle_zip(payload: &DialogueExportPayload) -> Result<Vec<
         format!("{}/KaizerDialogue_{}.mcpack", geyser_pack_dir(platform), ns),
         bedrock_mcpack_bytes,
     );
+    // CraftEngine direct resource pack folder (ready for /ce reload)
+    bundle.insert(format!("{}/pack.yml", ce_pack_dir), ce_pack_yml.into_bytes());
+    for (k, v) in &java_pack {
+        if k.starts_with("assets/") {
+            bundle.insert(format!("{}/resourcepack/{}", ce_pack_dir, k), v.clone());
+        }
+    }
     bundle.insert(
         format!("KaizerDialogue_{}_java_pack.zip", ns),
         java_pack_bytes,
@@ -1860,8 +1880,41 @@ mod tests {
         }
         assert!(names.contains(&"plugins/KaizerCore/dialogues/kingdom_demo.yml".to_string()));
         assert!(names.contains(&"plugins/Geyser-Spigot/packs/KaizerDialogue_kzdlg.mcpack".to_string()));
+        assert!(names.contains(&"plugins/CraftEngine/resources/kaizer_dialogue_kzdlg/pack.yml".to_string()));
+        assert!(names.contains(&"plugins/CraftEngine/resources/kaizer_dialogue_kzdlg/resourcepack/assets/kzdlg/font/overlay.json".to_string()));
         assert!(names.contains(&"KaizerDialogue_kzdlg_java_pack.zip".to_string()));
         assert!(names.contains(&"README_KaizerDialogue.txt".to_string()));
+
+        // Verify every Java bitmap font provider obeys Minecraft's strict ascent <= height rule
+        let mut jpack_bytes = Vec::new();
+        std::io::Read::read_to_end(
+            &mut z.by_name("KaizerDialogue_kzdlg_java_pack.zip").unwrap(),
+            &mut jpack_bytes,
+        )
+        .unwrap();
+        let mut jz = zip::ZipArchive::new(std::io::Cursor::new(jpack_bytes)).unwrap();
+        for i in 0..jz.len() {
+            let mut jf = jz.by_index(i).unwrap();
+            let jname = jf.name().to_string();
+            if jname.starts_with("assets/kzdlg/font/") && jname.ends_with(".json") {
+                let mut raw = String::new();
+                std::io::Read::read_to_string(&mut jf, &mut raw).unwrap();
+                let doc: Value = serde_json::from_str(&raw).unwrap();
+                for prov in doc["providers"].as_array().unwrap() {
+                    if prov["type"] == "bitmap" {
+                        let asc = prov["ascent"].as_i64().unwrap();
+                        let h = prov["height"].as_i64().unwrap();
+                        assert!(
+                            asc <= h,
+                            "{}: bitmap ascent {} > height {}",
+                            jname,
+                            asc,
+                            h
+                        );
+                    }
+                }
+            }
+        }
 
         // Verify nested Bedrock .mcpack has valid JSON UI files
         let mut mcpack_bytes = Vec::new();
