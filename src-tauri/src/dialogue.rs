@@ -1,5 +1,6 @@
 //! Dialogue Studio backend (`ui/dialogue.html`):
-//! - 2 original procedural RPG UI templates (`royal_kingdom`, `warm_parchment`)
+//! - 6 original procedural RPG UI templates (`royal_kingdom`, `warm_parchment`,
+//!   `emerald_grove`, `cyber_neon`, `void_arcane`, `frost_citadel`)
 //!   rendered cleanly into crisp RGBA PNGs (100% original art).
 //! - LuxDialogues `.yml` importer (`dialogue_import_lux`) converting existing dialogues into
 //!   Dialogue Studio projects.
@@ -111,6 +112,10 @@ fn add_java_pack_for_host(
 pub const BUILTIN_THEMES: &[&str] = &[
     "royal_kingdom",
     "warm_parchment",
+    "emerald_grove",
+    "cyber_neon",
+    "void_arcane",
+    "frost_citadel",
 ];
 
 struct ThemePalette {
@@ -131,6 +136,7 @@ struct ThemePalette {
     ans_hover_bot: [u8; 4],
     chamfer: bool,
     crown: bool,
+    top_gem: bool,
 }
 
 fn palette_for(id: &str) -> ThemePalette {
@@ -153,6 +159,87 @@ fn palette_for(id: &str) -> ThemePalette {
             ans_hover_bot: [236, 214, 158, 255],
             chamfer: false,
             crown: false,
+            top_gem: false,
+        },
+        "emerald_grove" => ThemePalette {
+            id: "emerald_grove",
+            name: "Emerald Grove",
+            accent: "#a8e063",
+            text_color: "#eefbe2",
+            name_color: "#dcf7a8",
+            fill_top: [34, 88, 50, 244],
+            fill_bot: [20, 62, 34, 248],
+            border_outer: [16, 28, 16, 255],
+            border_mid: [110, 168, 82, 255],
+            border_inner: [58, 102, 46, 255],
+            ornament: [198, 238, 142, 255],
+            ans_top: [30, 78, 44, 242],
+            ans_bot: [18, 56, 30, 248],
+            ans_hover_top: [44, 104, 56, 250],
+            ans_hover_bot: [28, 74, 40, 255],
+            chamfer: false,
+            crown: false,
+            top_gem: true,
+        },
+        "cyber_neon" => ThemePalette {
+            id: "cyber_neon",
+            name: "Cyber Neon",
+            accent: "#22d3ee",
+            text_color: "#d9f6ff",
+            name_color: "#7ef0ff",
+            fill_top: [16, 28, 44, 240],
+            fill_bot: [9, 16, 28, 248],
+            border_outer: [4, 8, 14, 255],
+            border_mid: [34, 180, 216, 255],
+            border_inner: [18, 84, 110, 255],
+            ornament: [126, 240, 255, 255],
+            ans_top: [14, 24, 40, 242],
+            ans_bot: [8, 14, 24, 248],
+            ans_hover_top: [20, 38, 60, 250],
+            ans_hover_bot: [12, 24, 40, 255],
+            chamfer: true,
+            crown: false,
+            top_gem: false,
+        },
+        "void_arcane" => ThemePalette {
+            id: "void_arcane",
+            name: "Void Arcane",
+            accent: "#c084fc",
+            text_color: "#f0e4ff",
+            name_color: "#e3b3ff",
+            fill_top: [56, 24, 80, 244],
+            fill_bot: [32, 14, 50, 248],
+            border_outer: [12, 5, 20, 255],
+            border_mid: [168, 92, 220, 255],
+            border_inner: [96, 46, 136, 255],
+            ornament: [230, 150, 255, 255],
+            ans_top: [48, 20, 70, 242],
+            ans_bot: [28, 12, 44, 248],
+            ans_hover_top: [66, 30, 94, 250],
+            ans_hover_bot: [42, 20, 62, 255],
+            chamfer: false,
+            crown: false,
+            top_gem: true,
+        },
+        "frost_citadel" => ThemePalette {
+            id: "frost_citadel",
+            name: "Frost Citadel",
+            accent: "#0369a1",
+            text_color: "#122c44",
+            name_color: "#0e2a40",
+            fill_top: [172, 206, 236, 246],
+            fill_bot: [128, 168, 210, 250],
+            border_outer: [18, 38, 62, 255],
+            border_mid: [84, 140, 196, 255],
+            border_inner: [214, 236, 252, 255],
+            ornament: [255, 255, 255, 255],
+            ans_top: [158, 194, 228, 244],
+            ans_bot: [120, 160, 202, 248],
+            ans_hover_top: [188, 218, 244, 252],
+            ans_hover_bot: [148, 186, 224, 255],
+            chamfer: true,
+            crown: false,
+            top_gem: false,
         },
         _ => ThemePalette {
             id: "royal_kingdom",
@@ -172,6 +259,7 @@ fn palette_for(id: &str) -> ThemePalette {
             ans_hover_bot: [168, 56, 42, 255],
             chamfer: false,
             crown: true,
+            top_gem: false,
         },
     }
 }
@@ -291,8 +379,22 @@ fn draw_panel(
                 }
             }
         }
-        // Small diamond stud at center-top / crown ornament for Royal Kingdom
-        if with_crown && w >= 60 {
+        // Crown crest for Royal Kingdom, or a small centered diamond gem for gem themes
+        if with_crown && w >= 60 && !pal.crown && pal.top_gem {
+            let mid = w / 2;
+            // Crisp 5-row diamond (widths 1,3,5,3,1) with a bright center spark
+            for (row, half) in [(0i32, 0i32), (1, 1), (2, 2), (3, 1), (4, 0)] {
+                for ox in -half..=half {
+                    let x = (mid as i32 + ox) as u32;
+                    let y = row as u32;
+                    if x < w && y < h {
+                        let c = if row == 2 && ox == 0 { hi } else { orn };
+                        img.put_pixel(x, y, c);
+                    }
+                }
+            }
+        }
+        if with_crown && w >= 60 && pal.crown {
             let mid = w / 2;
             let crown_rows: &[(i32, i32, bool)] = &[
                 (0, 0, true),
@@ -464,7 +566,7 @@ struct ThemeAssets {
 fn generate_theme_assets(theme_id: &str) -> Result<ThemeAssets, String> {
     let pal = palette_for(theme_id);
     Ok(ThemeAssets {
-        dialogue_bg: encode_png(&draw_panel(224, 68, &pal, pal.fill_top, pal.fill_bot, pal.crown))?,
+        dialogue_bg: encode_png(&draw_panel(224, 68, &pal, pal.fill_top, pal.fill_bot, pal.crown || pal.top_gem))?,
         portrait_frame: encode_png(&draw_panel(36, 36, &pal, pal.fill_top, pal.fill_bot, false))?,
         default_avatar: encode_png(&draw_default_avatar_png(&pal))?,
         nameplate: encode_png(&draw_panel(92, 16, &pal, pal.ans_top, pal.ans_bot, false))?,
@@ -2160,11 +2262,64 @@ pub async fn dialogue_export_bundle(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Read;
+
+    #[test]
+    #[ignore = "dev utility: run with --ignored to dump theme PNGs into %TEMP%/kzdlg_themes"]
+    fn dump_theme_previews() {
+        let dir = std::env::temp_dir().join("kzdlg_themes");
+        std::fs::create_dir_all(&dir).unwrap();
+        // composite each PNG 3x-upscaled over the dark modal-preview background (#1c1f24)
+        let save = |bytes: &[u8], name: String| {
+            let img = image::load_from_memory(bytes).unwrap().to_rgba8();
+            let scale = 3u32;
+            let mut out = ImageBuffer::from_pixel(
+                img.width() * scale,
+                img.height() * scale,
+                Rgba([0x1c, 0x1f, 0x24, 255]),
+            );
+            for y in 0..img.height() {
+                for x in 0..img.width() {
+                    let p = img.get_pixel(x, y);
+                    if p[3] == 0 {
+                        continue;
+                    }
+                    let a = p[3] as f32 / 255.0;
+                    for dy in 0..scale {
+                        for dx in 0..scale {
+                            let ox = x * scale + dx;
+                            let oy = y * scale + dy;
+                            let bg = out.get_pixel(ox, oy);
+                            let blended = Rgba([
+                                lerp_u8(bg[0], p[0], a),
+                                lerp_u8(bg[1], p[1], a),
+                                lerp_u8(bg[2], p[2], a),
+                                255,
+                            ]);
+                            out.put_pixel(ox, oy, blended);
+                        }
+                    }
+                }
+            }
+            std::fs::write(dir.join(name), encode_png(&out).unwrap()).unwrap();
+        };
+        for &tid in BUILTIN_THEMES {
+            let a = generate_theme_assets(tid).unwrap();
+            save(&a.dialogue_bg, format!("{}_bg.png", tid));
+            save(&a.answer_box, format!("{}_ansbox.png", tid));
+            save(&a.answer_hover, format!("{}_anshov.png", tid));
+            save(&a.portrait_frame, format!("{}_pf.png", tid));
+            save(&a.default_avatar, format!("{}_avatar.png", tid));
+            save(&a.pointer_hand, format!("{}_hand.png", tid));
+            save(&a.nameplate, format!("{}_name.png", tid));
+        }
+        println!("dumped to {}", dir.display());
+    }
 
     #[test]
     fn generates_builtin_themes_and_valid_dual_bundle() {
         let themes = dialogue_list_themes().expect("themes should render");
-        assert_eq!(themes.len(), 2);
+        assert_eq!(themes.len(), BUILTIN_THEMES.len());
         for t in &themes {
             assert!(t.bg_preview.starts_with("data:image/png;base64,"));
         }
@@ -2217,6 +2372,37 @@ mod tests {
         assert!(!names.contains(&"KaizerDialogue_kzdlg_java_pack.zip".to_string()));
         assert!(names.contains(&"README_KaizerDialogue.txt".to_string()));
         assert!(!names.iter().any(|n| n.starts_with("plugins/ItemsAdder/") || n.starts_with("plugins/Nexo/") || n.starts_with("plugins/Oraxen/")));
+
+        // the Bedrock .mcpack ships every built-in theme (textures + avatar) keyed by stable index order
+        let mut mcpack_bytes = Vec::new();
+        z.by_name("plugins/Geyser-Spigot/packs/KaizerDialogue_kzdlg.mcpack")
+            .unwrap()
+            .read_to_end(&mut mcpack_bytes)
+            .unwrap();
+        let mc = zip::ZipArchive::new(std::io::Cursor::new(mcpack_bytes)).unwrap();
+        let mc_names: Vec<String> = mc.file_names().map(|s| s.to_string()).collect();
+        for &tid in BUILTIN_THEMES {
+            for part in ["dialogue_bg", "answer_box", "answer_hover", "portrait_frame", "pointer_hand"] {
+                assert!(
+                    mc_names.iter().any(|n| n == &format!("textures/kzdlg/{}/{}.png", tid, part)),
+                    "mcpack missing {}/{}",
+                    tid,
+                    part
+                );
+            }
+            assert!(
+                mc_names.iter().any(|n| n == &format!("textures/kzdlg/avatars/{}.png", tid)),
+                "mcpack missing avatar {}",
+                tid
+            );
+        }
+        // the dialogue yml keeps the royal_kingdom index at 0 (appending themes must never shift indexes)
+        let mut yml = String::new();
+        z.by_name("plugins/KaizerCore/dialogues/kingdom_demo.yml")
+            .unwrap()
+            .read_to_string(&mut yml)
+            .unwrap();
+        assert!(yml.contains("theme-index: 0"), "royal_kingdom index shifted!\n{}", yml);
         // the old "all" value falls back to CraftEngine too
         let mut old_all = payload.clone();
         old_all.pack_host = Some("all".into());

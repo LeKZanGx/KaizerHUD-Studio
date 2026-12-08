@@ -11,12 +11,22 @@
   const TEMPLATE_DESCS = {
     royal_kingdom: 'Crimson & gold RPG royal frame with crown crest, filigree corners & golden pointer hand.',
     warm_parchment: 'Classic medieval parchment scroll frame with warm ink, leather trim & golden pointer hand.',
+    emerald_grove: 'Deep forest green druid frame with leaf filigree, lime gem crest & golden pointer hand.',
+    cyber_neon: 'Dark sci-fi angular frame with chamfered corners, neon cyan edges & glowing pointer hand.',
+    void_arcane: 'Shadowy violet warlock frame with arcane filigree, void gem crest & pale pointer hand.',
+    frost_citadel: 'Light icy crystal frame with sharp chamfered corners, steel-blue trim & frosted pointer hand.',
   };
 
   const FALLBACK_THEMES = [
     { id: 'royal_kingdom', name: 'Royal Kingdom', accent: '#f5c542', textColor: '#fff5d6', nameColor: '#ffea9f' },
     { id: 'warm_parchment', name: 'Warm Parchment', accent: '#d97706', textColor: '#3f2e1d', nameColor: '#fef3c7' },
+    { id: 'emerald_grove', name: 'Emerald Grove', accent: '#a8e063', textColor: '#eefbe2', nameColor: '#dcf7a8' },
+    { id: 'cyber_neon', name: 'Cyber Neon', accent: '#22d3ee', textColor: '#d9f6ff', nameColor: '#7ef0ff' },
+    { id: 'void_arcane', name: 'Void Arcane', accent: '#c084fc', textColor: '#f0e4ff', nameColor: '#e3b3ff' },
+    { id: 'frost_citadel', name: 'Frost Citadel', accent: '#0369a1', textColor: '#122c44', nameColor: '#0e2a40' },
   ].map(t => ({ ...t, bgPreview: '', portraitPreview: '', answerPreview: '', answerBoxPreview: '', handPreview: '' }));
+
+  const isBuiltinTheme = (id) => FALLBACK_THEMES.some(t => t.id === id);
 
   const MODE_META = {
     'java': 'Java ActionBar HUD',
@@ -31,6 +41,8 @@
   let typeTimer = null;
   let overrideReply = null;
   let modalPickedTheme = 'royal_kingdom';
+  let modalTab = 'styles';
+  let modalPickedExample = 0;
   let idRenameFrom = null;
   let previewPart = 0;        // which 4-line part of a long page the preview shows
   let previewPartCount = 1;
@@ -163,7 +175,7 @@
       const p = JSON.parse(raw);
       if (!p || !Array.isArray(p.pages) || !p.pages.length) return null;
       splitLiteralNewlines(p);
-      if (p.theme !== 'royal_kingdom' && p.theme !== 'warm_parchment') {
+      if (!isBuiltinTheme(p.theme)) {
         p.theme = 'royal_kingdom';
       }
       return p;
@@ -336,7 +348,16 @@
     $('#dlg-tpl-modal').hidden = true;
   }
 
+  function syncTemplateModalChrome() {
+    $$('.dlg-tpl-tab').forEach(b => b.classList.toggle('active', b.dataset.tplTab === modalTab));
+    $('#btn-apply-tpl').textContent = modalTab === 'examples' ? 'Load Example' : 'Apply Template';
+    const chk = $('#chk-tpl-colors')?.closest('.dlg-check');
+    if (chk) chk.style.display = modalTab === 'examples' ? 'none' : '';
+  }
+
   function renderTemplateModalGrid() {
+    syncTemplateModalChrome();
+    if (modalTab === 'examples') return renderExampleGrid();
     const grid = $('#dlg-tpl-grid');
     grid.innerHTML = '';
     themes.forEach((t) => {
@@ -373,7 +394,81 @@
     });
   }
 
+  /* Example dialogues tab: full ready-made projects (window.DLG_EXAMPLES) */
+  function exampleList() {
+    return Array.isArray(window.DLG_EXAMPLES) ? window.DLG_EXAMPLES : [];
+  }
+
+  function renderExampleGrid() {
+    const grid = $('#dlg-tpl-grid');
+    grid.innerHTML = '';
+    const list = exampleList();
+    if (!list.length) {
+      grid.innerHTML = '<div style="padding:24px;color:var(--ink-dim);font-size:12px">No examples bundled.</div>';
+      return;
+    }
+    if (modalPickedExample >= list.length) modalPickedExample = 0;
+    list.forEach((ex, i) => {
+      const t = themes.find(x => x.id === ex.project.theme) || themes[0] || {};
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'dlg-tpl-card' + (i === modalPickedExample ? ' selected' : '');
+      card.innerHTML = `
+        <div class="dlg-tpl-preview">
+          <span class="dlg-tpl-pages">${ex.project.pages.length} pages</span>
+          <div class="dlg-tpl-mock">
+            <img class="t-bg" alt="" />
+            <img class="t-pf" alt="" />
+            <img class="t-ans" alt="" />
+            <img class="t-hand" alt="" />
+            <div class="t-txt" style="color:${t.textColor || '#fff'}">${escHtml(String(ex.project.pages[0]?.lines?.[0] || '').replace(/&#[0-9a-fA-F]{6}|<#[0-9a-fA-F]{6}>|&[0-9a-fk-or]/g, ''))}</div>
+          </div>
+        </div>
+        <div class="dlg-tpl-meta">
+          <strong>${escHtml(ex.name)}</strong>
+          <span>${escHtml(ex.desc)}</span>
+          <em class="dlg-tpl-feat">${escHtml(ex.features || '')}</em>
+        </div>`;
+      setImg(card.querySelector('.t-bg'), t.bgPreview);
+      setImg(card.querySelector('.t-pf'), t.portraitPreview);
+      setImg(card.querySelector('.t-ans'), t.answerBoxPreview || t.answerPreview);
+      setImg(card.querySelector('.t-hand'), t.handPreview);
+      card.addEventListener('click', () => {
+        modalPickedExample = i;
+        renderExampleGrid();
+      });
+      card.addEventListener('dblclick', () => {
+        modalPickedExample = i;
+        applySelectedTemplate();
+      });
+      grid.appendChild(card);
+    });
+  }
+
+  async function applySelectedExample() {
+    const ex = exampleList()[modalPickedExample];
+    if (!ex) return;
+    const r = await dlgWindow(
+      `Load "${ex.name}"?`,
+      `<p style="font-size:12px;color:var(--ink-dim);line-height:1.5">This replaces the current dialogue
+       <strong style="color:#fff">${escHtml(proj.id)}</strong> with the example project
+       (${ex.project.pages.length} pages). Your current work is not saved anywhere else.</p>`,
+      [['cancel', 'Cancel'], ['load', 'Load Example', 'primary']]
+    );
+    if (!r || r.button !== 'load') return;
+    proj = JSON.parse(JSON.stringify(ex.project));
+    splitLiteralNewlines(proj);
+    activePageIdx = 0;
+    selectedAnsIdx = 0;
+    overrideReply = null;
+    closeTemplateModal();
+    renderAll();
+    saveLocal();
+    setStatus(`Loaded example: ${ex.name}`);
+  }
+
   function applySelectedTemplate() {
+    if (modalTab === 'examples') return void applySelectedExample();
     const t = themes.find(x => x.id === modalPickedTheme) || themes[0];
     if (!t) return;
     proj.theme = t.id;
@@ -2000,7 +2095,7 @@
         geyserPlatform: proj.geyserPlatform || 'spigot',
         customTextures: proj.customTextures || defaultProject().customTextures,
       };
-      if (proj.theme !== 'royal_kingdom' && proj.theme !== 'warm_parchment') proj.theme = 'royal_kingdom';
+      if (!isBuiltinTheme(proj.theme)) proj.theme = 'royal_kingdom';
       splitLiteralNewlines(proj);
       activePageIdx = 0;
       selectedAnsIdx = 0;
@@ -2352,6 +2447,10 @@
     $('#btn-close-tpl').addEventListener('click', closeTemplateModal);
     $('#btn-cancel-tpl').addEventListener('click', closeTemplateModal);
     $('#btn-apply-tpl').addEventListener('click', applySelectedTemplate);
+    $$('.dlg-tpl-tab').forEach(b => b.addEventListener('click', () => {
+      modalTab = b.dataset.tplTab === 'examples' ? 'examples' : 'styles';
+      renderTemplateModalGrid();
+    }));
     $('#dlg-tpl-modal').addEventListener('click', (e) => {
       if (e.target === $('#dlg-tpl-modal')) closeTemplateModal();
     });
