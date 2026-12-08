@@ -117,9 +117,18 @@ pages:
       - "Splendid! Take this Diamond."
 ```
 
+### Using HUD, GUI and DLG packs together
+All three Bedrock packs can be installed on the same Geyser server, in any order:
+- **HUD** changes `hud_screen.json` → `root_panel` (inserts only), `hud_title_text` and its own `kz_*` stores; data goes through the **title**.
+- **DLG** changes `hud_screen.json` → `hud_actionbar_text(_area)` and `kz_dialogue_hud`; data goes through the **actionbar**. No element in common with HUD.
+- **GUI** and **DLG** both change `server_form.json`, so they write the **same shared form router** (`src-tauri/src/kz_form_router.json`): GUI menus (titles `kz:<ns>:<menu>|`) go to `kz_gui_forms`, dialogue choice forms (titles `kzdlg|`) go to `kz_dlg_forms`, every other form keeps the game's own look. Each pack writes the other's branch as a small stub that never hides the real one.
+- Packs exported with **v1.1.8 or older** still replace the router on their own — **re-export both the GUI and the DLG pack** once with this version.
+- J2B only changes `chest_screen.json` / `ui_common.json`, so it never meets these files.
+
 ### Troubleshooting
 | Problem | Fix |
 |---|---|
+| GUI menus or dialogue choices show as a plain game form | One of the Bedrock packs was exported with v1.1.8 or older — re-export the GUI and DLG packs with this version. |
 | Codes like `ff5555Farmer` / `6062ac…` show in game | KaizerCore is older than 1.0.8 — update the jar. |
 | Bedrock shows "…" at the end | Text longer than 4 lines on KaizerCore < 1.0.8 — update (it then splits the text into parts). |
 | Bedrock shows the vanilla actionbar / no box | The `KaizerDialogue_<ns>.mcpack` is not in Geyser's `packs/` folder, or Geyser was not restarted. |
@@ -204,9 +213,18 @@ pages:
 ### รูปแบบไฟล์ `<id>.yml`
 ดูตัวอย่างในส่วนภาษาอังกฤษด้านบน ไฟล์นี้ Studio เขียนให้ตอน export แต่แก้ด้วยมือได้ (`/kcore dlg reload` หลังแก้)
 
+### ใช้ pack ของ HUD, GUI และ DLG พร้อมกัน
+ลง pack Bedrock ทั้งสามตัวบนเซิร์ฟ Geyser เดียวกันได้ เรียงลำดับแบบไหนก็ได้
+- **HUD** แก้ `hud_screen.json` เฉพาะ `root_panel` (แทรกเพิ่มอย่างเดียว), `hud_title_text` และ `kz_*` ของตัวเอง ส่งข้อมูลทาง **title**
+- **DLG** แก้ `hud_screen.json` เฉพาะ `hud_actionbar_text(_area)` และ `kz_dialogue_hud` ส่งข้อมูลทาง **actionbar** ไม่ซ้ำกับ HUD เลย
+- **GUI** กับ **DLG** แก้ `server_form.json` ทั้งคู่ จึงเขียน **ตัวจัดเส้นทางฟอร์มร่วมชุดเดียวกัน** (`src-tauri/src/kz_form_router.json`): เมนู GUI (title `kz:<ns>:<menu>|`) ไป `kz_gui_forms`, หน้าต่าง choice ของ DLG (title `kzdlg|`) ไป `kz_dlg_forms`, ฟอร์มอื่นใช้หน้าตาปกติของเกม แต่ละ pack ใส่ branch ของอีกฝั่งเป็น stub เล็ก ๆ ที่ไม่ลบของจริง
+- pack ที่ export จาก **v1.1.8 หรือเก่ากว่า** ยังแทนตัวจัดเส้นทางเองอยู่ — **export pack ของ GUI และ DLG ใหม่ทั้งคู่** หนึ่งครั้งด้วยเวอร์ชันนี้
+- J2B แก้แค่ `chest_screen.json` / `ui_common.json` ไม่ยุ่งกับสองไฟล์นี้
+
 ### แก้ปัญหา
 | อาการ | วิธีแก้ |
 |---|---|
+| เมนู GUI หรือหน้าต่าง choice ของ DLG กลายเป็นฟอร์มธรรมดา | มี pack Bedrock ที่ export จาก v1.1.8 หรือเก่ากว่า — export pack GUI และ DLG ใหม่ด้วยเวอร์ชันนี้ |
 | เห็นโค้ดอย่าง `ff5555Farmer` / `6062ac…` ในเกม | KaizerCore เก่ากว่า 1.0.8 — อัปเดต jar |
 | Bedrock ขึ้น "…" ท้ายข้อความ | ข้อความเกิน 4 บรรทัดบน KaizerCore < 1.0.8 — อัปเดต (จะแบ่งเป็นส่วนให้) |
 | Bedrock เห็น actionbar ปกติ / ไม่มีกล่อง | ไม่ได้วาง `KaizerDialogue_<ns>.mcpack` ใน `packs/` ของ Geyser หรือยังไม่ restart Geyser |

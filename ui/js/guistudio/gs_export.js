@@ -1243,26 +1243,60 @@
         return out;
     }
 
+    /* ───────────── shared Bedrock form router (GUI Studio + Dialogue Studio) ─────────────
+       Every KaizerHUD Studio pack that changes ui/server_form.json writes these SAME elements, value for
+       value (Rust twin: shared_form_router() in src-tauri/src/dialogue.rs). Bedrock layers packs element by
+       element, so whichever pack is on top the router is the same and sends each form to its own branch:
+         kz_gui_forms — GUI Studio menus (title "kz:<ns>:<menu>|"): real in the GUI pack, a stub in the others
+         kz_dlg_forms — Dialogue Studio choice forms (title "kzdlg|"): real in the DLG pack, a stub in the others
+       A stub sets only type + size (the same values as the real branch), so a stub on top never hides the
+       real branch's controls. Forms with neither marker keep the game's own long_form.
+       Before this router, GUI and DLG each replaced main_screen_content, so only the top pack's forms worked. */
+    const KZ_FORM_BRANCH_STUB = Object.freeze({ type: 'panel', size: ['100%', '100%'] });
+    function sharedFormRouter() {
+        return {
+            main_screen_content: {
+                type: 'panel', size: ['100%', '100%'],
+                controls: [{
+                    server_form_factory: {
+                        type: 'factory',
+                        control_ids: { long_form: '@server_form.kz_form_router', custom_form: '@server_form.custom_form' }
+                    }
+                }]
+            },
+            kz_form_router: {
+                type: 'panel', size: ['100%', '100%'],
+                controls: [
+                    {
+                        kz_form_vanilla: {
+                            type: 'panel', size: ['100%', '100%'], visible: false,
+                            bindings: [
+                                { binding_name: '#title_text', binding_condition: 'once' },
+                                {
+                                    binding_type: 'view',
+                                    source_property_name: "(((#title_text - 'kz:') = #title_text) and ((#title_text - 'kzdlg|') = #title_text))",
+                                    target_property_name: '#visible', binding_condition: 'once'
+                                }
+                            ],
+                            controls: [{ 'long_form@server_form.long_form': {} }]
+                        }
+                    },
+                    { 'kz_gui_forms@server_form.kz_gui_forms': {} },
+                    { 'kz_dlg_forms@server_form.kz_dlg_forms': {} }
+                ]
+            }
+        };
+    }
+
     function bedrockUiFiles(p, texOf, stripOf, flipBooks) {
         const ns = p.namespace;
         const commonNs = `kz_${ns}_common`;
         const root = { namespace: 'server_form' };
         const uiDefs = [`ui/${ns}/common.json`];
         const files = [];
+        // the GUI branch of the shared router: one panel per menu, each shown only for its own title marker
+        // (forms that are not ours are handled by the router's kz_form_vanilla)
         const wrapperControls = [];
-
-        // Every form that is not ours still uses the game's own layout
-        const notOurs = `((#title_text - '${`kz:${ns}:`}') = #title_text)`;
-        wrapperControls.push({
-            [`${ns}_vanilla`]: {
-                type: 'panel', size: ['100%', '100%'], visible: false,
-                bindings: [
-                    { binding_name: '#title_text', binding_condition: 'once' },
-                    { binding_type: 'view', source_property_name: notOurs, target_property_name: '#visible', binding_condition: 'once' }
-                ],
-                controls: [{ 'long_form@server_form.long_form': {} }]
-            }
-        });
 
         p.menus.forEach(menu0 => {
             // pages bigger than the Bedrock size are drawn smaller on Bedrock only
@@ -1981,17 +2015,10 @@
         const commonDoc = buildCommonDoc(commonNs, flipBooks || {});
         files.unshift({ path: `ui/${ns}/common.json`, text: formatBedrockJson(commonDoc) + '\n' });
 
-        root[`${ns}_long_form`] = { type: 'panel', size: ['100%', '100%'], controls: wrapperControls };
-        // Vanilla: main_screen_content → server_form_factory picks long_form / custom_form.
-        root.main_screen_content = {
-            type: 'panel', size: ['100%', '100%'],
-            controls: [{
-                server_form_factory: {
-                    type: 'factory',
-                    control_ids: { long_form: `@server_form.${ns}_long_form`, custom_form: '@server_form.custom_form' }
-                }
-            }]
-        };
+        // shared router (same in the Dialogue Studio pack) + our real branch + a stub for the DLG branch
+        Object.assign(root, sharedFormRouter());
+        root.kz_gui_forms = { type: 'panel', size: ['100%', '100%'], controls: wrapperControls };
+        root.kz_dlg_forms = Object.assign({}, KZ_FORM_BRANCH_STUB);
         return {
             defsJson: JSON.stringify({ ui_defs: uiDefs }, null, 2) + '\n',
             serverFormJson: JSON.stringify(root, null, 2) + '\n',
@@ -2154,6 +2181,16 @@
                 if (cf !== '@server_form.custom_form') {
                     add('error', `server_form_factory.control_ids.custom_form should preserve "@server_form.custom_form" (found "${cf}").`);
                 }
+            }
+            // the shared router must stay identical to the one the Dialogue Studio pack writes,
+            // otherwise GUI + DLG packs on the same server break each other's forms again
+            const shared = sharedFormRouter();
+            if (JSON.stringify(sfDoc.main_screen_content) !== JSON.stringify(shared.main_screen_content)
+                || JSON.stringify(sfDoc.kz_form_router) !== JSON.stringify(shared.kz_form_router)) {
+                add('error', 'ui/server_form.json: main_screen_content / kz_form_router differ from the shared KaizerHUD form router (GUI + Dialogue Studio packs would conflict).');
+            }
+            if (!sfDoc.kz_gui_forms || !sfDoc.kz_dlg_forms) {
+                add('error', 'ui/server_form.json must define both router branches kz_gui_forms and kz_dlg_forms.');
             }
         }
 
@@ -2964,5 +3001,5 @@ ${creditText}`;
         };
     }
 
-    GS.Export = { PACK_HOSTS, buildLive, buildLivePack, bedrockScale, BEDROCK_MAX_W, BEDROCK_MAX_H, build, bedrockMarker, slotMarker, bedrockSlots, hexToRgb, defaultCursorPng, menuYaml, bedrockUiFiles, serverFormJson, validateBedrockUi, inspectBedrockUi, bedrockMotion, mapTextures };
+    GS.Export = { PACK_HOSTS, buildLive, buildLivePack, bedrockScale, BEDROCK_MAX_W, BEDROCK_MAX_H, build, bedrockMarker, slotMarker, bedrockSlots, hexToRgb, defaultCursorPng, menuYaml, bedrockUiFiles, serverFormJson, sharedFormRouter, validateBedrockUi, inspectBedrockUi, bedrockMotion, mapTextures };
 })();

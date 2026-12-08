@@ -1055,8 +1055,8 @@ fn build_bedrock_hud_screen_json(theme_ids: &[String], avatar_ids: &[String]) ->
 fn build_bedrock_server_form_json(theme_ids: &[String], avatar_ids: &[String]) -> Value {
     // Hybrid Choice Screen (true full-screen transparent RPG bottom form, matching HUD box 1:1):
     // Triggered when SimpleForm title starts with "kzdlg|" (e.g., "kzdlg|00|a00|The King", 13-byte prefix).
-    // Hooks `main_screen_content` -> `server_form_factory` -> `kzdlg_long_form` (proven full-screen
-    // pattern identical to GUI Studio) so non-kzdlg forms route untouched to vanilla `@server_form.long_form`.
+    // Routed through the shared KaizerHUD form router (`kz_form_router.json`): `kz_dlg_forms` holds this
+    // form; non-kzdlg forms go to the GUI branch or the game's own `@server_form.long_form`.
     let mut bg_controls: Vec<Value> = Vec::new();
     let mut pf_controls: Vec<Value> = Vec::new();
     let mut np_controls: Vec<Value> = Vec::new();
@@ -1363,50 +1363,42 @@ fn build_bedrock_server_form_json(theme_ids: &[String], avatar_ids: &[String]) -
         }]
     });
 
-    let kzdlg_long_form = json!({
-        "type": "panel",
-        "size": ["100%", "100%"],
-        "controls": [
-            {
-                "kzdlg_vanilla": {
-                    "type": "panel",
-                    "size": ["100%", "100%"],
-                    "visible": false,
-                    "bindings": [
-                        { "binding_name": "#title_text", "binding_condition": "once" },
-                        {
-                            "binding_type": "view",
-                            "source_property_name": "((#title_text - 'kzdlg|') = #title_text)",
-                            "target_property_name": "#visible",
-                            "binding_condition": "once"
-                        }
-                    ],
-                    "controls": [{ "long_form@server_form.long_form": {} }]
-                }
-            },
-            { "kz_dialogue_form@server_form.kz_dialogue_form": {} }
-        ]
-    });
-
-    json!({
-        "namespace": "server_form",
-        "main_screen_content": {
+    // Shared router (identical in the GUI Studio pack) + our real branch + a stub for the GUI branch,
+    // so GUI menus and dialogue choice forms both work whichever pack Geyser puts on top.
+    let mut sf = shared_form_router();
+    sf.insert("namespace".into(), json!("server_form"));
+    sf.insert(
+        "kz_dlg_forms".into(),
+        json!({
             "type": "panel",
             "size": ["100%", "100%"],
-            "controls": [{
-                "server_form_factory": {
-                    "type": "factory",
-                    "control_ids": {
-                        "long_form": "@server_form.kzdlg_long_form",
-                        "custom_form": "@server_form.custom_form"
-                    }
-                }
-            }]
-        },
-        "kzdlg_long_form": kzdlg_long_form,
-        "kz_dialogue_form": kz_dialogue_form,
-        "kz_dlg_answer_button": answer_btn
-    })
+            "controls": [{ "kz_dialogue_form@server_form.kz_dialogue_form": {} }]
+        }),
+    );
+    sf.insert("kz_gui_forms".into(), form_branch_stub());
+    sf.insert("kz_dialogue_form".into(), kz_dialogue_form);
+    sf.insert("kz_dlg_answer_button".into(), answer_btn);
+    Value::Object(sf)
+}
+
+/// The Bedrock form router every KaizerHUD Studio pack that edits `ui/server_form.json` writes,
+/// value for value (GUI Studio: `sharedFormRouter()` in `ui/js/guistudio/gs_export.js`, checked by
+/// `tests/studio_export.test.mjs`). Bedrock layers packs element by element, so whichever pack is on top
+/// `main_screen_content` → `kz_form_router` is the same and sends each form to its branch:
+/// `kz_gui_forms` (titles `kz:<ns>:<menu>|`) or `kz_dlg_forms` (titles `kzdlg|`); other forms keep the
+/// game's own `long_form`. Before this, GUI and DLG each replaced `main_screen_content` and only the
+/// top pack's forms were drawn.
+fn shared_form_router() -> serde_json::Map<String, Value> {
+    match serde_json::from_str::<Value>(include_str!("kz_form_router.json")) {
+        Ok(Value::Object(m)) => m,
+        _ => serde_json::Map::new(),
+    }
+}
+
+/// A branch of the shared router the pack does not provide: only type + size (the same values as the
+/// real branch), so if this stub is layered on top it never hides the real branch's controls.
+fn form_branch_stub() -> Value {
+    json!({ "type": "panel", "size": ["100%", "100%"] })
 }
 
 fn yaml_quote(s: &str) -> String {
@@ -2552,6 +2544,28 @@ mod tests {
         assert_eq!(sf_json["namespace"], "server_form");
         assert!(sf_raw.contains("server_form_factory"));
         assert!(sf_raw.contains("pointer_hand"));
+
+        // GUI + DLG coexistence: the shared router is written value for value, our branch is real,
+        // the GUI branch is only a type + size stub (never hides the GUI pack's real branch)
+        let shared: Value = serde_json::from_str(include_str!("kz_form_router.json")).unwrap();
+        assert_eq!(sf_json["main_screen_content"], shared["main_screen_content"]);
+        assert_eq!(sf_json["kz_form_router"], shared["kz_form_router"]);
+        assert_eq!(sf_json["kz_gui_forms"], json!({ "type": "panel", "size": ["100%", "100%"] }));
+        assert_eq!(sf_json["kz_dlg_forms"]["type"], "panel");
+        assert_eq!(sf_json["kz_dlg_forms"]["size"], json!(["100%", "100%"]));
+        assert!(sf_json["kz_dlg_forms"]["controls"].to_string().contains("kz_dialogue_form@server_form.kz_dialogue_form"));
+        assert!(sf_json.get("kzdlg_long_form").is_none(), "old private router must be gone");
+        assert!(shared["kz_form_router"].to_string().contains("kzdlg|") && shared["kz_form_router"].to_string().contains("kz:"));
+
+        // HUD + DLG coexistence: DLG's hud_screen.json only touches the actionbar, never the elements
+        // the HUD Studio pack owns (root_panel modifications, hud_title_text, kz_* stores)
+        let hud_keys: Vec<&String> = hud_json.as_object().unwrap().keys().collect();
+        for k in &hud_keys {
+            assert!(
+                ["namespace", "hud_actionbar_text_area", "hud_actionbar_text", "kz_dialogue_hud"].contains(&k.as_str()),
+                "DLG hud_screen.json defines unexpected element {}", k
+            );
+        }
     }
 
     #[test]

@@ -256,6 +256,30 @@ for (const file of fs.readdirSync(SETS).filter((f) => f.endsWith('.json')).sort(
   if (!msgs.includes('unbalanced parentheses')) fail('validateBedrockUi should catch unbalanced binding parens');
 }
 
+/* Shared Bedrock form router: the GUI pack must write exactly what the Dialogue Studio pack writes
+   (src-tauri/src/kz_form_router.json, used by dialogue.rs), so GUI + DLG packs work on one server */
+{
+  const want = JSON.parse(fs.readFileSync(path.join(ROOT, 'src-tauri', 'src', 'kz_form_router.json'), 'utf8'));
+  checked++;
+  if (JSON.stringify(GS.Export.sharedFormRouter()) !== JSON.stringify(want)) {
+    fail('GS.Export.sharedFormRouter() differs from src-tauri/src/kz_form_router.json (Dialogue Studio pack) — GUI + DLG packs would conflict');
+  }
+  // an old-style pack router (its own long_form) is reported
+  const oldUi = {
+    defsJson: JSON.stringify({ ui_defs: [] }),
+    serverFormJson: JSON.stringify({
+      namespace: 'server_form',
+      main_screen_content: { type: 'panel', size: ['100%', '100%'], controls: [{ server_form_factory: { type: 'factory', control_ids: { long_form: '@server_form.t_long_form', custom_form: '@server_form.custom_form' } } }] },
+      t_long_form: { type: 'panel', size: ['100%', '100%'], controls: [{ v: { type: 'panel', controls: [{ 'long_form@server_form.long_form': {} }] } }] }
+    }),
+    files: []
+  };
+  checked++;
+  if (!GS.Export.validateBedrockUi(oldUi, { ns: 't' }).errors.some((e) => e.msg.includes('shared KaizerHUD form router'))) {
+    fail('validateBedrockUi should report a server_form.json that does not use the shared form router');
+  }
+}
+
 if (UPDATE) console.log(`\nwrote ${written} snapshot file(s)`);
 console.log(`\n${checked} checks, ${failures} failure(s)`);
 process.exit(failures ? 1 : 0);

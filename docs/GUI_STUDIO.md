@@ -147,10 +147,15 @@ README_KaizerCore.txt
 - `pack.mcmeta`: `pack_format 34` + `supported_formats 34–1000` + `min_format/max_format` (รองรับ 1.21 ถึง 26.x)
 
 ### 3.2 Bedrock pack (`ui/server_form.json`)
-- แทน `main_screen_content` → `server_form_factory.control_ids.long_form = @server_form.<ns>_long_form`
-- `<ns>_long_form` มีลูกสองแบบ:
-  - **form ปกติของเกม:** แสดงเมื่อ title **ไม่มี** `kz:<ns>:`
-  - **`<ns>_menu_<id>`:** หนึ่งตัวต่อเมนู แสดงเมื่อ title มี `kz:<ns>:<id>|`
+- ใช้ **ตัวจัดเส้นทางฟอร์มร่วม (shared form router)** ชุดเดียวกับ pack ของ Dialogue Studio ทุกตัวอักษร (`sharedFormRouter()` ใน `gs_export.js` = `src-tauri/src/kz_form_router.json`, มี test เทียบกันใน `tests/studio_export.test.mjs`) เพื่อให้ pack ของ GUI + DLG (+ HUD) ลงเซิร์ฟเดียวกันได้ ไม่ว่า Geyser จะเรียง pack ไหนไว้บนสุด
+  - `main_screen_content` → `server_form_factory.control_ids.long_form = @server_form.kz_form_router`
+  - `kz_form_router` มีลูก 3 ตัว:
+    - **`kz_form_vanilla`** — form ปกติของเกม แสดงเมื่อ title **ไม่มี** `kz:` และ **ไม่มี** `kzdlg|`
+    - **`kz_gui_forms`** — branch ของ GUI Studio: หนึ่งตัวต่อเมนู (`<ns>_show_<id>`) แสดงเมื่อ title มี `kz:<ns>:<id>|`
+    - **`kz_dlg_forms`** — branch ของ Dialogue Studio (หน้าต่าง choice, title `kzdlg|`)
+  - pack ที่ไม่มี branch ไหน จะเขียน branch นั้นเป็น **stub** (`type` + `size` เท่านั้น ค่าเดียวกับตัวจริง) Bedrock รวม pack ทีละ property เลย stub ที่อยู่บนกว่าไม่ลบ `controls` ของตัวจริง
+  - ⚠️ pack ที่ export จาก v1.1.8 หรือเก่ากว่า GUI และ DLG ต่างคนต่างแทน `main_screen_content` ทั้งตัว → ใช้ได้แค่ pack ที่อยู่บนสุด ต้อง **export pack ของ GUI และ DLG ใหม่ทั้งคู่** ถึงจะใช้ร่วมกันได้
+  - validator (`validateBedrockUi`) แจ้ง error ถ้า router ไม่ตรงกับตัวร่วม หรือไม่มี branch ทั้งสอง
 - **slot ของ form:** ปุ่ม (ตามลำดับ) แล้วต่อด้วยข้อความ (ตามลำดับ)
   - ตรงกับ `bedrock-slot` ใน yml
   - ปลั๊กอินใส่ marker `kzs<NN>|` นำหน้าข้อความของทุกปุ่มใน form

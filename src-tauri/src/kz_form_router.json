@@ -1,0 +1,39 @@
+{
+  "main_screen_content": {
+    "type": "panel",
+    "size": ["100%", "100%"],
+    "controls": [
+      {
+        "server_form_factory": {
+          "type": "factory",
+          "control_ids": { "long_form": "@server_form.kz_form_router", "custom_form": "@server_form.custom_form" }
+        }
+      }
+    ]
+  },
+  "kz_form_router": {
+    "type": "panel",
+    "size": ["100%", "100%"],
+    "controls": [
+      {
+        "kz_form_vanilla": {
+          "type": "panel",
+          "size": ["100%", "100%"],
+          "visible": false,
+          "bindings": [
+            { "binding_name": "#title_text", "binding_condition": "once" },
+            {
+              "binding_type": "view",
+              "source_property_name": "(((#title_text - 'kz:') = #title_text) and ((#title_text - 'kzdlg|') = #title_text))",
+              "target_property_name": "#visible",
+              "binding_condition": "once"
+            }
+          ],
+          "controls": [{ "long_form@server_form.long_form": {} }]
+        }
+      },
+      { "kz_gui_forms@server_form.kz_gui_forms": {} },
+      { "kz_dlg_forms@server_form.kz_dlg_forms": {} }
+    ]
+  }
+}
