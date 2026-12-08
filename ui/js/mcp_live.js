@@ -865,15 +865,14 @@
     }
 
     if (method === 'studio.switch_workspace') {
-      const target = params.workspace === 'gui' ? 'gui' : 'hud';
+      const target = ['hud', 'gui', 'dlg'].includes(params.workspace) ? params.workspace : 'hud';
       if (target === WORKSPACE) return { workspace: WORKSPACE, switched: false };
       if (isGui) {
         if (GS.Doc) GS.Doc.dirty = false;
-        window.location.href = 'index.html';
-      } else {
-        if (window.KZDoc) KZDoc.dirty = false;
-        window.location.href = 'gui.html';
+      } else if (window.KZDoc) {
+        KZDoc.dirty = false;
       }
+      window.location.href = target === 'gui' ? 'gui.html' : target === 'dlg' ? 'dialogue.html' : 'index.html';
       return { workspace: target, switched: true };
     }
 

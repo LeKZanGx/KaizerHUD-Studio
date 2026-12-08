@@ -287,18 +287,17 @@
   function flushBackendSave() {
     clearTimeout(backendTimer);
     backendTimer = null;
-    if (!Doc.ready) return;
-    if (createPending) { scheduleBackendSave(); return; }
+    if (!Doc.ready) return Promise.resolve();
+    if (createPending) { scheduleBackendSave(); return Promise.resolve(); }
     const data = JSON.parse(JSON.stringify(proj));
     if (Doc.pid) {
-      Backend.update(Doc.pid, projectName(), data).catch(() => {});
-    } else {
-      createPending = true;
-      Backend.create(projectName(), data)
-        .then(r => { if (r && r.projectId) setCurPid(r.projectId); })
-        .catch(() => {})
-        .finally(() => { createPending = false; });
+      return Backend.update(Doc.pid, projectName(), data).catch(() => {});
     }
+    createPending = true;
+    return Backend.create(projectName(), data)
+      .then(r => { if (r && r.projectId) setCurPid(r.projectId); })
+      .catch(() => {})
+      .finally(() => { createPending = false; });
   }
 
   function scheduleBackendSave() {
@@ -2769,6 +2768,57 @@
     try { view = localStorage.getItem('kz_dlg_center_view') === 'flow' ? 'flow' : 'preview'; } catch {}
     setCenterView(view);
   }
+
+  /* Controlled surface for the MCP live agent (ui/js/dlg_mcp_live.js). Everything
+     routes through renderAll + saveLocal so edits look and persist exactly like
+     manual editing. */
+  window.DLGStudio = {
+    getProject: () => JSON.parse(JSON.stringify(proj)),
+    /** Replace the project data in place (same storage entry). */
+    replaceData(p) {
+      proj = p;
+      activePageIdx = 0;
+      selectedAnsIdx = 0;
+      overrideReply = null;
+      renderAll();
+      saveLocal();
+    },
+    /** Mutate proj through fn(proj), then re-render and persist. Returns fn's result. */
+    mutate(fn) {
+      const r = fn(proj);
+      renderAll();
+      saveLocal();
+      return r;
+    },
+    render: () => { renderAll(); saveLocal(); },
+    /** Replace the project and park it in a NEW storage entry (old one is preserved). */
+    adoptNew(p) {
+      splitLiteralNewlines(p);
+      adoptProject(p);
+      return flushBackendSave();
+    },
+    selectPage: (i) => selectPage(i),
+    pageIndex: () => activePageIdx,
+    openProjectById,
+    listProjects: () => Backend.list(),
+    deleteProject: (id) => Backend.remove(id),
+    createProject: (name, data) => Backend.create(name, data),
+    flushSave: flushBackendSave,
+    docPid: () => Doc.pid,
+    projectName,
+    validate: exportProblems,
+    linkInfo,
+    examples: () => (Array.isArray(window.DLG_EXAMPLES) ? window.DLG_EXAMPLES.map(e => ({ name: e.name, desc: e.desc, features: e.features, pages: e.project.pages.length })) : []),
+    loadExample: (i) => {
+      const ex = (window.DLG_EXAMPLES || [])[i];
+      if (!ex) throw new Error(`No example at index ${i}`);
+      const next = JSON.parse(JSON.stringify(ex.project));
+      splitLiteralNewlines(next);
+      adoptProject(next);
+      return { name: ex.name, pages: next.pages.length };
+    },
+    defaultProject,
+  };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();

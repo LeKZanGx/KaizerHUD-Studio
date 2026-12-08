@@ -391,6 +391,7 @@ fn handle_rust_fastpath(method: &str, params: &Value) -> Option<Result<Value, St
 pub fn mcp_bridge_hello(state: State<Arc<McpBridgeState>>, workspace: String) -> Result<Value, String> {
     let ws = match workspace.trim().to_ascii_lowercase().as_str() {
         "gui" => "gui".to_string(),
+        "dlg" => "dlg".to_string(),
         _ => "hud".to_string(),
     };
     if let Ok(mut guard) = state.active_workspace.lock() {
