@@ -114,17 +114,15 @@ hud:
   # A HUD with several banks sends one bank every N ticks, so each lands in its own store in the pack
   bank-gap-ticks: 2
 
-# Minimap on the Bedrock HUD: the area around the player, drawn by the server, sent as the subtitle.
-# Who draws it on the screen:
+# Minimap: the area around the player, drawn by the server.
+# Who shows it on the screen (KaizerCore makes no pack of its own for it):
 #  - the HUD from HUD Studio, when it has a Minimap element (its place, size and blocks per cell come from there:
-#    hud/hud.yml says minimap.enabled), or
-#  - KaizerCore's own small pack (top-right corner) when the HUD has no Minimap element and own-pack is true.
-#    It is plugins/KaizerCore/bedrock/KaizerCore_map.mcpack (Geyser on this server hands it out at join; with Geyser
-#    on a proxy copy it into Geyser's packs folder).
+#    hud/hud.yml says minimap.enabled), and
+#  - GUI Studio menus with a Map element.
+# enabled: true just keeps the map ready for them; with neither, nothing is drawn on Bedrock.
 # Not on Folia. Players: /kcore minimap [on|off|status] (permission kaizerui.minimap).
 minimap:
   enabled: false
-  own-pack: true
   # On for players who never used /kcore minimap
   default-on: true
   # Blocks per map cell (32 x 32 cells): 1 = 32 x 32 blocks, 2 = 64, 4 = 128 (a Minimap element sets its own)

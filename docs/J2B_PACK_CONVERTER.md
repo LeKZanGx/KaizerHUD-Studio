@@ -49,7 +49,7 @@
    - `kaizerj2b.mcpack` → Geyser `packs/` folder
    - `geyser_item_mappings.json` (and block mappings if present) → Geyser `custom_mappings/` folder
    - `plugins/KaizerCore/bedrockhex.json` → `plugins/KaizerCore/`
-3. Install **`KaizerCore-1.0.7.jar`** in `plugins/` (recommended: PacketEvents 2.14+) and **`KaizerExtension-1.0.2.jar`** in Geyser's `extensions/` folder, then restart.
+3. Install **`KaizerCore-1.0.8.jar`** in `plugins/` (recommended: PacketEvents 2.14+) and **`KaizerExtension-1.0.3.jar`** in Geyser's `extensions/` folder, then restart.
 
 ---
 
@@ -80,4 +80,4 @@
 ### การติดตั้งบนเซิร์ฟเวอร์
 1. กด **Export** จากแท็บ **J2B** (เลือกโฟลเดอร์ Geyser ให้ตรงกับเซิร์ฟ)
 2. วาง `kaizerj2b.mcpack` ในโฟลเดอร์ `packs/` ของ Geyser, วาง `geyser_item_mappings.json` ใน `custom_mappings/`, และวาง `bedrockhex.json` ใน `plugins/KaizerCore/`
-3. ใส่ **`KaizerCore-1.0.7.jar`** ใน `plugins/` และ **`KaizerExtension-1.0.2.jar`** ในโฟลเดอร์ `extensions/` ของ Geyser แล้วรีสตาร์ตเซิร์ฟเวอร์
+3. ใส่ **`KaizerCore-1.0.8.jar`** ใน `plugins/` และ **`KaizerExtension-1.0.3.jar`** ในโฟลเดอร์ `extensions/` ของ Geyser แล้วรีสตาร์ตเซิร์ฟเวอร์

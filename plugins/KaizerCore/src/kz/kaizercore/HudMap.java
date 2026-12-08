@@ -12,14 +12,8 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 import org.bukkit.persistence.PersistentDataType;
 
-import javax.imageio.ImageIO;
-import java.awt.image.BufferedImage;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -44,7 +38,7 @@ import java.util.Set;
  */
 final class HudMap {
 
-    /** cells across the map's box (own pack, menu maps); a HUD Minimap element may set 40 or 48 */
+    /** cells across the map's box (menu maps); a HUD Minimap element may set 40 or 48 */
     static final int CELLS = 32;
     /** "KZMg" + X + Y + D */
     static final int HEAD_LEN = 7;
@@ -55,17 +49,15 @@ final class HudMap {
     /** what every map string starts with (the pack's store keeps only these) */
     static final String MARK = "KZMg";
     static final String OFF = MARK + "OFF";
-    private static final String PACK_UUID = "3f6b2d71-8c4e-4a19-b5d0-7e2a9c1f4b68";
-    private static final String MODULE_UUID = "c2a8e5f3-4b7d-4e61-9a3c-5d1f0b8e2a97";
 
     private final KaizerCorePlugin plugin;
     private final MapRenderer renderer;
     private Settings cfg = Settings.read(null);
-    /** a Bedrock pack draws the HUD map (the HUD's Minimap element, or our own pack) */
+    /** the HUD pack draws the map on Bedrock (the HUD made in HUD Studio has a Minimap element) */
     private boolean bedrockDrawn;
 
     record Settings(boolean enabled, boolean defaultOn, int step, int intervalTicks, int chunksPerTick,
-                    long refreshSeconds, Set<String> worlds, boolean caves, boolean ownPack) {
+                    long refreshSeconds, Set<String> worlds, boolean caves) {
 
         static Settings read(ConfigurationSection c) {
             if (c == null) c = new org.bukkit.configuration.MemoryConfiguration();
@@ -79,8 +71,7 @@ final class HudMap {
                     Math.max(1, c.getInt("chunks-per-tick", 8)),
                     Math.max(1, c.getLong("refresh-seconds", 30)),
                     worlds,
-                    !"off".equalsIgnoreCase(c.getString("roofed-worlds", "cave")),
-                    c.getBoolean("own-pack", true));
+                    !"off".equalsIgnoreCase(c.getString("roofed-worlds", "cave")));
         }
     }
 
@@ -96,8 +87,8 @@ final class HudMap {
     /**
      * (Re)reads config.yml's minimap section and starts or stops the renderer.
      * Who draws the map on Bedrock: the HUD pack, when the HUD made in HUD Studio has a Minimap element (hud.yml
-     * says so: minimap.enabled, with its place and size in the pack); else our own small pack (top-right corner)
-     * when minimap.own-pack is true.
+     * says so: minimap.enabled, with its place and size in the pack), and GUI Studio menus with a Map element.
+     * minimap.enabled alone only keeps the renderer ready for them; KaizerCore no longer makes its own pack.
      */
     private final Map<UUID, Boolean> onCache = new ConcurrentHashMap<>();
     private volatile org.bukkit.configuration.file.YamlConfiguration cachedHudCfg;
@@ -128,13 +119,14 @@ final class HudMap {
         onCache.clear();
         syncHudCache();
         renderer.stop();
-        GeyserPacks.forget("map");   // handed out only while it is used (from the next join on)
+        GeyserPacks.forget("map");   // older versions handed out their own map pack under this name
+        removeOldPack();
         if (!cfg.enabled()) return;
         if (MapRenderer.folia()) { plugin.getLogger().warning("The minimap is not available on Folia yet."); return; }
-        bedrockDrawn = inHud() || cfg.ownPack();
+        bedrockDrawn = inHud();
         if (!inHud()) {
-            if (cfg.ownPack()) writePack();
-            else plugin.getLogger().info("Minimap: the HUD has no Minimap element (add one in HUD Studio) and minimap.own-pack is false, so Bedrock players get none.");
+            plugin.getLogger().info("Minimap: ready (minimap.enabled). The Bedrock HUD shows it once the HUD from HUD Studio has a Minimap element;"
+                    + " GUI Studio menus with a Map element use it too.");
         }
         // the renderer also feeds the Java off-hand map and the menus' maps
         renderer.start(cfg.chunksPerTick(), cfg.refreshSeconds());
@@ -173,7 +165,8 @@ final class HudMap {
 
     /** null when the player should see the map, else why not (for /kcore map status) */
     String whyNot(Player p) {
-        if (!running() || !bedrockDrawn) return "the minimap is off on this server (minimap.enabled, or no Minimap element in the HUD and minimap.own-pack: false)";
+        if (!running()) return "the minimap is off on this server (minimap.enabled)";
+        if (!bedrockDrawn) return "the HUD has no Minimap element (add one in HUD Studio and export the HUD)";
         if (!plugin.isBedrock(p)) return JavaHudMap.drawing(p) ? "Java: BetterHud draws it on the HUD" : "Java players get the map in their off hand (minimap.java), or on the HUD with BetterHud";
         if (!p.isOnline() || p.isDead()) return "dead";
         if (!p.hasPermission("kaizerui.minimap")) return "no permission kaizerui.minimap";
@@ -613,155 +606,21 @@ final class HudMap {
         return CODE_CACHE[idx & 255];
     }
 
-    /* ───────────── the pack ───────────── */
+    /* ───────────── old fallback pack ───────────── */
 
-    /** plugins/KaizerCore/bedrock/KaizerCore_map.mcpack, handed to Bedrock players by Geyser at join */
-    private void writePack() {
-        File out = new File(new File(plugin.getDataFolder(), "bedrock"), "KaizerCore_map.mcpack");
-        String manifestTpl = "{\"format_version\":2,\"header\":{\"name\":\"KaizerCore Map\",\"description\":\"Live map on the HUD\","
-                + "\"uuid\":\"" + PACK_UUID + "\",\"version\":[VER],\"min_engine_version\":[1,21,0]},"
-                + "\"modules\":[{\"type\":\"resources\",\"uuid\":\"" + MODULE_UUID + "\",\"version\":[VER]}]}";
-        // The game's title panel shows the subtitle as text: hide it while the subtitle is map data. The rule
-        // keeps the HUD pack's own one (hide while the title is HUD data), so whichever pack's copy wins,
-        // the HUD and the map both stay hidden and other plugins' titles still show.
-        String hud = "{\"namespace\":\"hud\","
-                + "\"hud_title_text\":{\"bindings\":["
-                + "{\"binding_name\":\"#hud_title_text_string\",\"binding_type\":\"global\"},"
-                + "{\"binding_name\":\"#hud_subtitle_text_string\",\"binding_type\":\"global\"},"
-                + "{\"binding_type\":\"view\",\"source_property_name\":\"((((#hud_title_text_string - '" + Hud.PREFIX.substring(0, Hud.PREFIX.length() - 1) + "') = #hud_title_text_string)"
-                + " and ((#hud_title_text_string - '@kz') = #hud_title_text_string))"
-                + " and ((#hud_subtitle_text_string - '" + MARK + "') = #hud_subtitle_text_string))\",\"target_property_name\":\"#visible\"}]},"
-                + "\"root_panel\":{\"modifications\":[{\"array_name\":\"controls\",\"operation\":\"insert_back\",\"value\":[{\"kz_map_store@kaizercore_map.store\":{}}]},"
-                + "{\"array_name\":\"controls\",\"operation\":\"insert_back\",\"value\":[{\"kz_map@kaizercore_map.root\":{}}]}]}}";
-        try {
-            Map<String, byte[]> files = new LinkedHashMap<>();
-            files.put("ui/_ui_defs.json", "{\"ui_defs\":[\"ui/kaizercore_map.json\"]}".getBytes(StandardCharsets.UTF_8));
-            files.put("ui/hud_screen.json", hud.getBytes(StandardCharsets.UTF_8));
-            files.put("ui/kaizercore_map.json", uiJson().getBytes(StandardCharsets.UTF_8));
-            files.put("textures/kaizercore_map/c" + code(0) + ".png", png(0x00000000));
-            files.put("textures/kaizercore_map/czz.png", png(0xFFFF3030));
-            for (int d = 0; d < DIRS; d++) files.put("textures/kaizercore_map/arrow_" + (char) ('a' + d) + ".png", arrowPng(d));
-            for (int i = 4; i < 256; i++) {
-                int rgb = MapRenderer.paletteRgb(i);
-                if (rgb >= 0) files.put("textures/kaizercore_map/c" + code(i) + ".png", png(0xFF000000 | rgb));
-            }
-            // the version follows every file, small parts only (large ones stopped Bedrock from joining)
-            java.util.zip.CRC32 crc = new java.util.zip.CRC32();
-            for (Map.Entry<String, byte[]> e : files.entrySet()) { crc.update(e.getKey().getBytes(StandardCharsets.UTF_8)); crc.update(e.getValue()); }
-            String ver = "1," + (crc.getValue() / 1000 % 1000) + "," + (crc.getValue() % 1000);
-            Map<String, byte[]> all = new LinkedHashMap<>();
-            all.put("manifest.json", manifestTpl.replace("VER", ver).getBytes(StandardCharsets.UTF_8));
-            all.putAll(files);
-            GeyserPacks.writeZip(out.toPath(), all);
-        } catch (IOException e) {
-            plugin.getLogger().warning("Minimap: could not write " + out + ": " + e);
-            return;
+    /**
+     * Older versions wrote their own minimap pack (plugins/KaizerCore/bedrock/KaizerCore_map.mcpack) when the HUD
+     * had no Minimap element. The map now comes only from the packs HUD Studio / GUI Studio export, so that
+     * leftover file is removed (and the bedrock folder, when nothing else is in it).
+     */
+    private void removeOldPack() {
+        File dir = new File(plugin.getDataFolder(), "bedrock");
+        File old = new File(dir, "KaizerCore_map.mcpack");
+        if (old.isFile() && old.delete()) {
+            plugin.getLogger().info("Minimap: removed the old plugins/KaizerCore/bedrock/KaizerCore_map.mcpack"
+                    + " (the map now comes from the HUD / GUI packs made in KaizerHUD Studio).");
         }
-        if (!GeyserPacks.use(plugin, "map", out.toPath())) {
-            plugin.getLogger().info("Minimap: copy plugins/KaizerCore/bedrock/KaizerCore_map.mcpack into Geyser's packs folder"
-                    + " (Geyser is not on this server) so Bedrock players see the map.");
-        }
-    }
-
-    /** 32 x 32 player arrow (white, dark edge) turned d sixteenths clockwise from up (as minimap.rs arrow_png) */
-    private static byte[] arrowPng(int d) throws IOException {
-        BufferedImage im = new BufferedImage(32, 32, BufferedImage.TYPE_INT_ARGB);
-        java.awt.Graphics2D g = im.createGraphics();
-        g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
-        g.rotate(d * Math.PI * 2 / DIRS, 16, 16);
-        java.awt.geom.Path2D.Double arrow = new java.awt.geom.Path2D.Double();
-        arrow.moveTo(16, 3); arrow.lineTo(26, 28); arrow.lineTo(16, 22); arrow.lineTo(6, 28); arrow.closePath();
-        g.setColor(new java.awt.Color(255, 255, 255));
-        g.fill(arrow);
-        g.setStroke(new java.awt.BasicStroke(2f, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
-        g.setColor(new java.awt.Color(30, 30, 30));
-        g.draw(arrow);
-        g.dispose();
-        ByteArrayOutputStream b = new ByteArrayOutputStream();
-        ImageIO.write(im, "png", b);
-        return b.toByteArray();
-    }
-
-    private static byte[] png(int argb) throws IOException {
-        // 4 x 4: Bedrock showed 1 x 1 pictures as the missing texture
-        BufferedImage im = new BufferedImage(4, 4, BufferedImage.TYPE_INT_ARGB);
-        for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) im.setRGB(x, y, argb);
-        ByteArrayOutputStream b = new ByteArrayOutputStream();
-        ImageIO.write(im, "png", b);
-        return b.toByteArray();
-    }
-
-    /** one character of the data, read from "kzm" */
-    private static String charExpr(int at) {
-        return "(('%." + (at + 1) + "s' * #s) - ('%." + at + "s' * #s))";
-    }
-
-    private static final String VIEW_KZM = "{\"binding_type\":\"view\",\"source_control_name\":\"kzm\",\"resolve_ancestor_scope\":true,";
-
-    /** spacers that slide the grid (see minimap.rs slide_spacers) */
-    private static void spacers(StringBuilder sb, int k, int at, boolean horizontal) {
-        for (int j = 1; j <= SLIDE; j++) {
-            int d = Math.round((float) j * k / SLIDE) - Math.round((float) (j - 1) * k / SLIDE);
-            if (d == 0) continue;
-            StringBuilder or = new StringBuilder();
-            for (int x = 0; x <= SLIDE - j; x++) {
-                if (x > 0) or.append(" or ");
-                or.append('(').append(charExpr(at)).append(" = '").append((char) ('a' + x)).append("')");
-            }
-            sb.append("{\"").append(horizontal ? "sx" : "sy").append(j).append("\":{\"type\":\"panel\",\"size\":")
-                    .append(horizontal ? "[" + d + ",1]" : "[1," + d + "]")
-                    .append(",\"bindings\":[").append(VIEW_KZM).append("\"source_property_name\":\"(").append(or)
-                    .append(")\",\"target_property_name\":\"#visible\"}]}},");
-        }
-    }
-
-    /** the fallback pack's map: 96 x 96 px (3 px cells) at the top right, square, no frame */
-    static String uiJson() {
-        int k = 3, data = CELLS + 1, box = k * CELLS, grid = k * data;
-        StringBuilder sb = new StringBuilder(1 << 19);
-        sb.append("{\"namespace\":\"kaizercore_map\",");
-        // the store (as the HUD pack keeps its title): copies the subtitle when it is a new map, and keeps it
-        // after the game clears the subtitle (the copy runs only on visibility_changed)
-        sb.append("\"store\":{\"type\":\"panel\",\"size\":[0,0],\"property_bag\":{\"#kzm_saved\":\"\"},\"bindings\":[")
-                .append("{\"binding_name\":\"#hud_subtitle_text_string\",\"binding_type\":\"global\"},")
-                .append("{\"binding_name\":\"#hud_subtitle_text_string\",\"binding_name_override\":\"#kzm_saved\",\"binding_type\":\"global\",\"binding_condition\":\"visibility_changed\"},")
-                .append("{\"binding_type\":\"view\",\"source_property_name\":\"((not (#hud_subtitle_text_string = #kzm_saved)) and (not ((#hud_subtitle_text_string - '")
-                .append(MARK).append("') = #hud_subtitle_text_string)))\",\"target_property_name\":\"#visible\"}]},");
-        sb.append("\"root\":{\"type\":\"panel\",\"size\":[\"100%\",\"100%\"],\"layer\":30,\"controls\":[");
-        // kzm: the whole map (background, cells, arrow) shows only while there is a map
-        sb.append("{\"kzm\":{\"type\":\"panel\",\"size\":[").append(box).append(',').append(box)
-                .append("],\"anchor_from\":\"top_right\",\"anchor_to\":\"top_right\",\"offset\":[-6,30],\"bindings\":[");
-        sb.append("{\"binding_type\":\"view\",\"source_control_name\":\"kz_map_store\",\"source_property_name\":\"(#kzm_saved - '§r')\",\"target_property_name\":\"#s\"},");
-        sb.append("{\"binding_type\":\"view\",\"source_property_name\":\"((('%.4s' * #s) = '").append(MARK)
-                .append("') and (not (#s = '").append(OFF).append("')))\",\"target_property_name\":\"#visible\"}");
-        sb.append("],\"controls\":[");
-        sb.append("{\"bg\":{\"type\":\"image\",\"texture\":\"textures/ui/white_background\",\"color\":[0,0,0],\"alpha\":0.45,\"size\":[")
-                .append(box + 4).append(',').append(box + 4).append("],\"layer\":0}},");
-        sb.append("{\"clip\":{\"type\":\"panel\",\"size\":[").append(box).append(',').append(box)
-                .append("],\"clips_children\":true,\"layer\":1,\"controls\":[");
-        sb.append("{\"sx\":{\"type\":\"stack_panel\",\"orientation\":\"horizontal\",\"anchor_from\":\"top_left\",\"anchor_to\":\"top_left\",\"offset\":[")
-                .append(-k).append(',').append(-k).append("],\"size\":[").append(grid + k).append(',').append(grid + k).append("],\"controls\":[");
-        spacers(sb, k, 4, true);
-        sb.append("{\"sy\":{\"type\":\"stack_panel\",\"orientation\":\"vertical\",\"size\":[").append(grid).append(',').append(grid + k)
-                .append("],\"controls\":[");
-        spacers(sb, k, 5, false);
-        sb.append("{\"grid\":{\"type\":\"panel\",\"size\":[").append(grid).append(',').append(grid).append("],\"controls\":[");
-        for (int r = 0; r < data; r++) {
-            for (int c = 0; c < data; c++) {
-                int i = r * data + c, s0 = HEAD_LEN + 2 * i, e = s0 + 2;
-                if (i > 0) sb.append(',');
-                sb.append("{\"c").append(i).append("\":{\"type\":\"image\",\"texture\":\"textures/kaizercore_map/caa\",\"keep_ratio\":false,\"size\":[")
-                        .append(k + 1).append(',').append(k + 1).append("],\"offset\":[").append(c * k).append(',').append(r * k)
-                        .append("],\"anchor_from\":\"top_left\",\"anchor_to\":\"top_left\",\"bindings\":[").append(VIEW_KZM)
-                        .append("\"source_property_name\":\"('textures/kaizercore_map/c' + (('%.").append(e).append("s' * #s) - ('%.")
-                        .append(s0).append("s' * #s)))\",\"target_property_name\":\"#texture\"}]}}");
-            }
-        }
-        sb.append("]}}]}}]}}]}},");   // grid, sy, sx, clip
-        sb.append("{\"player\":{\"type\":\"image\",\"texture\":\"textures/kaizercore_map/arrow_a\",\"size\":[").append(3 * k).append(',').append(3 * k)
-                .append("],\"layer\":5,\"bindings\":[").append(VIEW_KZM).append("\"source_property_name\":\"('textures/kaizercore_map/arrow_' + ")
-                .append(charExpr(6)).append(")\",\"target_property_name\":\"#texture\"}]}}");
-        sb.append("]}}]}}");   // kzm, root
-        return sb.toString();
+        String[] left = dir.list();
+        if (dir.isDirectory() && left != null && left.length == 0) dir.delete();
     }
 }

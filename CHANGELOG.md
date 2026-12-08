@@ -2,6 +2,46 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.1.8 (2026-12-08)
+
+### English
+- Update **`KaizerCore-1.0.8.jar`** and **`KaizerExtension-1.0.3.jar`** to match `KaizerHUD Studio 1.1.8`
+- **New: Dialogue Studio (DLG workspace) — RPG NPC dialogues for Java + Bedrock**:
+  - Same layout as HUD / GUI / J2B (`shell.css`): pages list, canvas, Page / Style inspector, Template Gallery (Royal Kingdom, Warm Parchment), custom PNG overrides, LuxDialogues `.yml` importer.
+  - **Page Flow view**: every page as a card with arrows; drag a choice port onto a page to link it, drop on empty space to create a linked page, click a line + Delete to unlink, Auto Layout. Renaming a Page ID keeps every link; the page list flags the start page, broken links and unlinked pages.
+  - **WYSIWYG colored text**: fields show colors instead of codes; select text → color swatches, hex picker, gradient, bold / italic (floating bubble too); pasted `&#RRGGBB`, `<#RRGGBB>`, `&x&R&R…` (Birdflop) codes turn into colors; `</>` shows raw codes. Click any text in the preview to edit it in place.
+  - One **▶ Play** button (Canvas): play the dialogue like a player (typewriter, clickable choices, click to continue).
+  - Preview wraps text exactly like the game (186 px, Minecraft font widths, 4 lines per box); long pages show "Part 1/2".
+  - **Export window** like GUI Studio: summary, file list, Geyser server (shared with HUD / GUI), Java pack target **ItemsAdder / Nexo / Oraxen / CraftEngine / Zip only**, and problems to fix first (missing / duplicate page IDs, broken links, unlinked pages).
+- **KaizerCore 1.0.8 dialogue runtime (`/kcore dlg start|stop|list|reload`)**:
+  - Java ActionBar bitmap HUD (hotbar scroll / click / sneak) + Bedrock Hybrid typewriter HUD + bottom Choice Form, PAPI conditions, branching, actions, sounds, movement lock.
+  - **Hex colors** in text, speaker and choices (`DialogueText`): real RGB on Java; Bedrock uses BedrockHex (nearest legacy color if BedrockHex is off). `Tom & Jerry` no longer loses a character.
+  - **Long text splits into 4-line parts automatically** (after placeholders are filled in); players click to continue; choices / the Bedrock form only come with the last part, so the form never shows "…". Words wider than a line break between characters.
+- **KaizerCore no longer builds its own minimap pack** (`plugins/KaizerCore/bedrock/KaizerCore_map.mcpack`, `minimap.own-pack` removed): the map comes from HUD Studio's Minimap element and GUI Studio's Map element; `minimap.enabled` keeps it ready for them. The old file and empty `bedrock/` folder are removed on start.
+- **Display / Hologram Bridge** (`TEXT_DISPLAY`, `ITEM_DISPLAY`, `BLOCK_DISPLAY` for Bedrock, KaizerExtension 1.0.3 `DisplayEntityRegistrar`), SmallCaps fix and 70-base 128×128 BedrockHex sheets; font-based Bedrock underline / strikethrough workaround removed.
+- **J2B**: `.mcmeta` 2D animated items with `interpolate` blending (texture_meshes attachables).
+- Removed the legacy KaizerMultiBar and KaizerUI plugins (KaizerCore + KaizerExtension only).
+- Fixed: the window X / Alt+F4 did nothing on DLG and J2B after switching from HUD or GUI.
+
+### ภาษาไทย
+- อัปเดต **`KaizerCore-1.0.8.jar`** และ **`KaizerExtension-1.0.3.jar`** ให้ตรงกับ **KaizerHUD Studio 1.1.8**
+- **ใหม่: Dialogue Studio (DLG) — บทสนทนา NPC แบบ RPG ทั้ง Java และ Bedrock**:
+  - หน้าตาเดียวกับ HUD / GUI / J2B: รายการหน้า, Canvas, แท็บ Page / Style, Template Gallery (Royal Kingdom, Warm Parchment), เปลี่ยน PNG เองได้, นำเข้า LuxDialogues `.yml`
+  - **มุมมอง Flow**: ทุกหน้าเป็นการ์ดพร้อมลูกศร ลากจุด ● ไปวางบนหน้าเพื่อ link, ปล่อยที่ว่างเพื่อสร้างหน้าใหม่, คลิกเส้นแล้วกด Delete เพื่อลบ link, Auto Layout; เปลี่ยน Page ID แล้ว link ไม่พัง; รายการหน้ามีป้าย Start, link เสีย และหน้าที่ไม่มีใคร link มา
+  - **แก้ข้อความแบบเห็นสีจริง**: เลือกข้อความแล้วกดสี / hex / ไล่สี / ตัวหนา / ตัวเอียง (มีแถบลอยเหนือข้อความด้วย); paste โค้ด `&#RRGGBB`, `<#RRGGBB>`, `&x&R&R…` (Birdflop) แล้วกลายเป็นสีทันที; ปุ่ม `</>` ดูโค้ดดิบ; คลิกข้อความใน preview เพื่อแก้ตรงนั้นได้เลย
+  - ปุ่ม **▶ Play** ปุ่มเดียว: เล่นแบบผู้เล่นจริง (พิมพ์ทีละตัว, คลิก choice, คลิกเพื่อไปต่อ)
+  - Preview ตัดบรรทัดตรงกับในเกม (186 px, ความกว้างตัวอักษร Minecraft, 4 บรรทัดต่อกล่อง); หน้าที่ยาวขึ้น "Part 1/2"
+  - **หน้าต่าง Export** แบบ GUI Studio: สรุป, รายการไฟล์, Geyser server (ใช้ร่วมกับ HUD / GUI), เลือก Java pack เป็น **ItemsAdder / Nexo / Oraxen / CraftEngine / Zip only** และแจ้งปัญหาที่ต้องแก้ก่อน (Page ID หาย / ซ้ำ, link เสีย, หน้าที่ไม่มีใคร link มา)
+- **ระบบบทสนทนาใน KaizerCore 1.0.8 (`/kcore dlg start|stop|list|reload`)**:
+  - Java: กล่องบน ActionBar (เลื่อน hotbar / คลิก / ย่อตัว); Bedrock: กล่องพิมพ์ทีละตัว + หน้าต่างเลือก choice ด้านล่าง, เงื่อนไข PAPI, แตกเส้นทาง, action, เสียง, ล็อกการเดิน
+  - **สี Hex** ในข้อความ ชื่อ NPC และ choice: Java เป็น RGB จริง; Bedrock ผ่าน BedrockHex (ถ้าปิด BedrockHex จะปัดเป็นสีใกล้สุด); แก้ `Tom & Jerry` ตัวอักษรหาย
+  - **ข้อความยาวแบ่งเป็นส่วนละ 4 บรรทัดอัตโนมัติ** (หลังแทน placeholder แล้ว) ผู้เล่นคลิกเพื่อไปต่อ choice / หน้าต่าง Bedrock ขึ้นเฉพาะส่วนสุดท้าย เลยไม่ขึ้น "…" อีก; คำที่ยาวเกินบรรทัดตัดกลางคำ
+- **KaizerCore ไม่สร้าง pack มินิแมพเองแล้ว** (`plugins/KaizerCore/bedrock/KaizerCore_map.mcpack`, ตัด `minimap.own-pack`): แผนที่มาจาก Minimap element ของ HUD Studio และ Map element ของ GUI Studio; `minimap.enabled` เปิดไว้รอใช้งาน; ไฟล์เก่าและโฟลเดอร์ `bedrock/` ที่ว่างจะถูกลบตอนเปิดเซิร์ฟ
+- **Display / Hologram Bridge** (`TEXT_DISPLAY`, `ITEM_DISPLAY`, `BLOCK_DISPLAY` บน Bedrock, KaizerExtension 1.0.3 `DisplayEntityRegistrar`), แก้ SmallCaps และชีท BedrockHex 70 สีหลัก 128×128; ตัดวิธีขีดเส้นใต้ / ขีดฆ่าแบบใช้ฟอนต์บน Bedrock ออก
+- **J2B**: ไอเทม 2D อนิเมชัน `.mcmeta` พร้อม `interpolate`
+- ลบปลั๊กอินเก่า KaizerMultiBar และ KaizerUI (เหลือ KaizerCore + KaizerExtension)
+- แก้: กด X / Alt+F4 ไม่ปิดหน้าต่างในหน้า DLG และ J2B หลังสลับมาจาก HUD หรือ GUI
+
 ## v1.1.7 (2026-12-06)
 
 ### English

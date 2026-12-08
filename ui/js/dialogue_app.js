@@ -31,6 +31,9 @@
   let typeTimer = null;
   let overrideReply = null;
   let modalPickedTheme = 'royal_kingdom';
+  let idRenameFrom = null;
+  let previewPart = 0;        // which 4-line part of a long page the preview shows
+  let previewPartCount = 1;
 
   function defaultProject() {
     return {
@@ -75,9 +78,9 @@
           id: 'intro',
           speaker: '',
           lines: [
-            'Welcome to KaizerMC, brave adventurer!',
-            'This dialogue works on BOTH Java & Bedrock.',
-            'Are you ready to accept the Royal Quest?',
+            'Welcome, brave adventurer!',
+            'This works on Java & Bedrock.',
+            'Ready for the &#f5c542Royal Quest&r?',
           ],
           goto: '',
           preActions: [],
@@ -117,9 +120,9 @@
           id: 'info',
           speaker: '',
           lines: [
-            'Defeat the Void Sovereign in the dungeon',
-            'and bring back the Star Relic to earn',
-            'your Royal Crown and 5,000 Coins!',
+            'Defeat the Void Sovereign',
+            'and bring back the Star Relic',
+            'for a crown and 5,000 coins!',
           ],
           goto: 'intro',
           preActions: [],
@@ -131,7 +134,7 @@
           id: 'accepted',
           speaker: '',
           lines: [
-            'Splendid! I have gifted you a starter Diamond.',
+            'Splendid! Take this Diamond.',
             'May fortune guide your blade!',
           ],
           goto: '',
@@ -144,12 +147,22 @@
     };
   }
 
+  /** A pasted "\n" (backslash + n) inside a line becomes a real line break. */
+  function splitLiteralNewlines(p) {
+    const fix = (arr) => (Array.isArray(arr) ? arr : []).flatMap(l => String(l).split('\\n'));
+    for (const pg of p.pages || []) {
+      pg.lines = fix(pg.lines);
+      for (const a of pg.answers || []) a.reply = fix(a.reply);
+    }
+  }
+
   function loadLocal() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return null;
       const p = JSON.parse(raw);
       if (!p || !Array.isArray(p.pages) || !p.pages.length) return null;
+      splitLiteralNewlines(p);
       if (p.theme !== 'royal_kingdom' && p.theme !== 'warm_parchment') {
         p.theme = 'royal_kingdom';
       }
@@ -192,7 +205,106 @@
 
   function escHtml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
   function splitLines(s) { return s.split(/\r?\n/).map(x => x.trim()).filter(Boolean); }
-  function stripColorTags(s) { return String(s).replace(/#[0-9a-fA-F]{6}/g, '').replace(/[&§][0-9a-fk-or]/gi, ''); }
+  /* ───────────── Rich text (same rules as KaizerCore DialogueText.java) ─────────────
+     &#RRGGBB · <#RRGGBB> · #RRGGBB (LuxDialogues) · &x&R&R&G&G&B&B · &0-&f · &r · &l &o &n &m  */
+  const LEGACY_HEX = ['#000000', '#0000aa', '#00aa00', '#00aaaa', '#aa0000', '#aa00aa', '#ffaa00', '#aaaaaa',
+    '#555555', '#5555ff', '#55ff55', '#55ffff', '#ff5555', '#ff55ff', '#ffff55', '#ffffff'];
+  const D_BOLD = 1, D_ITALIC = 2, D_UNDER = 4, D_STRIKE = 8;
+  const isHex6 = (s, i) => i + 6 <= s.length && /^[0-9a-fA-F]{6}$/.test(s.substr(i, 6));
+
+  function spigotHexAt(s, i, pre) {
+    if (i + 14 > s.length) return null;
+    let hex = '';
+    for (let n = 0; n < 6; n++) {
+      const p = i + 2 + n * 2;
+      if (s[p] !== pre || !/[0-9a-fA-F]/.test(s[p + 1])) return null;
+      hex += s[p + 1];
+    }
+    return '#' + hex.toLowerCase();
+  }
+
+  function codeLen(s, i) {
+    const c = s[i];
+    if ((c === '&' || c === '§') && i + 1 < s.length) {
+      const n = s[i + 1];
+      if ((n === 'x' || n === 'X') && spigotHexAt(s, i, c)) return 14;
+      if (n === '#' && isHex6(s, i + 2)) return 8;
+      if (/[0-9a-fk-orA-FK-OR]/.test(n)) return 2;
+      return 0;
+    }
+    if (c === '<' && s[i + 1] === '#' && s[i + 8] === '>' && isHex6(s, i + 2)) return 9;
+    if (c === '#' && isHex6(s, i + 1)) return 7;
+    return 0;
+  }
+
+  /** → [{ch, rgb: '#rrggbb'|null, deco}] (null rgb = default colour). Colours reset decorations. */
+  function parseRich(s) {
+    const out = [];
+    s = String(s ?? '');
+    let rgb = null, deco = 0;
+    for (let i = 0; i < s.length;) {
+      const cl = codeLen(s, i);
+      if (!cl) { out.push({ ch: s[i], rgb, deco }); i++; continue; }
+      if (cl === 14) { rgb = spigotHexAt(s, i, s[i]); deco = 0; }
+      else if (cl === 8 || cl === 9) { rgb = '#' + s.substr(i + 2, 6).toLowerCase(); deco = 0; }
+      else if (cl === 7) { rgb = '#' + s.substr(i + 1, 6).toLowerCase(); deco = 0; }
+      else {
+        const k = s[i + 1].toLowerCase();
+        const li = '0123456789abcdef'.indexOf(k);
+        if (li >= 0) { rgb = LEGACY_HEX[li]; deco = 0; }
+        else if (k === 'r') { rgb = null; deco = 0; }
+        else if (k === 'l') deco |= D_BOLD;
+        else if (k === 'o') deco |= D_ITALIC;
+        else if (k === 'n') deco |= D_UNDER;
+        else if (k === 'm') deco |= D_STRIKE;
+      }
+      i += cl;
+    }
+    return out;
+  }
+
+  function stripColorTags(s) {
+    s = String(s ?? '');
+    let out = '';
+    for (let i = 0; i < s.length;) { const cl = codeLen(s, i); if (cl) i += cl; else { out += s[i]; i++; } }
+    return out;
+  }
+  const richVisible = (s) => stripColorTags(s).length;
+
+  /** First n visible chars of s, keeping every code before them (typewriter). */
+  function richSlice(s, n) {
+    s = String(s ?? '');
+    let out = '';
+    for (let i = 0; i < s.length && n > 0;) {
+      const cl = codeLen(s, i);
+      if (cl) { out += s.substr(i, cl); i += cl; } else { out += s[i]; i++; n--; }
+    }
+    return out;
+  }
+
+  /** Renders rich text into el as coloured spans; lines joined with '\n' (el uses pre-wrap). */
+  function setRich(el, lines, defColor) {
+    el.textContent = '';
+    (Array.isArray(lines) ? lines : [lines]).forEach((line, li) => {
+      if (li) el.appendChild(document.createTextNode('\n'));
+      let span = null, key = '';
+      for (const g of parseRich(line)) {
+        const k = `${g.rgb}|${g.deco}`;
+        if (!span || k !== key) {
+          span = document.createElement('span');
+          span.style.color = g.rgb || defColor || '';
+          if (!g.rgb) span.dataset.def = '1';
+          if (g.deco & D_BOLD) span.style.fontWeight = '700';
+          if (g.deco & D_ITALIC) span.style.fontStyle = 'italic';
+          const dec = [(g.deco & D_UNDER) && 'underline', (g.deco & D_STRIKE) && 'line-through'].filter(Boolean).join(' ');
+          if (dec) span.style.textDecoration = dec;
+          el.appendChild(span);
+          key = k;
+        }
+        span.textContent += g.ch;
+      }
+    });
+  }
 
   function setImg(img, src) {
     if (!img) return;
@@ -282,31 +394,223 @@
   }
 
   /* ───────────── Left Dock: Pages List ───────────── */
+  /* ───────────── In-game text box fitting ─────────────
+     Java (DialogueManager): word-wrap at 186 px, max 4 lines, the rest is dropped.
+     Bedrock HUD label: 196 × 48 px (≈4 lines), Bedrock form label: 188 × 46 px; overflow shows "…". */
+  const BOX_WRAP_PX = { java: 186, bedrock: 196, form: 188 };
+  const BOX_MAX_LINES = 4;
+
+  /** Minecraft default-font advance (same table as KaizerCore Fonts.java). */
+  function mcAdvance(c) {
+    if ("i!.,:;|'".includes(c)) return 2;
+    if ('l`'.includes(c)) return 3;
+    if ('It []'.includes(c)) return 4;
+    if ('fk(){}<>"*'.includes(c)) return 5;
+    if ('@~'.includes(c)) return 7;
+    return c.charCodeAt(0) < 128 ? 6 : 8;
+  }
+
+  function glyphWidth(gs) {
+    if (!gs.length) return 0;
+    let w = 0;
+    for (const g of gs) w += mcAdvance(g.ch) + ((g.deco & D_BOLD) ? 1 : 0);
+    return Math.max(0, w - 1);
+  }
+
+  /** Word-wraps raw lines like DialogueText.wrap (Java plugin); returns every wrapped line. */
+  function wrapGlyphLines(rawLines, maxPx) {
+    const out = [];
+    for (const raw of rawLines) {
+      const line = parseRich(raw);
+      if (!line.length) { out.push([]); continue; }
+      let cur = [];
+      let i = 0;
+      while (i < line.length) {
+        let j = i;
+        if (line[j].ch === ' ') j++;
+        while (j < line.length && line[j].ch !== ' ') j++;
+        const word = line.slice(i, j);
+        const cand = cur.concat(word);
+        if (cur.length && glyphWidth(cand) > maxPx) {
+          out.push(cur);
+          cur = word.filter((g, k) => !(k === 0 && g.ch === ' '));
+        } else {
+          cur = cand;
+        }
+        // a single word wider than the line (e.g. "aaaaaaaa…") is broken between characters
+        while (cur.length > 1 && glyphWidth(cur) > maxPx) {
+          let k = 1;
+          while (k < cur.length && glyphWidth(cur.slice(0, k + 1)) <= maxPx) k++;
+          out.push(cur.slice(0, k));
+          cur = cur.slice(k);
+        }
+        i = j;
+      }
+      if (cur.length) out.push(cur);
+    }
+    return out;
+  }
+
+  /** Note under "What the NPC says" when the page is longer than one box (KaizerCore shows it in parts). */
+  function updateFitWarning() {
+    const box = $('#dlg-fit-warn');
+    if (!box) return;
+    const p = currentPage();
+    const n = wrapGlyphLines(p.lines || [], BOX_WRAP_PX.java).length;
+    const parts = Math.ceil(n / BOX_MAX_LINES);
+    box.hidden = n <= BOX_MAX_LINES;
+    if (n > BOX_MAX_LINES) {
+      $('#dlg-fit-msg').textContent = `Long text: ${n} lines → shown in ${parts} parts in game (players click to continue; `
+        + `choices appear after the last part). Placeholders like %player_name% can change the length.`;
+    }
+  }
+
+  /** Play mode: click the box like a player (finish typing → next part → next page / end). */
+  function advancePreview() {
+    if (typeTimer) { clearInterval(typeTimer); typeTimer = null; renderPreview(false); return; }
+    const p = currentPage();
+    if (previewPart < previewPartCount - 1) {
+      previewPart++;
+      renderPreview(true);
+      setStatus(`Part ${previewPart + 1}/${previewPartCount}`);
+      return;
+    }
+    if (overrideReply || (p.answers || []).length) { setStatus(overrideReply ? 'Dialogue ended (Space to replay)' : 'Pick a choice'); return; }
+    if (p.goto && proj.pages.some(x => x.id === p.goto)) { openPageById(p.goto); setStatus(`Continued → page "${p.goto}"`); return; }
+    setStatus('Dialogue ended (Space to replay)');
+  }
+
+  /** Keeps the first 4 wrapped lines here and moves the rest to new page(s) right after this one. */
+  function splitOverflow() {
+    finishInPlace();
+    const p = currentPage();
+    const wrapped = wrapGlyphLines(p.lines || [], BOX_WRAP_PX.java);
+    if (wrapped.length <= BOX_MAX_LINES) return;
+    const chunks = [];
+    for (let i = 0; i < wrapped.length; i += BOX_MAX_LINES) chunks.push(wrapped.slice(i, i + BOX_MAX_LINES).map(serializeLine));
+    const tailAnswers = p.answers || [];
+    const tailGoto = p.goto || '';
+    p.lines = chunks[0];
+    let prev = p;
+    let insertAt = activePageIdx + 1;
+    const used = new Set(proj.pages.map(x => x.id));
+    for (let c = 1; c < chunks.length; c++) {
+      let id = `${p.id || 'page'}_${c + 1}`;
+      let n = c + 1;
+      while (used.has(id)) id = `${p.id || 'page'}_${++n}`;
+      used.add(id);
+      const pg = { id, speaker: p.speaker || '', lines: chunks[c], goto: '', preActions: [], postActions: [], exitActions: [], answers: [] };
+      proj.pages.splice(insertAt++, 0, pg);
+      prev.goto = id;
+      prev.answers = [];
+      prev = pg;
+    }
+    // the choices / next page of the original page now belong to the last part
+    prev.answers = tailAnswers;
+    prev.goto = tailAnswers.length ? '' : tailGoto;
+    renderPageList();
+    syncPageInputs();
+    renderPreview(true);
+    saveLocal();
+    setStatus(`Split into ${chunks.length} pages · each part fits the box · choices moved to the last part`);
+  }
+
+  /* ───────────── Page links: targets, broken links, reachability ───────────── */
+  function pageOutLinks(p) {
+    const out = [];
+    if ((p.answers || []).length) {
+      p.answers.forEach((a, ai) => { if (a.goto) out.push({ kind: 'ans', ai, target: a.goto }); });
+    } else if (p.goto) {
+      out.push({ kind: 'goto', target: p.goto });
+    }
+    return out;
+  }
+
+  function linkInfo() {
+    const byId = new Map(proj.pages.map((p, i) => [p.id, i]));
+    const incoming = proj.pages.map(() => 0);
+    const broken = proj.pages.map(() => 0);
+    proj.pages.forEach((p, i) => {
+      for (const l of pageOutLinks(p)) {
+        if (byId.has(l.target)) incoming[byId.get(l.target)]++;
+        else broken[i]++;
+      }
+    });
+    const reach = proj.pages.map(() => false);
+    const queue = proj.pages.length ? [0] : [];
+    if (queue.length) reach[0] = true;
+    while (queue.length) {
+      const i = queue.shift();
+      for (const l of pageOutLinks(proj.pages[i])) {
+        const j = byId.get(l.target);
+        if (j != null && !reach[j]) { reach[j] = true; queue.push(j); }
+      }
+    }
+    const dupes = new Set(proj.pages.map(p => p.id).filter((id, i, arr) => arr.indexOf(id) !== i));
+    return { byId, incoming, broken, reach, dupes };
+  }
+
+  function selectPage(idx) {
+    if (idx < 0 || idx >= proj.pages.length) return;
+    activePageIdx = idx;
+    previewPart = 0;
+    selectedAnsIdx = 0;
+    overrideReply = null;
+    renderPageList();
+    syncPageInputs();
+    renderPreview(true);
+    saveLocal();
+  }
+
+  function openPageById(id) {
+    const idx = proj.pages.findIndex(p => p.id === id);
+    if (idx < 0) { setStatus(id ? `Page "${id}" does not exist.` : 'No target page selected.'); return; }
+    selectPage(idx);
+  }
+
+  /** Renaming a page keeps every choice / next-page link (and its Flow position) pointing at it. */
+  function renamePageRefs(oldId, newId) {
+    if (!oldId || oldId === newId) return;
+    if (proj.pages.filter(p => p.id === oldId).length > 1) return;
+    for (const pg of proj.pages) {
+      if (pg.goto === oldId) pg.goto = newId;
+      for (const a of pg.answers || []) if (a.goto === oldId) a.goto = newId;
+    }
+    const pos = proj.flow?.pos;
+    if (pos && pos[oldId] && !pos[newId]) { pos[newId] = pos[oldId]; delete pos[oldId]; }
+  }
+
   function renderPageList() {
     const list = $('#dlg-page-list');
     list.innerHTML = '';
+    const info = linkInfo();
     proj.pages.forEach((p, idx) => {
       const li = document.createElement('li');
-      li.className = 'dlg-page-item' + (idx === activePageIdx ? ' active' : '');
+      const unreachable = !info.reach[idx];
+      li.className = 'dlg-page-item' + (idx === activePageIdx ? ' active' : '') + (unreachable ? ' unreachable' : '');
       const ansN = (p.answers || []).length;
-      const meta = ansN ? `${ansN} choice${ansN > 1 ? 's' : ''}` : (p.goto ? `→ ${p.goto}` : 'End');
+      let meta = ansN ? `${ansN} choice${ansN > 1 ? 's' : ''}` : (p.goto ? `→ ${p.goto}` : 'End');
+      if (unreachable) meta += ' · not linked';
+      const warn = info.broken[idx] ? `${info.broken[idx]} broken link${info.broken[idx] > 1 ? 's' : ''}`
+        : (info.dupes.has(p.id) ? 'Duplicate page ID' : (!p.id ? 'Missing page ID' : ''));
       li.innerHTML = `
         <span class="dlg-page-num">${idx + 1}</span>
         <div class="dlg-page-info">
-          <span class="dlg-page-id">${escHtml(p.id || `page_${idx + 1}`)}</span>
-          <span class="dlg-page-sub">${escHtml(meta)}</span>
-        </div>`;
-      li.addEventListener('click', () => {
-        activePageIdx = idx;
-        selectedAnsIdx = 0;
-        overrideReply = null;
-        renderPageList();
-        syncPageInputs();
-        renderPreview(true);
-        saveLocal();
-      });
+          <span class="dlg-page-id"></span>
+          <span class="dlg-page-sub"></span>
+        </div>
+        ${idx === 0 ? '<span class="dlg-page-tag start" title="First page — where /kcore dlg start begins">Start</span>' : ''}
+        ${warn ? '<span class="dlg-page-tag warn">!</span>' : ''}`;
+      li.querySelector('.dlg-page-id').textContent = p.id || `page_${idx + 1}`;
+      li.querySelector('.dlg-page-sub').textContent = meta;
+      const tip = [stripColorTags((p.lines || [])[0] || '')];
+      if (info.incoming[idx]) tip.push(`${info.incoming[idx]} link(s) point here`);
+      if (warn) tip.push(`⚠ ${warn}`);
+      li.title = tip.filter(Boolean).join('\n');
+      li.addEventListener('click', () => selectPage(idx));
       list.appendChild(li);
     });
+    renderFlowIfOpen();
   }
 
   /* ───────────── Right Dock: Page Tab (Easy-Use Flow) ───────────── */
@@ -350,10 +654,11 @@
 
   function syncPageInputs() {
     const p = currentPage();
+    idRenameFrom = null;
     $('#dlg-prop-page-title').textContent = p.id || '(no id)';
     $('#inp-page-id').value = p.id || '';
     $('#inp-page-speaker').value = p.speaker || '';
-    $('#inp-page-speaker').placeholder = proj.speaker ? `Default (${proj.speaker})` : 'Default NPC name';
+    $('#inp-page-speaker').setAttribute('data-placeholder', proj.speaker ? `Default (${stripColorTags(proj.speaker)})` : 'Default NPC name');
     $('#inp-page-lines').value = (p.lines || []).join('\n');
     $('#inp-page-pre').value = (p.preActions || []).join('\n');
     $('#inp-page-post').value = (p.postActions || []).join('\n');
@@ -388,7 +693,7 @@
         <div class="dlg-ans-body">
           <div class="dlg-field">
             <label>Choice text</label>
-            <input type="text" class="a-text" placeholder="e.g. Yes, I accept!" />
+            <div class="a-text" data-placeholder="e.g. Yes, I accept!" data-rich-name="Choice ${idx + 1} text"></div>
           </div>
           <div class="dlg-field">
             <label>When clicked</label>
@@ -400,11 +705,14 @@
           </div>
           <div class="dlg-field a-goto-wrap">
             <label>Target page</label>
-            <select class="a-goto-sel"></select>
+            <div class="dlg-sel-row">
+              <select class="a-goto-sel"></select>
+              <button type="button" class="icon-btn small a-goto-open" title="Open target page"><svg><use href="#d-arrow"/></svg></button>
+            </div>
           </div>
           <div class="dlg-field a-reply-wrap">
             <label>Reply text</label>
-            <textarea class="a-reply" rows="2" placeholder="Farewell, traveler!"></textarea>
+            <div class="a-reply" data-placeholder="Farewell, traveler!" data-rich-name="Choice ${idx + 1} reply"></div>
           </div>
           <details class="dlg-adv">
             <summary>Actions &amp; Condition (Optional)</summary>
@@ -428,7 +736,9 @@
         </div>`;
 
       const label = card.querySelector('.dlg-ans-label');
-      label.textContent = a.text || `Choice ${idx + 1}`;
+      label.textContent = stripColorTags(a.text) || `Choice ${idx + 1}`;
+      makeRichEditor(card.querySelector('.a-text'), { multiline: false });
+      makeRichEditor(card.querySelector('.a-reply'), { multiline: true });
       card.querySelector('.a-text').value = a.text || '';
       const modeSel = card.querySelector('.a-mode');
       modeSel.value = actType;
@@ -461,8 +771,9 @@
 
       card.querySelector('.a-text').addEventListener('input', (e) => {
         a.text = e.target.value;
-        label.textContent = a.text || `Choice ${idx + 1}`;
+        label.textContent = stripColorTags(a.text) || `Choice ${idx + 1}`;
         renderPreview(false);
+        renderFlowIfOpen();
         saveLocal();
       });
 
@@ -502,7 +813,8 @@
         saveLocal();
       });
 
-      card.querySelector('.a-reply').addEventListener('input', (e) => { a.reply = splitLines(e.target.value); saveLocal(); });
+      card.querySelector('.a-goto-open').addEventListener('click', () => openPageById(a.goto));
+      card.querySelector('.a-reply').addEventListener('input', (e) => { a.reply = splitLines(e.target.value); renderFlowIfOpen(); saveLocal(); });
       card.querySelector('.a-cond').addEventListener('input', (e) => { a.condition = e.target.value; saveLocal(); });
       const actsEl = card.querySelector('.a-acts');
       actsEl.addEventListener('input', (e) => { a.actions = splitLines(e.target.value); saveLocal(); });
@@ -525,7 +837,6 @@
     const t = activeThemeObj();
     $('#dlg-id').value = proj.id || 'kingdom_demo';
     $('#dlg-ns').value = proj.namespace || 'kzdlg';
-    $('#dlg-platform').value = proj.geyserPlatform || 'spigot';
 
     $('#dlg-active-tpl-name').textContent = t.name;
     $('#dlg-active-tpl-id').textContent = t.id;
@@ -593,17 +904,43 @@
     $('#prev-nameplate').classList.toggle('no-art', !npSrc);
     $('#prev-portrait').style.display = showPortrait ? 'flex' : 'none';
     $('#prev-nameplate').style.display = proj.settings.showName ? 'flex' : 'none';
-    $('#prev-speaker-text').textContent = speaker;
-    $('#prev-speaker-text').style.color = proj.colors.name || t.nameColor;
+    if (inPlaceEl !== $('#prev-speaker-text')) setRich($('#prev-speaker-text'), speaker, proj.colors.name || t.nameColor);
 
-    const fullText = (overrideReply || p.lines || []).map(stripColorTags).join('\n');
+    const srcLines = (overrideReply || p.lines || []).map(String);
+    const bodyCol = proj.colors.dialogue || t.textColor;
     const bodyEl = $('#prev-body-text');
-    bodyEl.style.color = proj.colors.dialogue || t.textColor;
+    bodyEl.style.color = bodyCol;
+    // Wrap exactly like KaizerCore (186 px, Minecraft widths); long text = several 4-line parts, click to continue
+    const wrapped = wrapGlyphLines(srcLines, BOX_WRAP_PX.java);
+    previewPartCount = Math.max(1, Math.ceil(wrapped.length / BOX_MAX_LINES));
+    if (previewPart >= previewPartCount) previewPart = previewPartCount - 1;
+    const lastPart = previewPart === previewPartCount - 1;
+    const shownGlyphs = [];
+    wrapped.slice(previewPart * BOX_MAX_LINES, previewPart * BOX_MAX_LINES + BOX_MAX_LINES)
+      .forEach((l, i) => { if (i) shownGlyphs.push(NL()); shownGlyphs.push(...l); });
+    const totalVisible = shownGlyphs.filter(g => g.ch !== '\n').length;
+    const showTyped = (n) => {
+      if (inPlaceEl === bodyEl) return;
+      const out = [];
+      let k = 0;
+      for (const g of shownGlyphs) {
+        if (g.ch === '\n') { out.push(g); continue; }
+        if (k >= n) break;
+        out.push(g);
+        k++;
+      }
+      renderGlyphsInto(bodyEl, out, bodyCol);
+      bodyEl.classList.toggle('has-parts', previewPartCount > 1);
+      bodyEl.dataset.part = previewPartCount > 1
+        ? `Part ${previewPart + 1}/${previewPartCount}${lastPart ? '' : ' · click to continue ▶'}` : '';
+    };
+    updateFitWarning();
 
     const answersEl = $('#prev-answers');
-    answersEl.innerHTML = '';
-    const showAnswers = !overrideReply && (p.answers || []).length > 0 && previewMode !== 'bedrock-hud';
-    if (showAnswers) {
+    const editingAnswer = !!(inPlaceEl && answersEl.contains(inPlaceEl));
+    if (!editingAnswer) answersEl.innerHTML = '';
+    const showAnswers = !overrideReply && lastPart && (p.answers || []).length > 0 && previewMode !== 'bedrock-hud';
+    if (showAnswers && !editingAnswer) {
       const boxImg = document.createElement('img');
       boxImg.className = 'ans-panel-bg';
       setImg(boxImg, ansSrc);
@@ -613,26 +950,41 @@
       (p.answers || []).forEach((a, idx) => {
         const btn = document.createElement('div');
         btn.className = 'mc-ans-btn' + (idx === selectedAnsIdx ? ' selected' : '');
+        btn.dataset.ai = String(idx);
         const prefix = proj.settings.answerNumbers ? `${idx + 1}. ` : '';
         btn.innerHTML = `
           ${handSrc ? '<img class="ans-hand" alt="" />' : ''}
-          <span class="ans-txt" style="color:${idx === selectedAnsIdx ? (proj.colors.selected || t.accent) : (proj.colors.answer || t.textColor)}">${escHtml(prefix + (a.text || ''))}</span>`;
+          <span class="ans-txt"><span class="ans-num"></span><span class="ans-label"></span></span>`;
         if (handSrc) setImg(btn.querySelector('.ans-hand'), handSrc);
+        const paintAns = (sel) => {
+          const col = sel ? (proj.colors.selected || t.accent) : (proj.colors.answer || t.textColor);
+          const num = btn.querySelector('.ans-num');
+          num.textContent = prefix;
+          num.style.color = col;
+          const lbl = btn.querySelector('.ans-label');
+          if (lbl === inPlaceEl) return;
+          // only recolour on hover: replacing the nodes under the mouse would swallow the click
+          if (lbl._txt !== (a.text || '')) { setRich(lbl, a.text || '', col); lbl._txt = a.text || ''; }
+          else lbl.querySelectorAll('span[data-def]').forEach(s => { s.style.color = col; });
+        };
+        btn._paint = paintAns;
+        paintAns(idx === selectedAnsIdx);
         btn.addEventListener('mouseenter', () => {
           selectedAnsIdx = idx;
           answersEl.querySelectorAll('.mc-ans-btn').forEach((el, j) => {
             el.classList.toggle('selected', j === idx);
-            const sp = el.querySelector('.ans-txt');
-            if (sp) sp.style.color = j === idx ? (proj.colors.selected || t.accent) : (proj.colors.answer || t.textColor);
+            if (el._paint) el._paint(j === idx);
           });
         });
-        btn.addEventListener('click', () => triggerAnswer(a));
+        btn.addEventListener('click', () => { if (previewInteract === 'test') triggerAnswer(a); });
         answersEl.appendChild(btn);
       });
     }
 
     const hintEl = $('#prev-footer-hint');
-    if (previewMode === 'bedrock-hud') {
+    if (!lastPart) {
+      hintEl.textContent = previewMode === 'java' ? 'Click to continue ▶ · Sneak to exit' : '[Tap / Click to continue ▶]';
+    } else if (previewMode === 'bedrock-hud') {
       hintEl.textContent = (p.answers || []).length ? 'Typing complete → opens Bedrock choice form' : 'Tap / Right-Click to continue';
     } else if (previewMode === 'bedrock-form') {
       hintEl.textContent = 'Bedrock bottom form · tap a choice';
@@ -642,19 +994,20 @@
 
     if (animate && previewMode !== 'bedrock-form') {
       let i = 0;
-      bodyEl.textContent = '';
+      showTyped(0);
       const ms = Math.max(18, (proj.settings.typingSpeed || 1) * 32);
       typeTimer = setInterval(() => {
         i++;
-        bodyEl.textContent = fullText.slice(0, i);
-        if (i >= fullText.length) { clearInterval(typeTimer); typeTimer = null; }
+        showTyped(i);
+        if (i >= totalVisible) { clearInterval(typeTimer); typeTimer = null; }
       }, ms);
     } else {
-      bodyEl.textContent = fullText;
+      showTyped(totalVisible);
     }
   }
 
   function triggerAnswer(ans) {
+    previewPart = 0;
     if (ans.goto) {
       const idx = proj.pages.findIndex(x => x.id === ans.goto);
       if (idx >= 0) {
@@ -678,6 +1031,876 @@
     setStatus('Dialogue ended (press Space to replay)');
   }
 
+  /* ───────────── Flow view: page map, drag a port onto a page to link it ───────────── */
+  let centerView = 'preview';
+  const FLOW_COL_W = 250, FLOW_NODE_W = 200;
+
+  function flowPos() {
+    proj.flow = proj.flow || {};
+    proj.flow.pos = proj.flow.pos || {};
+    return proj.flow.pos;
+  }
+
+  function estNodeH(p) { return 64 + Math.max(1, (p.answers || []).length) * 22; }
+
+  /** Columns by link depth from the start page; pages nobody links to go in a last column. */
+  function autoLayout(force) {
+    const pos = flowPos();
+    const info = linkInfo();
+    const depth = proj.pages.map(() => -1);
+    if (proj.pages.length) depth[0] = 0;
+    const q = proj.pages.length ? [0] : [];
+    while (q.length) {
+      const i = q.shift();
+      for (const l of pageOutLinks(proj.pages[i])) {
+        const j = info.byId.get(l.target);
+        if (j != null && depth[j] < 0) { depth[j] = depth[i] + 1; q.push(j); }
+      }
+    }
+    const maxD = Math.max(0, ...depth);
+    const colY = {};
+    delete pos[''];
+    proj.pages.forEach((p, i) => {
+      if (!p.id || (!force && pos[p.id])) return;
+      const d = depth[i] < 0 ? maxD + 1 : depth[i];
+      const y = colY[d] ?? 70;
+      pos[p.id] = { x: 60 + d * FLOW_COL_W, y };
+      colY[d] = y + estNodeH(p) + 26;
+    });
+  }
+
+  function setCenterView(v) {
+    centerView = v;
+    $$('#dlg-center-view [data-cview]').forEach(b => b.classList.toggle('active', b.dataset.cview === v));
+    $('.dlg-pasteboard').hidden = v !== 'preview';
+    $('#dlg-flow').hidden = v !== 'flow';
+    $('#dlg-preview-modes').hidden = v !== 'preview';
+    $('#dlg-doc-meta').textContent = v === 'flow' ? 'Page Flow' : (MODE_META[previewMode] || '');
+    try { localStorage.setItem('kz_dlg_center_view', v); } catch {}
+    if (v === 'flow') renderFlow();
+  }
+
+  function renderFlowIfOpen() { if (centerView === 'flow') renderFlow(); }
+
+  function renderFlow() {
+    const nodesEl = $('#dlg-flow-nodes');
+    const canvas = $('#dlg-flow-canvas');
+    if (!nodesEl || !canvas) return;
+    autoLayout(false);
+    const pos = flowPos();
+    const info = linkInfo();
+    nodesEl.innerHTML = '';
+    let maxX = 0, maxY = 0;
+
+    proj.pages.forEach((p, idx) => {
+      const at = pos[p.id] || { x: 30, y: 30 };
+      const node = document.createElement('div');
+      node.className = 'dlg-fnode' + (idx === activePageIdx ? ' active' : '') + (idx === 0 ? ' start' : '') + (!info.reach[idx] ? ' unreachable' : '');
+      node.style.left = `${at.x}px`;
+      node.style.top = `${at.y}px`;
+      node.dataset.idx = String(idx);
+      node.innerHTML = `
+        <div class="dlg-fnode-head">
+          <span class="dlg-page-num">${idx + 1}</span>
+          <span class="dlg-fnode-id"></span>
+          ${idx === 0 ? '<span class="dlg-page-tag start">Start</span>' : ''}
+        </div>
+        <div class="dlg-fnode-text"></div>
+        <div class="dlg-fnode-outs"></div>`;
+      node.querySelector('.dlg-fnode-id').textContent = p.id || `page_${idx + 1}`;
+      setRich(node.querySelector('.dlg-fnode-text'), stripColorTags((p.lines || [])[0] || '') ? (p.lines || [])[0] : '(empty)', '#cfcfcf');
+      const outs = node.querySelector('.dlg-fnode-outs');
+      const addRow = (label, kind, ai, target, cls) => {
+        const row = document.createElement('div');
+        row.className = 'dlg-fport-row ' + (cls || '');
+        row.innerHTML = '<span class="dlg-fport-label"></span><span class="dlg-fport" title="Drag onto a page to link · right-click to unlink"></span>';
+        setRich(row.querySelector('.dlg-fport-label'), label, '');
+        const port = row.querySelector('.dlg-fport');
+        port.dataset.kind = kind;
+        port.dataset.page = String(idx);
+        if (ai != null) port.dataset.ai = String(ai);
+        if (target) {
+          port.dataset.target = target;
+          port.classList.add(info.byId.has(target) ? 'linked' : 'broken');
+        }
+        outs.appendChild(row);
+      };
+      if ((p.answers || []).length) {
+        p.answers.forEach((a, ai) => {
+          const tail = a.goto ? '' : ((a.reply && a.reply.length) ? ' (reply)' : ' (close)');
+          addRow(`${ai + 1}. ${a.text || 'Choice'}${tail}`, 'ans', ai, a.goto, '');
+        });
+      } else {
+        addRow(p.goto ? 'Next page' : 'End — drag to link', 'goto', null, p.goto, p.goto ? '' : 'end');
+      }
+      nodesEl.appendChild(node);
+      maxX = Math.max(maxX, at.x + FLOW_NODE_W);
+      maxY = Math.max(maxY, at.y + estNodeH(p));
+    });
+
+    canvas.style.width = `${maxX + 320}px`;
+    canvas.style.height = `${maxY + 240}px`;
+    drawFlowEdges();
+  }
+
+  function portPoint(port, canvasRect) {
+    const r = port.getBoundingClientRect();
+    return { x: r.left + r.width / 2 - canvasRect.left, y: r.top + r.height / 2 - canvasRect.top };
+  }
+
+  function edgePath(a, b) {
+    if (b.x < a.x + 30) {
+      // link back to an earlier page: arc over the top instead of cutting through the cards
+      const lift = Math.max(6, Math.min(a.y, b.y) - 50);
+      const inX = Math.max(4, b.x - 60);
+      return `M${a.x},${a.y} C${a.x + 90},${a.y} ${a.x + 90},${lift} ${(a.x + b.x) / 2},${lift} S${inX},${b.y} ${b.x},${b.y}`;
+    }
+    const dx = Math.max(40, Math.abs(b.x - a.x) / 2);
+    return `M${a.x},${a.y} C${a.x + dx},${a.y} ${b.x - dx},${b.y} ${b.x},${b.y}`;
+  }
+
+  function drawFlowEdges(temp) {
+    const svg = $('#dlg-flow-edges');
+    const canvas = $('#dlg-flow-canvas');
+    const cr = canvas.getBoundingClientRect();
+    svg.setAttribute('width', canvas.style.width);
+    svg.setAttribute('height', canvas.style.height);
+    const nodes = $$('#dlg-flow-nodes .dlg-fnode');
+    const idToNode = new Map(nodes.map(n => [proj.pages[+n.dataset.idx]?.id, n]));
+    let html = '<defs>'
+      + '<marker id="dlg-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6aa9ef"/></marker>'
+      + '<marker id="dlg-arrow-sel" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f5c542"/></marker>'
+      + '</defs>';
+    let selPath = null;
+    $$('#dlg-flow-nodes .dlg-fport.linked').forEach(port => {
+      const tgt = idToNode.get(port.dataset.target);
+      if (!tgt) return;
+      const a = portPoint(port, cr);
+      const tr = tgt.getBoundingClientRect();
+      const b = { x: tr.left - cr.left - 2, y: tr.top - cr.top + 15 };
+      const key = edgeKey(+port.dataset.page, port.dataset.kind, port.dataset.ai);
+      const isSel = selectedEdge === key;
+      const active = +port.dataset.page === activePageIdx;
+      const d = edgePath(a, b);
+      html += `<path class="dlg-fedge${active ? ' active' : ''}${isSel ? ' selected' : ''}" d="${d}" marker-end="url(#${isSel ? 'dlg-arrow-sel' : 'dlg-arrow'})"/>`;
+      // wide invisible stroke so the line is easy to click
+      html += `<path class="dlg-fedge-hit" d="${d}" data-edge="${key}"><title>Click to select · Delete to remove this link</title></path>`;
+      if (isSel) selPath = d;
+    });
+    if (temp) html += `<path class="dlg-fedge temp" d="${edgePath(temp.a, temp.b)}"/>`;
+    svg.innerHTML = html;
+
+    // ✕ button at the middle of the selected link
+    const del = $('#dlg-flow-edge-del');
+    if (del) {
+      if (selPath && !temp) {
+        const probe = svg.querySelector(`.dlg-fedge-hit[data-edge="${selectedEdge}"]`);
+        const mid = probe.getPointAtLength(probe.getTotalLength() / 2);
+        del.style.left = `${mid.x}px`;
+        del.style.top = `${mid.y}px`;
+        del.hidden = false;
+      } else {
+        del.hidden = true;
+        if (!selPath) selectedEdge = null;
+      }
+    }
+  }
+
+  let selectedEdge = null;
+  const edgeKey = (page, kind, ai) => `${page}:${kind}:${ai ?? ''}`;
+
+  function deleteSelectedEdge() {
+    if (!selectedEdge) return false;
+    const [page, kind, ai] = selectedEdge.split(':');
+    const p = proj.pages[+page];
+    const from = p?.id;
+    const to = kind === 'ans' ? p?.answers?.[+ai]?.goto : p?.goto;
+    selectedEdge = null;
+    setPortTarget(+page, kind, ai === '' ? null : +ai, '');
+    setStatus(`Removed link "${from}" → "${to}"`);
+    return true;
+  }
+
+  /** Point a port (choice or next-page) at a page id ('' = unlink). */
+  function setPortTarget(pageIdx, kind, ai, targetId) {
+    const p = proj.pages[pageIdx];
+    if (!p) return;
+    if (kind === 'ans') {
+      const a = p.answers?.[ai];
+      if (!a) return;
+      a.goto = targetId;
+      if (targetId) a.reply = [];
+    } else {
+      p.goto = targetId;
+      if (targetId) p.answers = [];
+    }
+    renderPageList();
+    if (pageIdx === activePageIdx) syncPageInputs();
+    renderPreview(false);
+    saveLocal();
+  }
+
+  function bindFlow() {
+    const wrap = $('#dlg-flow');
+    const canvas = $('#dlg-flow-canvas');
+    let drag = null;
+
+    canvas.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      if (e.target.closest('#dlg-flow-edge-del')) return;
+      const hit = e.target.closest('.dlg-fedge-hit');
+      if (hit) {
+        e.preventDefault();
+        selectedEdge = hit.dataset.edge;
+        drawFlowEdges();
+        setStatus('Link selected · press Delete or click ✕ to remove it');
+        return;
+      }
+      if (selectedEdge) { selectedEdge = null; drawFlowEdges(); }
+      const port = e.target.closest('.dlg-fport');
+      const node = e.target.closest('.dlg-fnode');
+      if (port) {
+        e.preventDefault();
+        drag = { type: 'link', port };
+        return;
+      }
+      if (node) {
+        e.preventDefault();
+        const idx = +node.dataset.idx;
+        const at = flowPos()[proj.pages[idx].id] || { x: 0, y: 0 };
+        drag = { type: 'node', node, idx, sx: e.clientX, sy: e.clientY, ox: at.x, oy: at.y, moved: false };
+      }
+    });
+
+    document.addEventListener('mousemove', (e) => {
+      if (!drag) return;
+      if (drag.type === 'node') {
+        const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+        if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+        if (!drag.moved) return;
+        const x = Math.max(0, Math.round(drag.ox + dx)), y = Math.max(0, Math.round(drag.oy + dy));
+        drag.node.style.left = `${x}px`;
+        drag.node.style.top = `${y}px`;
+        flowPos()[proj.pages[drag.idx].id] = { x, y };
+        drawFlowEdges();
+      } else {
+        const cr = canvas.getBoundingClientRect();
+        drawFlowEdges({ a: portPoint(drag.port, cr), b: { x: e.clientX - cr.left, y: e.clientY - cr.top } });
+        $$('.dlg-fnode.drop').forEach(n => n.classList.remove('drop'));
+        document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.dlg-fnode')?.classList.add('drop');
+      }
+    });
+
+    document.addEventListener('mouseup', (e) => {
+      if (!drag) return;
+      const d = drag;
+      drag = null;
+      $$('.dlg-fnode.drop').forEach(n => n.classList.remove('drop'));
+      if (d.type === 'node') {
+        if (!d.moved) selectPage(d.idx);
+        else { saveLocal(); renderFlow(); }
+        return;
+      }
+      const port = d.port;
+      const from = +port.dataset.page;
+      const ai = port.dataset.ai != null ? +port.dataset.ai : null;
+      const hit = document.elementFromPoint(e.clientX, e.clientY);
+      const targetNode = hit?.closest?.('.dlg-fnode');
+      if (targetNode) {
+        const target = proj.pages[+targetNode.dataset.idx];
+        setPortTarget(from, port.dataset.kind, ai, target.id);
+        setStatus(`Linked "${proj.pages[from].id}" → "${target.id}"`);
+      } else if (hit && canvas.contains(hit)) {
+        // dropped on empty canvas: create a new page there and link to it
+        const cr = canvas.getBoundingClientRect();
+        const id = createQuickPage();
+        flowPos()[id] = { x: Math.round(e.clientX - cr.left), y: Math.max(0, Math.round(e.clientY - cr.top - 15)) };
+        setPortTarget(from, port.dataset.kind, ai, id);
+        setStatus(`Created page "${id}" and linked it`);
+      } else {
+        drawFlowEdges();
+      }
+    });
+
+    canvas.addEventListener('contextmenu', (e) => {
+      const port = e.target.closest('.dlg-fport');
+      if (!port || !port.dataset.target) return;
+      e.preventDefault();
+      setPortTarget(+port.dataset.page, port.dataset.kind, port.dataset.ai != null ? +port.dataset.ai : null, '');
+      setStatus('Link removed');
+    });
+
+    $('#dlg-flow-edge-del').addEventListener('click', () => deleteSelectedEdge());
+    document.addEventListener('keydown', (e) => {
+      if (centerView !== 'flow' || !selectedEdge) return;
+      if (document.activeElement?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
+      if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelectedEdge(); }
+      else if (e.key === 'Escape') { selectedEdge = null; drawFlowEdges(); }
+    });
+
+    $('#btn-flow-layout').addEventListener('click', () => { autoLayout(true); renderFlow(); saveLocal(); setStatus('Pages arranged by link order'); });
+    $('#dlg-center-view').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-cview]');
+      if (b) setCenterView(b.dataset.cview);
+    });
+    if (window.ResizeObserver) new ResizeObserver(() => { if (centerView === 'flow') drawFlowEdges(); }).observe(wrap);
+  }
+
+  function makeStartPage() {
+    if (activePageIdx === 0) { setStatus('This page is already the start page.'); return; }
+    const [p] = proj.pages.splice(activePageIdx, 1);
+    proj.pages.unshift(p);
+    activePageIdx = 0;
+    renderPageList();
+    syncPageInputs();
+    saveLocal();
+    setStatus(`"${p.id}" is now the start page`);
+  }
+
+  /* ───────────── WYSIWYG rich text editors ─────────────
+     Fields show colours instead of raw codes. The stored value is still plain "&#RRGGBB…" text
+     (lines joined by '\n'), so export, YAML and the KaizerCore runtime are unchanged. */
+  let richTarget = null;
+  let showCodes = false;
+  let inPlaceEl = null;
+  const NL = () => ({ ch: '\n', rgb: null, deco: 0 });
+  const RICH_LABELS = { 'inp-page-lines': 'NPC text', 'inp-page-speaker': 'Speaker', 'inp-speaker': 'Default NPC name',
+    'prev-body-text': 'NPC text (preview)', 'prev-speaker-text': 'Speaker (preview)' };
+
+  function valueToGlyphs(value) {
+    const out = [];
+    String(value ?? '').split('\n').forEach((line, i) => { if (i) out.push(NL()); out.push(...parseRich(line)); });
+    return out;
+  }
+  const plainGlyphs = (v) => [...String(v ?? '')].map(ch => ch === '\n' ? NL() : { ch, rgb: null, deco: 0 });
+
+  /** Glyphs of one line → shortest code string (&#RRGGBB + &l &o &n &m, &r back to default). */
+  function serializeLine(glyphs) {
+    let out = '', rgb = null, deco = 0;
+    for (const g of glyphs) {
+      if (g.rgb !== rgb || (deco & ~g.deco)) {
+        out += g.rgb ? `&#${g.rgb.slice(1)}` : '&r';
+        rgb = g.rgb;
+        deco = 0;
+      }
+      const add = g.deco & ~deco;
+      if (add & D_BOLD) out += '&l';
+      if (add & D_ITALIC) out += '&o';
+      if (add & D_UNDER) out += '&n';
+      if (add & D_STRIKE) out += '&m';
+      deco = g.deco;
+      out += g.ch;
+    }
+    return out;
+  }
+
+  function glyphsToValue(glyphs) {
+    const lines = [[]];
+    for (const g of glyphs) { if (g.ch === '\n') lines.push([]); else lines[lines.length - 1].push(g); }
+    return lines.map(serializeLine).join('\n');
+  }
+
+  function styleSpan(span, g, defColor) {
+    span.style.color = g.rgb || defColor || '';
+    if (g.deco & D_BOLD) span.style.fontWeight = '700';
+    if (g.deco & D_ITALIC) span.style.fontStyle = 'italic';
+    const dec = [(g.deco & D_UNDER) && 'underline', (g.deco & D_STRIKE) && 'line-through'].filter(Boolean).join(' ');
+    if (dec) span.style.textDecoration = dec;
+  }
+
+  function renderGlyphsInto(el, glyphs, defColor) {
+    el.textContent = '';
+    let span = null, key = null, buf = '';
+    const flush = () => { if (span) span.textContent = buf; buf = ''; };
+    for (const g of glyphs) {
+      if (g.ch === '\n') { flush(); span = null; el.appendChild(document.createElement('br')); continue; }
+      const k = `${g.rgb}|${g.deco}`;
+      if (!span || k !== key) {
+        flush();
+        span = document.createElement('span');
+        span.dataset.rgb = g.rgb || '';
+        span.dataset.deco = String(g.deco);
+        styleSpan(span, g, defColor);
+        el.appendChild(span);
+        key = k;
+      }
+      buf += g.ch;
+    }
+    flush();
+    // a trailing line break needs a second <br> to be visible (same as the browser does)
+    if (glyphs.length && glyphs[glyphs.length - 1].ch === '\n') el.appendChild(document.createElement('br'));
+  }
+
+  /** DOM → glyphs. Style comes from the nearest span carrying data-rgb / data-deco. */
+  function readGlyphs(root) {
+    const out = [];
+    const walk = (node, rgb, deco) => {
+      for (const c of node.childNodes) {
+        if (c.nodeType === 3) {
+          for (const ch of c.data) out.push(ch === '\n' ? NL() : { ch: ch === ' ' ? ' ' : ch, rgb, deco });
+        } else if (c.nodeName === 'BR') {
+          out.push(NL());
+        } else if (c.nodeType === 1) {
+          if (/^(DIV|P)$/.test(c.nodeName) && out.length && out[out.length - 1].ch !== '\n') out.push(NL());
+          const has = c.dataset && 'rgb' in c.dataset;
+          walk(c, has ? (c.dataset.rgb || null) : rgb, has ? (+c.dataset.deco || 0) : deco);
+        }
+      }
+    };
+    walk(root, null, 0);
+    if (root.lastChild?.nodeName === 'BR' && out.length && out[out.length - 1].ch === '\n') out.pop();
+    return root._rich && !root._rich.multiline ? out.filter(g => g.ch !== '\n') : out;
+  }
+
+  const countChars = (node) => node.nodeType === 3 ? node.data.length
+    : node.nodeName === 'BR' ? 1 : [...node.childNodes].reduce((n, c) => n + countChars(c), 0);
+
+  function offsetOf(root, node, off) {
+    const r = document.createRange();
+    r.setStart(root, 0);
+    r.setEnd(node, off);
+    return countChars(r.cloneContents());
+  }
+
+  /** Selection inside root as visible-character offsets (a <br> counts as one). */
+  function getSel(root) {
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return null;
+    const r = sel.getRangeAt(0);
+    if (!root.contains(r.startContainer) || !root.contains(r.endContainer)) return null;
+    return { s: offsetOf(root, r.startContainer, r.startOffset), e: offsetOf(root, r.endContainer, r.endOffset) };
+  }
+
+  function pointAt(root, idx) {
+    let count = 0, found = null;
+    const walk = (node) => {
+      for (const c of node.childNodes) {
+        if (found) return;
+        if (c.nodeType === 3) {
+          if (idx <= count + c.data.length) { found = [c, idx - count]; return; }
+          count += c.data.length;
+        } else if (c.nodeName === 'BR') {
+          if (idx <= count) { found = [node, [...node.childNodes].indexOf(c)]; return; }
+          count += 1;
+        } else if (c.nodeType === 1) walk(c);
+      }
+    };
+    walk(root);
+    return found || [root, root.childNodes.length];
+  }
+
+  function setSel(root, s, e) {
+    const sel = window.getSelection();
+    const r = document.createRange();
+    const a = pointAt(root, s), b = pointAt(root, e ?? s);
+    r.setStart(a[0], a[1]);
+    r.setEnd(b[0], b[1]);
+    sel.removeAllRanges();
+    sel.addRange(r);
+  }
+
+  function richRender(el, value) {
+    const def = showCodes ? '' : (typeof el._rich.defColor === 'function' ? el._rich.defColor() : (el._rich.defColor || ''));
+    renderGlyphsInto(el, showCodes ? plainGlyphs(value) : valueToGlyphs(value), def);
+    el.classList.toggle('is-empty', !String(value ?? '').length);
+  }
+
+  function richRead(el) {
+    const g = readGlyphs(el);
+    return showCodes ? g.map(x => x.ch).join('') : glyphsToValue(g);
+  }
+
+  /** Replaces glyphs, re-renders, restores the selection and fires 'input' like a normal edit. */
+  function commitGlyphs(el, glyphs, s, e) {
+    const v = showCodes ? glyphs.map(x => x.ch).join('') : glyphsToValue(glyphs);
+    el._rich.value = v;
+    richRender(el, v);
+    el.focus();
+    setSel(el, s, e ?? s);
+    el._rich.lastSel = { s, e: e ?? s };
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  /** Types / pastes text at the caret. Plain text takes the style of the character before it. */
+  function insertText(el, text) {
+    const g = readGlyphs(el);
+    const sel = getSel(el) || el._rich.lastSel || { s: g.length, e: g.length };
+    let ins;
+    if (showCodes) ins = plainGlyphs(text);
+    else {
+      ins = valueToGlyphs(text);
+      const before = g[sel.s - 1];
+      if (stripColorTags(text) === text && before && before.ch !== '\n') {
+        ins.forEach(x => { if (x.ch !== '\n') { x.rgb = before.rgb; x.deco = before.deco; } });
+      }
+    }
+    if (!el._rich.multiline) ins = ins.filter(x => x.ch !== '\n');
+    g.splice(sel.s, sel.e - sel.s, ...ins);
+    commitGlyphs(el, g, sel.s + ins.length);
+  }
+
+  /**
+   * Turns a div into a rich text field with a .value property (so it works like an input).
+   * Returns a teardown function.
+   */
+  function makeRichEditor(el, opts = {}) {
+    el._rich = { multiline: !!opts.multiline, defColor: opts.defColor || null, value: '', lastSel: null };
+    el.contentEditable = 'true';
+    el.spellcheck = false;
+    el.setAttribute('data-rich-field', '');
+    el.setAttribute('role', 'textbox');
+    el.classList.add(opts.inline ? 'dlg-inplace' : 'dlg-rich-edit');
+    if (opts.multiline && !opts.inline) el.classList.add('multi');
+    Object.defineProperty(el, 'value', {
+      configurable: true,
+      get() { return el._rich ? el._rich.value : ''; },
+      set(v) {
+        if (!el._rich) return;
+        v = String(v ?? '');
+        if (v === el._rich.value && el.childNodes.length) return;
+        el._rich.value = v;
+        richRender(el, v);
+      },
+    });
+    const onInput = () => {
+      el._rich.value = richRead(el);
+      el.classList.toggle('is-empty', !el._rich.value);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (el._rich.multiline) insertText(el, '\n');
+        else if (opts.onEnter) opts.onEnter();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && ['b', 'i', 'u'].includes(e.key.toLowerCase())) {
+        e.preventDefault();
+        e.stopPropagation();
+        applyRich({ b: 'bold', i: 'italic', u: 'underline' }[e.key.toLowerCase()]);
+      }
+      if (e.key === 'Escape' && opts.onEscape) { e.preventDefault(); opts.onEscape(); }
+    };
+    const onPaste = (e) => {
+      e.preventDefault();
+      // Birdflop / &x / &# / <#> codes become colours; a literal "\n" becomes a real line break
+      const t = (e.clipboardData?.getData('text/plain') || '').replace(/\r\n?/g, '\n').replace(/\\n/g, '\n');
+      insertText(el, t);
+    };
+    const onDrop = (e) => e.preventDefault();
+    el.addEventListener('input', onInput, true);
+    el.addEventListener('keydown', onKey);
+    el.addEventListener('paste', onPaste);
+    el.addEventListener('drop', onDrop);
+    el.value = opts.value ?? '';
+    return () => {
+      el.removeEventListener('input', onInput, true);
+      el.removeEventListener('keydown', onKey);
+      el.removeEventListener('paste', onPaste);
+      el.removeEventListener('drop', onDrop);
+      el.contentEditable = 'false';
+      el.removeAttribute('data-rich-field');
+      el.removeAttribute('role');
+      el.classList.remove('dlg-inplace', 'dlg-rich-edit', 'multi', 'rich-target', 'is-empty');
+      delete el.value;
+      delete el._rich;
+    };
+  }
+
+  function setShowCodes(on) {
+    $$('[data-rich-field]').forEach(el => {
+      if (!el._rich) return;
+      const v = el.value;
+      showCodes = on;
+      el._rich.value = null;
+      el.value = v;
+    });
+    showCodes = on;
+    $$('[data-rfmt="codes"]').forEach(b => b.classList.toggle('active', on));
+    try { localStorage.setItem('kz_dlg_show_codes', on ? '1' : '0'); } catch {}
+  }
+
+  /* ── click-to-edit in the live preview ── */
+  let previewInteract = 'edit';
+
+  function startInPlace(el, { value, multiline, defColor, onChange }) {
+    if (inPlaceEl === el) return;
+    finishInPlace();
+    if (typeTimer) { clearInterval(typeTimer); typeTimer = null; }
+    const teardown = makeRichEditor(el, {
+      inline: true, multiline, defColor, value,
+      onEnter: () => finishInPlace(), onEscape: () => finishInPlace(),
+    });
+    const onInput = () => onChange(el.value);
+    el.addEventListener('input', onInput);
+    inPlaceEl = el;
+    inPlaceEl._teardown = () => { el.removeEventListener('input', onInput); teardown(); };
+    el.focus();
+    setSel(el, countChars(el));
+    setRichTarget(el);
+    setStatus('Editing in the preview · select text to color it · Esc / click outside to finish');
+  }
+
+  function finishInPlace() {
+    if (!inPlaceEl) return;
+    const el = inPlaceEl;
+    inPlaceEl = null;
+    el._teardown?.();
+    delete el._teardown;
+    if (richTarget === el) setRichTarget($('#inp-page-lines'));
+    hideBubble();
+    renderPreview(false);
+  }
+
+  function bindInPlaceEditing() {
+    const stage = $('#dlg-stage');
+    stage.addEventListener('click', (e) => {
+      if (previewInteract === 'test') {
+        // Play: clicking anywhere except a choice works like right-click in game
+        if (!e.target.closest('.mc-ans-btn')) advancePreview();
+        return;
+      }
+      if (e.target.closest('.dlg-inplace')) return;
+      const p = currentPage();
+      const t = activeThemeObj();
+      if (e.target.closest('#prev-body-text')) {
+        overrideReply = null;
+        startInPlace($('#prev-body-text'), {
+          value: (p.lines || []).join('\n'), multiline: true,
+          defColor: () => proj.colors.dialogue || t.textColor,
+          onChange: (v) => { p.lines = v.split('\n'); $('#inp-page-lines').value = v; updateFitWarning(); renderPageList(); saveLocal(); },
+        });
+        return;
+      }
+      if (e.target.closest('#prev-speaker-text')) {
+        const own = !!(p.speaker && p.speaker.trim());
+        startInPlace($('#prev-speaker-text'), {
+          value: own ? p.speaker : (proj.speaker || 'NPC'), multiline: false,
+          defColor: () => proj.colors.name || t.nameColor,
+          onChange: (v) => {
+            if (own) { p.speaker = v; $('#inp-page-speaker').value = v; }
+            else { proj.speaker = v; $('#inp-speaker').value = v; }
+            saveLocal();
+          },
+        });
+        return;
+      }
+      const lbl = e.target.closest('.mc-ans-btn')?.querySelector('.ans-label');
+      if (lbl) {
+        const ai = +lbl.closest('.mc-ans-btn').dataset.ai;
+        const a = p.answers?.[ai];
+        if (!a) return;
+        startInPlace(lbl, {
+          value: a.text || '', multiline: false,
+          defColor: () => proj.colors.answer || t.textColor,
+          onChange: (v) => { a.text = v; renderAnswersEditor(); renderFlowIfOpen(); saveLocal(); },
+        });
+      }
+    });
+    document.addEventListener('mousedown', (e) => {
+      if (!inPlaceEl) return;
+      if (inPlaceEl.contains(e.target) || e.target.closest('#dlg-rich-bar, #dlg-bubble')) return;
+      finishInPlace();
+    }, true);
+    setPlayMode(false);
+  }
+
+  /**
+   * One Play button for the whole canvas: off = click text to edit it,
+   * on = play like a player (typewriter + clickable choices, Space replays).
+   */
+  function setPlayMode(on) {
+    finishInPlace();
+    previewInteract = on ? 'test' : 'edit';
+    const btn = $('#btn-play-test');
+    if (btn) {
+      btn.classList.toggle('active', on);
+      btn.querySelector('span').textContent = on ? 'Stop' : 'Play';
+      btn.querySelector('use').setAttribute('href', on ? '#d-stop' : '#d-play');
+    }
+    $$('#toolstrip [data-cmd="play-toggle"]').forEach(b => b.classList.toggle('active', on));
+    $('#dlg-stage').classList.toggle('edit-mode', !on);
+    $('#dlg-stage').classList.toggle('play-mode', on);
+    $('.dlg-stage-hint').textContent = on
+      ? 'Playing · click a choice to branch · Space replays · Stop to edit again'
+      : 'Click any text to edit it · select text to color it · ▶ Play to test';
+    if (on) {
+      if (centerView !== 'preview') setCenterView('preview');
+      replay();
+    } else {
+      overrideReply = null;
+      renderPreview(false);
+    }
+  }
+
+  /* ── floating colour bubble above a text selection ── */
+  function hideBubble() { const b = $('#dlg-bubble'); if (b) b.hidden = true; }
+
+  function updateBubble() {
+    const bubble = $('#dlg-bubble');
+    if (!bubble) return;
+    const sel = window.getSelection();
+    const node = sel && sel.rangeCount ? sel.getRangeAt(0).commonAncestorContainer : null;
+    const field = node && (node.nodeType === 1 ? node : node.parentElement)?.closest?.('[data-rich-field]');
+    if (field && field._rich) field._rich.lastSel = getSel(field) || field._rich.lastSel;
+    if (!field || showCodes || sel.isCollapsed) { hideBubble(); return; }
+    const rect = sel.getRangeAt(0).getBoundingClientRect();
+    if (!rect.width && !rect.height) { hideBubble(); return; }
+    setRichTarget(field);
+    bubble.hidden = false;
+    const bw = bubble.offsetWidth, bh = bubble.offsetHeight;
+    const left = Math.max(6, Math.min(window.innerWidth - bw - 6, rect.left + rect.width / 2 - bw / 2));
+    const top = rect.top - bh - 8 < 4 ? rect.bottom + 8 : rect.top - bh - 8;
+    bubble.style.left = `${left}px`;
+    bubble.style.top = `${top}px`;
+  }
+
+  function buildSwatches(container, onPick) {
+    const palette = ['#f5c542', '#ff5555', '#55ff55', '#55ffff', '#3a8ee6', '#ff55ff', '#ffffff'];
+    container.innerHTML = '';
+    palette.forEach(c => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'dlg-rich-swatch';
+      b.style.background = c;
+      b.title = `Color ${c}`;
+      b.addEventListener('mousedown', (e) => e.preventDefault());
+      b.addEventListener('click', () => onPick(c));
+      container.appendChild(b);
+    });
+  }
+
+  function setRichTarget(el) {
+    richTarget = el;
+    $$('.rich-target').forEach(x => x.classList.remove('rich-target'));
+    if (el) el.classList.add('rich-target');
+    const lbl = $('#dlg-rich-target');
+    if (lbl) lbl.textContent = el ? (RICH_LABELS[el.id] || el.dataset.richName || 'Text') : 'NPC text';
+  }
+
+  /** Colour code active right before position pos (so text after a styled selection keeps its colour). */
+  function activeColorAt(v, pos) {
+    let code = '';
+    for (let i = 0; i < pos;) {
+      const cl = codeLen(v, i);
+      if (!cl) { i++; continue; }
+      const k = (v[i + 1] || '').toLowerCase();
+      if (cl >= 7 || '0123456789abcdef'.includes(k)) code = cl === 7 ? '&' + v.substr(i, 7) : v.substr(i, cl);
+      else if (k === 'r') code = '';
+      i += cl;
+    }
+    return code;
+  }
+
+  const hexNoHash = (c) => String(c || '#ffffff').replace('#', '').toLowerCase();
+  function lerpHex(a, b, t) {
+    const pa = parseInt(hexNoHash(a), 16), pb = parseInt(hexNoHash(b), 16);
+    const ch = (sh) => Math.round(((pa >> sh) & 255) + ((((pb >> sh) & 255) - ((pa >> sh) & 255)) * t));
+    return ((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, '0');
+  }
+
+  function applyRich(kind, color) {
+    if (kind === 'codes') { setShowCodes(!showCodes); return; }
+    const el = richTarget && document.body.contains(richTarget) && richTarget._rich ? richTarget : $('#inp-page-lines');
+    if (!el || !el._rich) return;
+    if (!showCodes) { applyRichVisual(el, kind, color); return; }
+
+    // "Show codes" mode: insert raw codes around the selection
+    const v = el.value;
+    const cur = getSel(el) || el._rich.lastSel || { s: v.length, e: v.length };
+    let s = cur.s, e = cur.e;
+    const sel = v.slice(s, e);
+    const restore = '&r' + activeColorAt(v, s);
+    let ins;
+    if (kind === 'color') ins = sel ? `&#${hexNoHash(color)}${sel}${restore}` : `&#${hexNoHash(color)}`;
+    else if (kind === 'bold') ins = sel ? `&l${sel}${restore}` : '&l';
+    else if (kind === 'italic') ins = sel ? `&o${sel}${restore}` : '&o';
+    else if (kind === 'reset') ins = '&r';
+    else if (kind === 'gradient') {
+      const plain = stripColorTags(sel);
+      if (!plain.trim()) { setStatus('Select some text first, then click Gradient.'); return; }
+      const chars = [...plain];
+      const steps = Math.max(1, chars.filter(c => c !== ' ' && c !== '\n').length - 1);
+      let k = 0;
+      ins = chars.map(c => (c === ' ' || c === '\n') ? c : `&#${lerpHex($('#rich-grad-a').value, $('#rich-grad-b').value, (k++) / steps)}${c}`).join('') + restore;
+    } else if (kind === 'clear') {
+      if (!sel) { s = 0; e = v.length; ins = stripColorTags(v); }
+      else ins = stripColorTags(sel);
+    }
+    if (ins == null) return;
+    const out = v.slice(0, s) + ins + v.slice(e);
+    commitGlyphs(el, plainGlyphs(out), s, s + ins.length);
+  }
+
+  /** Normal mode: restyle the selected glyphs directly (no codes visible to the user). */
+  function applyRichVisual(el, kind, color) {
+    const g = readGlyphs(el);
+    let sel = getSel(el) || el._rich.lastSel;
+    if (!sel || sel.s === sel.e) {
+      if (kind === 'clear') sel = { s: 0, e: g.length };
+      else { setStatus('Select (drag over) the text first, then pick a color or style.'); return; }
+    }
+    const s = Math.min(sel.s, sel.e), e = Math.max(sel.s, sel.e);
+    const range = g.slice(s, e).filter(x => x.ch !== '\n');
+    if (kind === 'color') range.forEach(x => { x.rgb = String(color).toLowerCase(); });
+    else if (kind === 'bold' || kind === 'italic' || kind === 'underline') {
+      const bit = kind === 'bold' ? D_BOLD : kind === 'italic' ? D_ITALIC : D_UNDER;
+      const all = range.length && range.every(x => x.deco & bit);
+      range.forEach(x => { x.deco = all ? (x.deco & ~bit) : (x.deco | bit); });
+    } else if (kind === 'gradient') {
+      const vis = range.filter(x => x.ch !== ' ');
+      const steps = Math.max(1, vis.length - 1);
+      vis.forEach((x, k) => { x.rgb = '#' + lerpHex($('#rich-grad-a').value, $('#rich-grad-b').value, k / steps); });
+    } else if (kind === 'reset' || kind === 'clear') {
+      range.forEach(x => { x.rgb = null; x.deco = 0; });
+    }
+    commitGlyphs(el, g, s, e);
+  }
+
+  function initRichBar() {
+    const sw = $('#dlg-rich-swatches');
+    if (sw) buildSwatches(sw, (c) => applyRich('color', c));
+    $$('#dlg-rich-bar [data-rfmt]').forEach(b => {
+      b.addEventListener('mousedown', (e) => e.preventDefault());
+      b.addEventListener('click', () => {
+        const k = b.dataset.rfmt;
+        applyRich(k, k === 'color' ? $('#rich-color').value : null);
+      });
+    });
+
+    // Floating bubble: shows up above any selected text in a rich field
+    const bubble = document.createElement('div');
+    bubble.id = 'dlg-bubble';
+    bubble.className = 'dlg-bubble';
+    bubble.hidden = true;
+    bubble.innerHTML = `
+      <div class="dlg-rich-swatches"></div>
+      <span class="dlg-rich-sep"></span>
+      <button type="button" class="dlg-rich-btn" data-bfmt="bold" title="Bold (Ctrl+B)"><b>B</b></button>
+      <button type="button" class="dlg-rich-btn" data-bfmt="italic" title="Italic (Ctrl+I)"><i>I</i></button>
+      <button type="button" class="dlg-rich-btn" data-bfmt="gradient" title="Gradient (colors from the Page panel)">Grad</button>
+      <button type="button" class="dlg-rich-btn" data-bfmt="clear" title="Remove colors">✕</button>`;
+    document.body.appendChild(bubble);
+    buildSwatches(bubble.querySelector('.dlg-rich-swatches'), (c) => applyRich('color', c));
+    bubble.addEventListener('mousedown', (e) => e.preventDefault());
+    bubble.querySelectorAll('[data-bfmt]').forEach(b => b.addEventListener('click', () => applyRich(b.dataset.bfmt)));
+    document.addEventListener('selectionchange', updateBubble);
+    $('.dlg-props[data-ipane="page"]')?.addEventListener('scroll', hideBubble);
+
+    // The main toolbar targets whichever rich field was focused last
+    document.addEventListener('focusin', (e) => {
+      const f = e.target.closest?.('[data-rich-field]');
+      if (f) setRichTarget(f);
+    });
+
+    makeRichEditor($('#inp-page-lines'), { multiline: true });
+    makeRichEditor($('#inp-page-speaker'), { multiline: false });
+    makeRichEditor($('#inp-speaker'), { multiline: false });
+    setRichTarget($('#inp-page-lines'));
+    let codes = false;
+    try { codes = localStorage.getItem('kz_dlg_show_codes') === '1'; } catch {}
+    if (codes) setShowCodes(true);
+  }
+
   /* ───────────── Commands ───────────── */
   function setInspTab(tab) {
     $$('#dlg-insp-tabs [data-itab]').forEach(x => x.classList.toggle('active', x.dataset.itab === tab));
@@ -686,6 +1909,7 @@
 
   function setPreviewMode(m) {
     previewMode = m;
+    previewPart = 0;
     $$('#dlg-preview-modes [data-pmode]').forEach(b => b.classList.toggle('active', b.dataset.pmode === m));
     $('#dlg-stage').dataset.mode = m;
     $('#dlg-doc-meta').textContent = MODE_META[m] || '';
@@ -777,6 +2001,7 @@
         customTextures: proj.customTextures || defaultProject().customTextures,
       };
       if (proj.theme !== 'royal_kingdom' && proj.theme !== 'warm_parchment') proj.theme = 'royal_kingdom';
+      splitLiteralNewlines(proj);
       activePageIdx = 0;
       selectedAnsIdx = 0;
       overrideReply = null;
@@ -786,15 +2011,141 @@
     } catch (e) { setStatus(`Import error: ${e}`); }
   }
 
+  /* ───────────── Export window (same layout as GUI Studio's Export GUI) ───────────── */
+
+  /** Where the Java resource pack goes — same folders as the HUD Java export and GUI Studio. */
+  const PACK_HOSTS = {
+    itemsadder: { label: 'ItemsAdder', dir: (ns) => `plugins/ItemsAdder/contents/${ns}_dialogue/resourcepack/`,
+      apply: 'Run /iazip — ItemsAdder rebuilds its pack and sends it to players.' },
+    nexo: { label: 'Nexo', dir: (ns) => `plugins/Nexo/pack/external_packs/${ns}_dialogue/`,
+      apply: 'Reload Nexo (or restart) so it rebuilds its pack.' },
+    oraxen: { label: 'Oraxen', dir: () => 'plugins/Oraxen/pack/',
+      apply: 'Reload Oraxen (or restart) so it rebuilds its pack.' },
+    craftengine: { label: 'CraftEngine', dir: (ns) => `plugins/CraftEngine/resources/kaizer_dialogue_${ns}/`,
+      apply: 'Run /ce reload all — CraftEngine rebuilds its pack and sends it to players.' },
+    zip: { label: 'Zip only (no pack plugin)', dir: null,
+      apply: 'Set the zip as the server resource pack (server.properties, or resource-pack.url in KaizerCore config).' },
+  };
+  const escAttr = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  /** Small modal window (title, HTML body, buttons) — resolves { button, root } or null. */
+  function dlgWindow(title, bodyHtml, buttons, opts = {}) {
+    return new Promise(resolve => {
+      const back = document.createElement('div');
+      back.className = 'dlg-wmodal';
+      back.innerHTML = `<div class="dlg-window">
+          <div class="dlg-window-head"><span>${escAttr(title)}</span><button class="icon-btn small" data-close title="Close (Esc)"><svg><use href="#d-close"/></svg></button></div>
+          <div class="dlg-window-body">${bodyHtml}</div>
+          <div class="dlg-window-foot">${buttons.map(b => `<button class="${b[2] === 'primary' ? 'primary-btn' : 'ghost-btn'}" data-btn="${b[0]}">${escAttr(b[1])}</button>`).join('')}</div>
+        </div>`;
+      const done = (v) => { back.remove(); document.removeEventListener('keydown', onKey, true); resolve(v); };
+      const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } };
+      back.addEventListener('click', (e) => {
+        if (e.target === back || e.target.closest('[data-close]')) return done(null);
+        const b = e.target.closest('[data-btn]');
+        if (b) done({ button: b.dataset.btn, root: back });
+      });
+      document.addEventListener('keydown', onKey, true);
+      document.body.appendChild(back);
+      if (opts.onOpen) opts.onOpen(back);
+    });
+  }
+
+  /** Problems that block the export (errors) or are worth a look (warnings). */
+  function exportProblems() {
+    const errors = [], warns = [];
+    const info = linkInfo();
+    if (!String(proj.id || '').trim()) errors.push('The dialogue has no ID (top bar → Dialogue).');
+    proj.pages.forEach((p, i) => {
+      const name = p.id || `page ${i + 1}`;
+      if (!p.id) errors.push(`Page ${i + 1} has no Page ID.`);
+      if (info.broken[i]) warns.push(`"${name}" links to a page that does not exist.`);
+      if (i > 0 && !info.reach[i]) warns.push(`"${name}" is not linked from any page (players can never reach it).`);
+      if (!(p.lines || []).some(l => stripColorTags(l).trim())) warns.push(`"${name}" has no text.`);
+      (p.answers || []).forEach((a, ai) => { if (!stripColorTags(a.text).trim()) warns.push(`"${name}" choice ${ai + 1} has no text.`); });
+    });
+    info.dupes.forEach(id => { if (id) errors.push(`Page ID "${id}" is used more than once.`); });
+    return { errors, warns };
+  }
+
+  async function openExportDialog() {
+    finishInPlace();
+    const ns = proj.namespace || 'kzdlg';
+    const id = proj.id || 'dialogue';
+    const gp = window.GeyserPlatforms;
+    let geyserPlatform = gp ? gp.read() : (proj.geyserPlatform || 'spigot');
+    let host = PACK_HOSTS[proj.packHost] ? proj.packHost : 'craftengine';
+    const { errors, warns } = exportProblems();
+    const choices = proj.pages.reduce((n, p) => n + (p.answers || []).length, 0);
+    const longPages = proj.pages.filter(p => wrapGlyphLines(p.lines || [], BOX_WRAP_PX.java).length > BOX_MAX_LINES).length;
+
+    const bedrockDestOf = (plat) => gp ? gp.packPath(plat, `KaizerDialogue_${ns}.mcpack`) : `plugins/Geyser-Spigot/packs/KaizerDialogue_${ns}.mcpack`;
+    const geyserHintOf = (plat) => gp ? gp.get(plat).hint : "Drag this zip's plugins/ folder onto the server's plugins/ folder.";
+    const javaDestOf = (h) => PACK_HOSTS[h].dir ? PACK_HOSTS[h].dir(ns) : `KaizerDialogue_${ns}_java_pack.zip`;
+
+    const body = `
+      <div class="dlg-summary">
+        <div><span>Pages</span><b>${proj.pages.length}</b></div>
+        <div><span>Choices</span><b>${choices}</b></div>
+        <div><span>Long pages</span><b title="Pages that show in several parts (click to continue)">${longPages}</b></div>
+        <div><span>Template</span><b>${escAttr(activeThemeObj().name)}</b></div>
+      </div>
+      <p class="dlg-muted" id="dlg-x-geyser-hint">${escAttr(geyserHintOf(geyserPlatform))}</p>
+      <ul class="dlg-export-list">
+        <li><b>plugins/KaizerCore/dialogues/${escAttr(id)}.yml</b> the dialogue</li>
+        <li><b id="dlg-x-bedrock">${escAttr(bedrockDestOf(geyserPlatform))}</b> Bedrock players</li>
+        <li><b id="dlg-x-java"></b> Java players</li>
+      </ul>
+      <fieldset class="dlg-fieldset">
+        <legend>Geyser server (shared with HUD &amp; GUI Studio)</legend>
+        <div class="dlg-x-row">
+          <label class="dlg-muted" for="dlg-x-platform">Geyser on</label>
+          <select id="dlg-x-platform">${gp ? gp.optionsHtml(geyserPlatform) : '<option value="spigot">Spigot / Paper / Purpur / Folia — plugins/Geyser-Spigot/packs/</option>'}</select>
+        </div>
+      </fieldset>
+      <fieldset class="dlg-fieldset">
+        <legend>Java resource pack goes into</legend>
+        ${Object.entries(PACK_HOSTS).map(([k, h]) => `<label class="dlg-check dlg-x-host"><input type="radio" name="dlg-x-host" value="${k}" ${k === host ? 'checked' : ''}> <span><b>${escAttr(h.label)}</b> <em>— ${escAttr(h.apply)}</em></span></label>`).join('')}
+      </fieldset>
+      ${errors.length ? `<div class="dlg-problems error"><b>Fix these first:</b><br>${errors.map(x => '• ' + escAttr(x)).join('<br>')}</div>` : ''}
+      ${warns.length ? `<div class="dlg-problems"><b>Check:</b><br>${warns.map(x => '• ' + escAttr(x)).join('<br>')}</div>` : ''}
+      <p class="dlg-muted small">The server also needs the <b>KaizerCore</b> plugin (and Geyser + Floodgate for Bedrock players). In game: <code>/kcore dlg start ${escAttr(id)}</code></p>`;
+
+    const r = await dlgWindow('Export Dialogue', body,
+      errors.length ? [['cancel', 'Close']] : [['cancel', 'Cancel'], ['export', 'Export…', 'primary']], {
+        onOpen: (root) => {
+          root.querySelector('#dlg-x-java').textContent = javaDestOf(host);
+          root.querySelectorAll('[name="dlg-x-host"]').forEach(x => x.addEventListener('change', () => {
+            host = x.value;
+            root.querySelector('#dlg-x-java').textContent = javaDestOf(host);
+          }));
+          const sel = root.querySelector('#dlg-x-platform');
+          sel.addEventListener('change', () => {
+            geyserPlatform = sel.value;
+            root.querySelector('#dlg-x-bedrock').textContent = bedrockDestOf(geyserPlatform);
+            root.querySelector('#dlg-x-geyser-hint').textContent = geyserHintOf(geyserPlatform);
+          });
+        },
+      });
+    if (!r || r.button !== 'export') return;
+    if (gp) geyserPlatform = gp.write(geyserPlatform);
+    proj.geyserPlatform = geyserPlatform;
+    proj.packHost = host;
+    saveLocal();
+    exportBundle();
+  }
+
   async function exportBundle() {
     if (!invoke) { setStatus('Export requires the KaizerHUD Studio desktop app.'); return; }
+    const host = PACK_HOSTS[proj.packHost] ? proj.packHost : 'craftengine';
     try {
-      setStatus('Building Java + CraftEngine + Bedrock Hybrid bundle…');
+      setStatus(`Building KaizerCore YAML + Bedrock .mcpack + Java pack (${PACK_HOSTS[host].label})…`);
       const saved = await invoke('dialogue_export_bundle', {
         payload: {
           namespace: proj.namespace || 'kzdlg',
           geyserPlatform: proj.geyserPlatform || 'spigot',
           fileName: `KaizerDialogue_${proj.id || 'dialogue'}.zip`,
+          packHost: host,
           project: proj,
         },
       });
@@ -805,7 +2156,16 @@
 
   function replay() {
     overrideReply = null;
+    previewPart = 0;
     renderPreview(true);
+  }
+
+  /** Close the app window; if a stale close handler swallows the request, force it shut. */
+  function closeWindow() {
+    if (!appWindow) return;
+    saveLocal();
+    appWindow.close().catch(() => {});
+    setTimeout(() => { appWindow.destroy?.().catch(() => {}); }, 600);
   }
 
   function runCommand(cmd) {
@@ -817,20 +2177,25 @@
       case 'templates': openTemplateModal(); break;
       case 'tab-style': setInspTab('style'); break;
       case 'import-lux': importLux(); break;
-      case 'export': exportBundle(); break;
+      case 'export': openExportDialog(); break;
       case 'replay': replay(); break;
+      case 'play-toggle': setPlayMode(previewInteract !== 'test'); break;
       case 'add-page': addPage(); break;
       case 'dup-page': duplicatePage(); break;
       case 'del-page': deletePage(); break;
       case 'add-answer': addAnswer(); break;
       case 'reset-tex': resetTextures(); break;
+      case 'make-start': makeStartPage(); break;
+      case 'split-overflow': splitOverflow(); break;
+      case 'view-preview': setCenterView('preview'); break;
+      case 'view-flow': setCenterView('flow'); break;
       case 'mode-java': setPreviewMode('java'); break;
       case 'mode-bedrock-hud': setPreviewMode('bedrock-hud'); break;
       case 'mode-bedrock-form': setPreviewMode('bedrock-form'); break;
       case 'to-hud': window.location.href = 'index.html'; break;
       case 'to-gui': window.location.href = 'gui.html'; break;
       case 'to-j2b': window.location.href = 'j2b.html'; break;
-      case 'exit': if (appWindow) appWindow.close(); break;
+      case 'exit': closeWindow(); break;
     }
   }
 
@@ -891,8 +2256,12 @@
       if (!appWindow) return;
       if (b.dataset.wc === 'min') appWindow.minimize();
       else if (b.dataset.wc === 'max') appWindow.toggleMaximize();
-      else if (b.dataset.wc === 'close') appWindow.close();
+      else if (b.dataset.wc === 'close') closeWindow();
     }));
+    // HUD / GUI Studio register onCloseRequested. After switching to this page their handler is gone,
+    // but Tauri still waits for JS to finish the close, so X / Alt+F4 did nothing. Registering our own
+    // handler (nothing to confirm: the dialogue is auto-saved) lets the close go through again.
+    if (appWindow?.onCloseRequested) appWindow.onCloseRequested(() => {}).catch(() => {});
     $('#titlebar').addEventListener('mousedown', (e) => {
       if (!appWindow || e.button !== 0 || e.target.closest('.menubar, .tb-controls, .ws-switch, button, input')) return;
       if (e.detail === 2) { appWindow.toggleMaximize(); return; }
@@ -989,20 +2358,26 @@
 
     // Page inputs
     $('#inp-page-id').addEventListener('input', (e) => {
-      currentPage().id = e.target.value.trim();
-      $('#dlg-prop-page-title').textContent = currentPage().id || '(no id)';
+      const p = currentPage();
+      const next = e.target.value.trim().replace(/\s+/g, '_');
+      // While the field is briefly empty, keep links waiting on the last real ID
+      if (!next) { if (p.id) idRenameFrom = p.id; }
+      else { renamePageRefs(idRenameFrom || p.id, next); idRenameFrom = null; }
+      p.id = next;
+      $('#dlg-prop-page-title').textContent = p.id || '(no id)';
       renderPageList();
+      renderAnswersEditor();
       saveLocal();
     });
     $('#inp-page-speaker').addEventListener('input', (e) => { currentPage().speaker = e.target.value; renderPreview(false); saveLocal(); });
-    $('#inp-page-lines').addEventListener('input', (e) => { currentPage().lines = e.target.value.split(/\r?\n/); overrideReply = null; renderPreview(false); saveLocal(); });
+    $('#inp-page-lines').addEventListener('input', (e) => { currentPage().lines = e.target.value.split(/\r?\n/); overrideReply = null; renderPreview(false); renderFlowIfOpen(); saveLocal(); });
+    $('#btn-goto-open').addEventListener('click', () => openPageById(currentPage().goto));
     $('#inp-page-pre').addEventListener('input', (e) => { currentPage().preActions = splitLines(e.target.value); saveLocal(); });
     $('#inp-page-post').addEventListener('input', (e) => { currentPage().postActions = splitLines(e.target.value); saveLocal(); });
 
     // Style & Settings inputs
     $('#dlg-id').addEventListener('input', (e) => { proj.id = e.target.value.trim(); saveLocal(); });
     $('#dlg-ns').addEventListener('input', (e) => { proj.namespace = e.target.value.trim(); saveLocal(); });
-    $('#dlg-platform').addEventListener('change', (e) => { proj.geyserPlatform = e.target.value; saveLocal(); });
     $('#inp-speaker').addEventListener('input', (e) => { proj.speaker = e.target.value; syncPageInputs(); renderPreview(false); saveLocal(); });
     $('#inp-typing-speed').addEventListener('input', (e) => { proj.settings.typingSpeed = Math.max(1, parseInt(e.target.value, 10) || 1); saveLocal(); });
     $('#inp-range').addEventListener('input', (e) => { proj.settings.range = parseFloat(e.target.value) || 0; saveLocal(); });
@@ -1057,20 +2432,27 @@
 
     // Shortcuts
     window.addEventListener('keydown', (e) => {
-      const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+      const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) || !!document.activeElement?.isContentEditable;
       const k = e.key.toLowerCase();
       if (e.key === 'Escape') {
         closeTemplateModal();
         $$('.menu.open').forEach(x => x.classList.remove('open'));
         return;
       }
-      if (e.ctrlKey && k === 'e') { e.preventDefault(); exportBundle(); }
+      if (e.ctrlKey && k === 'e') { e.preventDefault(); if (!$('.dlg-wmodal')) openExportDialog(); }
       else if (e.ctrlKey && (k === 'i' || k === 'o')) { e.preventDefault(); importLux(); }
       else if (e.ctrlKey && k === 'n') { e.preventDefault(); runCommand('new'); }
       else if (e.ctrlKey && k === 'm') { e.preventDefault(); addPage(); }
       else if (!e.ctrlKey && !e.altKey && k === 'm' && !typing) { e.preventDefault(); openTemplateModal(); }
-      else if (e.key === ' ' && !typing && $('#dlg-tpl-modal').hidden) { e.preventDefault(); replay(); }
+      else if (e.key === ' ' && !typing && $('#dlg-tpl-modal').hidden && !$('.dlg-wmodal')) {
+        e.preventDefault();
+        if (previewInteract === 'test') replay(); else setPlayMode(true);
+      }
     });
+
+    bindFlow();
+    initRichBar();
+    bindInPlaceEditing();
 
     setupWidthResizer({ resizer: '#dlg-left-resizer', panel: '#dlg-left-dock', side: 'left', min: 170, max: 380, storageKey: 'kz_dlg_left_width' });
     setupWidthResizer({ resizer: '#dlg-dock-resizer', panel: '#dock', side: 'right', min: 270, max: 520, storageKey: 'kz_dlg_dock_width' });
@@ -1094,6 +2476,9 @@
     if (!themes.some(t => t.id === proj.theme)) proj.theme = themes[0].id;
     renderAll();
     saveLocal();
+    let view = 'preview';
+    try { view = localStorage.getItem('kz_dlg_center_view') === 'flow' ? 'flow' : 'preview'; } catch {}
+    setCenterView(view);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

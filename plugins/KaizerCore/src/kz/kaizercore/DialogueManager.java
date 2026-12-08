@@ -50,6 +50,9 @@ import java.util.concurrent.ConcurrentHashMap;
 final class DialogueManager implements Listener {
 
     private static final String DIR_NAME = "dialogues";
+    /** Dialogue box text area: 186 px wide (Java line fonts; Bedrock HUD 196 px / form 188 px), 4 lines. */
+    private static final double BOX_WRAP_PX = 186;
+    private static final int BOX_LINES = 4;
 
     private final KaizerCorePlugin plugin;
     private final Map<String, DialogueDef> dialogues = new LinkedHashMap<>();
@@ -64,6 +67,10 @@ final class DialogueManager implements Listener {
         DialogueDef.Page page;
         List<String> displayLines = List.of();
         List<DialogueDef.Answer> visibleAnswers = List.of();
+        /** Page text split into box-sized parts (auto "click to continue" for long text). */
+        List<List<String>> parts = List.of();
+        int partIdx;
+        List<DialogueDef.Answer> pageAnswers = List.of();
         boolean showingReply;
         int totalVisibleChars;
         int typedChars;
@@ -166,22 +173,13 @@ final class DialogueManager implements Listener {
     private void enterPage(Player p, Session s, DialogueDef.Page page, List<String> replyLines) {
         s.page = page;
         s.showingReply = (replyLines != null);
-        s.formOpen = false;
-        s.selectedAnswer = 0;
-        s.typedChars = 0;
-        s.tickCounter = 0;
-        s.finishedHoldTicks = 0;
 
         List<String> srcLines = s.showingReply ? replyLines : page.lines;
         List<String> resolved = new ArrayList<>(srcLines.size());
-        int total = 0;
-        for (String line : srcLines) {
-            String r = plugin.resolveText(p, line);
-            resolved.add(r);
-            total += visibleLength(r);
-        }
-        s.displayLines = resolved;
-        s.totalVisibleChars = total;
+        for (String line : srcLines) resolved.add(plugin.resolveText(p, line));
+        // Wrap after placeholders are filled in; text longer than the box becomes several parts
+        s.parts = DialogueText.paginate(resolved, BOX_WRAP_PX, BOX_LINES);
+        s.partIdx = 0;
 
         List<DialogueDef.Answer> vis = new ArrayList<>();
         if (!s.showingReply && page.gotoPage.isEmpty()) {
@@ -191,11 +189,26 @@ final class DialogueManager implements Listener {
                 }
             }
         }
-        s.visibleAnswers = vis;
+        s.pageAnswers = vis;
 
         if (!s.showingReply && !page.preActions.isEmpty()) {
             Actions.runList(plugin, p, null, page.preActions, s.bedrock);
         }
+        showPart(p, s);
+    }
+
+    /** Shows the current part of the page; choices only come with the last part. */
+    private void showPart(Player p, Session s) {
+        s.formOpen = false;
+        s.selectedAnswer = 0;
+        s.typedChars = 0;
+        s.tickCounter = 0;
+        s.finishedHoldTicks = 0;
+        s.displayLines = s.parts.get(Math.min(s.partIdx, s.parts.size() - 1));
+        int total = 0;
+        for (String l : s.displayLines) total += DialogueText.visibleLength(l);
+        s.totalVisibleChars = total;
+        s.visibleAnswers = hasMoreParts(s) ? List.of() : s.pageAnswers;
 
         // Bedrock "form"-only mode jumps straight to the transparent RPG Choice Form
         if (s.bedrock && "form".equals(s.def.bedrockMode) && !s.visibleAnswers.isEmpty()) {
@@ -204,6 +217,10 @@ final class DialogueManager implements Listener {
             return;
         }
         renderFrame(p, s);
+    }
+
+    private static boolean hasMoreParts(Session s) {
+        return s.partIdx < s.parts.size() - 1;
     }
 
     private void tick(Player p, Session s) {
@@ -251,15 +268,16 @@ final class DialogueManager implements Listener {
                     : (s.def.showPortrait ? "f2" : (s.def.backgroundFog ? "f3" : "f0"));
             int avatarIdx = Math.max(0, DialogueDef.BUILTIN_THEMES.indexOf(s.def.avatar));
             String headerPrefix = String.format("kzdlg|%02d%s|a%02d|", s.def.themeIndex, flags, avatarIdx); // 15 bytes
-            String paddedSpeaker = padUtf8(stripFormatting(speaker), 20); // 20 bytes (bytes 15..35)
+            String paddedSpeaker = padUtf8(DialogueText.strip(speaker), 20); // 20 bytes (bytes 15..35)
             StringBuilder body = new StringBuilder();
-            String colCode = legacyColor(s.def.colorDialogue);
             for (int i = 0; i < sliced.size(); i++) {
                 if (i > 0) body.append('\n');
-                body.append(colCode).append(translateMiniHexToLegacy(sliced.get(i)));
+                // BedrockHex keeps &#RRGGBB / <#RRGGBB> / #RRGGBB accurate on Bedrock
+                body.append(DialogueText.bedrock(plugin, sliced.get(i), s.def.colorDialogue));
             }
             if (s.typedChars >= s.totalVisibleChars && s.visibleAnswers.isEmpty()) {
-                body.append("\n§7§o").append(s.showingReply || s.page.gotoPage.isEmpty() ? "[Tap / Click to close]" : "[Tap / Click to continue ▶]");
+                boolean more = hasMoreParts(s) || (!s.showingReply && !s.page.gotoPage.isEmpty());
+                body.append("\n§7§o").append(more ? "[Tap / Click to continue ▶]" : "[Tap / Click to close]");
             }
             String payload = headerPrefix + paddedSpeaker + "|" + body;
             // NamedTextColor.WHITE ensures Geyser deterministically emits a 3-byte "§f" prefix:
@@ -302,21 +320,21 @@ final class DialogueManager implements Listener {
         if (s.def.showName) {
             b.append(space(overlayFont, -194));
             b.append(Component.text(String.valueOf(chNameplate)).font(overlayFont));
-            String cleanName = stripFormatting(speaker);
-            int nameW = (int) Math.round(Fonts.width(cleanName));
+            List<DialogueText.Glyph> name = DialogueText.trim(DialogueText.parse(speaker), 80);
+            int nameW = (int) Math.round(DialogueText.width(name));
             b.append(space(overlayFont, -85));
-            b.append(Component.text(cleanName).color(parseHexColor(s.def.colorName, 0xFFEA9F)).font(Key.key(ns, "name")));
+            b.append(DialogueText.component(name, parseHexColor(s.def.colorName, 0xFFEA9F), Key.key(ns, "name")));
             b.append(space(overlayFont, 186 - nameW));
         }
 
-        // 4. Dialogue text lines (word-wrapped to 186px, up to 4 lines cleanly inside box)
+        // 4. Dialogue text lines (word-wrapped to 186px, up to 4 lines, inline hex / legacy colours kept)
         TextColor bodyCol = parseHexColor(s.def.colorDialogue, 0xFFF5D6);
-        List<String> wrapped = wrapLines(slicedLines, 186, 4);
+        List<List<DialogueText.Glyph>> wrapped = DialogueText.wrap(slicedLines, 186, 4);
         for (int i = 0; i < wrapped.size(); i++) {
-            String clean = wrapped.get(i);
-            int lw = (int) Math.round(Fonts.width(clean));
+            List<DialogueText.Glyph> line = wrapped.get(i);
+            int lw = (int) Math.round(DialogueText.width(line));
             b.append(space(overlayFont, -199));
-            b.append(Component.text(clean).color(bodyCol).font(Key.key(ns, "line_" + i)));
+            b.append(DialogueText.component(line, bodyCol, Key.key(ns, "line_" + i)));
             b.append(space(overlayFont, 199 - lw));
         }
 
@@ -343,51 +361,16 @@ final class DialogueManager implements Listener {
                 DialogueDef.Answer a = s.visibleAnswers.get(i);
                 boolean sel = (i == selIdx);
                 String prefix = s.def.answerNumbers ? ((i + 1) + ". ") : "";
-                String label = trimToWidth(prefix + stripFormatting(plugin.resolveText(p, a.text)), 148);
-                int aw = (int) Math.round(Fonts.width(label));
+                List<DialogueText.Glyph> label = DialogueText.trim(
+                        DialogueText.parse(prefix + plugin.resolveText(p, a.text)), 148);
+                int aw = (int) Math.round(DialogueText.width(label));
                 b.append(space(overlayFont, -157));
-                b.append(Component.text(label).color(sel ? selCol : ansCol).font(Key.key(ns, "answer_" + i)));
+                b.append(DialogueText.component(label, sel ? selCol : ansCol, Key.key(ns, "answer_" + i)));
                 b.append(space(overlayFont, 157 - aw));
             }
         }
 
         return b.build();
-    }
-
-    private static List<String> wrapLines(List<String> rawLines, double maxPx, int maxLines) {
-        List<String> out = new ArrayList<>();
-        for (String raw : rawLines) {
-            String clean = stripFormatting(raw);
-            if (clean.isEmpty()) {
-                if (out.size() < maxLines) out.add("");
-                continue;
-            }
-            String[] words = clean.split(" ");
-            StringBuilder cur = new StringBuilder();
-            for (String w : words) {
-                String cand = cur.isEmpty() ? w : cur + " " + w;
-                if (!cur.isEmpty() && Fonts.width(cand) > maxPx) {
-                    if (out.size() < maxLines) out.add(cur.toString());
-                    cur = new StringBuilder(w);
-                } else {
-                    cur = new StringBuilder(cand);
-                }
-            }
-            if (!cur.isEmpty() && out.size() < maxLines) out.add(cur.toString());
-            if (out.size() >= maxLines) break;
-        }
-        return out;
-    }
-
-    private static String trimToWidth(String text, double maxPx) {
-        if (Fonts.width(text) <= maxPx) return text;
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < text.length(); i++) {
-            String cand = sb.toString() + text.charAt(i) + "..";
-            if (Fonts.width(cand) > maxPx) break;
-            sb.append(text.charAt(i));
-        }
-        return sb + "..";
     }
 
     private void openBedrockChoiceForm(Player p, Session s) {
@@ -398,15 +381,14 @@ final class DialogueManager implements Listener {
         p.sendActionBar(Component.empty());
 
         String speakerRaw = (s.page.speaker != null && !s.page.speaker.isBlank()) ? s.page.speaker : s.def.speaker;
-        String speaker = stripFormatting(plugin.resolveText(p, speakerRaw));
+        String speaker = DialogueText.strip(plugin.resolveText(p, speakerRaw));
         int avatarIdx = Math.max(0, DialogueDef.BUILTIN_THEMES.indexOf(s.def.avatar));
         String title = String.format("kzdlg|%02d|a%02d|%s", s.def.themeIndex, avatarIdx, speaker);
 
         StringBuilder content = new StringBuilder();
-        String colCode = legacyColor(s.def.colorDialogue);
         for (int i = 0; i < s.displayLines.size(); i++) {
             if (i > 0) content.append('\n');
-            content.append(colCode).append(translateMiniHexToLegacy(s.displayLines.get(i)));
+            content.append(DialogueText.bedrock(plugin, s.displayLines.get(i), s.def.colorDialogue));
         }
 
         SimpleForm.Builder fb = SimpleForm.builder()
@@ -416,7 +398,7 @@ final class DialogueManager implements Listener {
         List<DialogueDef.Answer> choices = new ArrayList<>(s.visibleAnswers);
         for (int i = 0; i < choices.size(); i++) {
             String prefix = s.def.answerNumbers ? ((i + 1) + ". ") : "";
-            String label = prefix + stripFormatting(plugin.resolveText(p, choices.get(i).text));
+            String label = DialogueText.bedrock(plugin, prefix + plugin.resolveText(p, choices.get(i).text), null);
             fb.button(label);
         }
 
@@ -487,6 +469,14 @@ final class DialogueManager implements Listener {
                     openBedrockChoiceForm(p, s);
                 }
             }
+            return;
+        }
+
+        // Long text: next part of the same page
+        if (hasMoreParts(s)) {
+            s.partIdx++;
+            if (!s.def.soundSelection.isEmpty()) Actions.playSound(p, s.def.soundSelection);
+            showPart(p, s);
             return;
         }
 
@@ -612,82 +602,16 @@ final class DialogueManager implements Listener {
         return Component.text(sb.toString()).font(font);
     }
 
-    private static int visibleLength(String s) {
-        int n = 0;
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if ((c == '&' || c == '§') && i + 1 < s.length()) { i++; continue; }
-            if (c == '#' && i + 6 < s.length() && isHex6(s, i + 1)) { i += 6; continue; }
-            n++;
-        }
-        return n;
-    }
-
+    /** Typewriter: the first {@code maxVisible} visible characters across all lines (colour codes kept). */
     private static List<String> sliceLines(List<String> lines, int maxVisible) {
         List<String> out = new ArrayList<>(lines.size());
         int rem = maxVisible;
         for (String line : lines) {
             if (rem <= 0) break;
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < line.length() && rem > 0; i++) {
-                char c = line.charAt(i);
-                if ((c == '&' || c == '§') && i + 1 < line.length()) {
-                    sb.append(c).append(line.charAt(i + 1));
-                    i++;
-                    continue;
-                }
-                if (c == '#' && i + 6 < line.length() && isHex6(line, i + 1)) {
-                    sb.append(line, i, i + 7);
-                    i += 6;
-                    continue;
-                }
-                sb.append(c);
-                rem--;
-            }
-            out.add(sb.toString());
+            out.add(DialogueText.slice(line, rem));
+            rem -= DialogueText.visibleLength(line);
         }
         return out;
-    }
-
-    private static boolean isHex6(String s, int off) {
-        for (int i = 0; i < 6; i++) {
-            char c = s.charAt(off + i);
-            boolean ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
-            if (!ok) return false;
-        }
-        return true;
-    }
-
-    private static String stripFormatting(String s) {
-        if (s == null) return "";
-        StringBuilder sb = new StringBuilder(s.length());
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if ((c == '&' || c == '§') && i + 1 < s.length()) { i++; continue; }
-            if (c == '#' && i + 6 < s.length() && isHex6(s, i + 1)) { i += 6; continue; }
-            sb.append(c);
-        }
-        return sb.toString();
-    }
-
-    private static String translateMiniHexToLegacy(String s) {
-        if (s == null) return "";
-        StringBuilder sb = new StringBuilder(s.length());
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c == '&' && i + 1 < s.length()) {
-                sb.append('§').append(s.charAt(i + 1));
-                i++;
-                continue;
-            }
-            if (c == '#' && i + 6 < s.length() && isHex6(s, i + 1)) {
-                sb.append(legacyColor(s.substring(i, i + 7)));
-                i += 6;
-                continue;
-            }
-            sb.append(c);
-        }
-        return sb.toString();
     }
 
     private static String padUtf8(String s, int targetBytes) {
@@ -712,23 +636,5 @@ final class DialogueManager implements Listener {
             try { return TextColor.color(Integer.parseInt(hex.substring(1), 16)); } catch (NumberFormatException ignored) {}
         }
         return TextColor.color(fallback);
-    }
-
-    private static String legacyColor(String hex) {
-        if (hex == null || !hex.startsWith("#") || hex.length() != 7) return "§f";
-        try {
-            int rgb = Integer.parseInt(hex.substring(1), 16);
-            int r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF;
-            if (r > 220 && g > 200 && b < 140) return "§e";
-            if (r > 200 && g > 140 && b < 100) return "§6";
-            if (r > 200 && g < 110 && b < 110) return "§c";
-            if (r < 110 && g > 200 && b > 200) return "§b";
-            if (r < 120 && g > 200 && b < 120) return "§a";
-            if (r > 160 && g < 130 && b > 180) return "§d";
-            if (r < 90 && g < 90 && b < 90) return "§8";
-            return "§f";
-        } catch (NumberFormatException e) {
-            return "§f";
-        }
     }
 }

@@ -42,7 +42,70 @@ pub struct DialogueExportPayload {
     pub namespace: Option<String>,
     pub geyser_platform: Option<String>,
     pub file_name: Option<String>,
+    /// Java resource pack target: `craftengine` (default), `itemsadder`, `nexo`, `oraxen` or `zip`.
+    #[serde(default)]
+    pub pack_host: Option<String>,
     pub project: Value,
+}
+
+/// Java resource-pack plugins the dialogue pack can be merged into
+/// (same folders as the HUD Java export and GUI Studio, see `ui/js/guistudio/gs_export.js`).
+const PACK_HOSTS: &[&str] = &["craftengine", "itemsadder", "nexo", "oraxen"];
+
+/// Adds the Java pack files for one pack plugin to the bundle; returns (label, folder, how to apply).
+fn add_java_pack_for_host(
+    bundle: &mut IndexMap<String, Vec<u8>>,
+    host: &str,
+    ns: &str,
+    java_pack: &IndexMap<String, Vec<u8>>,
+) -> (&'static str, String, &'static str) {
+    let (label, dir, with_mcmeta, apply) = match host {
+        "itemsadder" => (
+            "ItemsAdder",
+            format!("plugins/ItemsAdder/contents/{}_dialogue/resourcepack", ns),
+            false,
+            "Run /iazip - ItemsAdder rebuilds its pack and sends it to players.",
+        ),
+        "nexo" => (
+            "Nexo",
+            format!("plugins/Nexo/pack/external_packs/{}_dialogue", ns),
+            true,
+            "Reload Nexo (or restart) so it rebuilds its pack.",
+        ),
+        "oraxen" => (
+            "Oraxen",
+            "plugins/Oraxen/pack".to_string(),
+            false,
+            "Reload Oraxen (or restart) so it rebuilds its pack.",
+        ),
+        _ => (
+            "CraftEngine",
+            format!("plugins/CraftEngine/resources/kaizer_dialogue_{}/resourcepack", ns),
+            false,
+            "Run /ce reload all - CraftEngine rebuilds its pack and sends it to players.",
+        ),
+    };
+    for (k, v) in java_pack {
+        if k.starts_with("assets/") || (with_mcmeta && k == "pack.mcmeta") {
+            bundle.insert(format!("{}/{}", dir, k), v.clone());
+        }
+    }
+    if host == "craftengine" {
+        let pack_yml = format!(
+            "author: KaizerHUD Studio\nversion: 1.0.0\ndescription: KaizerCore RPG Dialogue pack ({ns})\nnamespace: {ns}\nenable: true\n",
+            ns = ns
+        );
+        bundle.insert(
+            format!("plugins/CraftEngine/resources/kaizer_dialogue_{}/pack.yml", ns),
+            pack_yml.into_bytes(),
+        );
+    }
+    let shown = if host == "craftengine" {
+        format!("plugins/CraftEngine/resources/kaizer_dialogue_{}", ns)
+    } else {
+        dir
+    };
+    (label, shown, apply)
 }
 
 pub const BUILTIN_THEMES: &[&str] = &[
@@ -1717,17 +1780,39 @@ pub fn build_dialogue_bundle_zip(payload: &DialogueExportPayload) -> Result<Vec<
     }
 
     let bedrock_mcpack_bytes = zip_map(&bed)?;
-    let java_pack_bytes = zip_map(&java_pack)?;
     let dialogue_yml = dialogue_project_to_yml(project, &ns);
-    let ce_pack_dir = format!("plugins/CraftEngine/resources/kaizer_dialogue_{}", ns);
-    let ce_pack_yml = format!(
-        "author: KaizerHUD Studio\n\
-         version: 1.0.0\n\
-         description: KaizerCore RPG Dialogue pack ({ns}) — 5 themes + shifted fonts\n\
-         namespace: {ns}\n\
-         enable: true\n",
-        ns = ns
+
+    let mut bundle: IndexMap<String, Vec<u8>> = IndexMap::new();
+    bundle.insert(
+        format!("plugins/KaizerCore/dialogues/{}.yml", dlg_id),
+        dialogue_yml.into_bytes(),
     );
+    bundle.insert(
+        format!("{}/KaizerDialogue_{}.mcpack", geyser_pack_dir(platform), ns),
+        bedrock_mcpack_bytes,
+    );
+
+    // Java pack: merged into the server's pack plugin (ItemsAdder / Nexo / Oraxen / CraftEngine)
+    // one target only (picked in the Export window); unknown / missing = CraftEngine
+    let host = payload.pack_host.as_deref().unwrap_or("craftengine").to_ascii_lowercase();
+    let hosts: Vec<&str> = match host.as_str() {
+        "zip" => vec![],
+        h => vec![PACK_HOSTS.iter().copied().find(|x| *x == h).unwrap_or("craftengine")],
+    };
+    let mut host_lines = String::new();
+    for h in &hosts {
+        let (label, dir, apply) = add_java_pack_for_host(&mut bundle, h, &ns, &java_pack);
+        host_lines.push_str(&format!("   - {}: {}/\r\n       {}\r\n", label, dir, apply));
+    }
+    // The standalone zip is only for servers without a pack plugin ("Zip only")
+    if hosts.is_empty() {
+        host_lines.push_str(&format!(
+            "   - KaizerDialogue_{ns}_java_pack.zip\r\n       \
+             No pack plugin: set it as the server resource pack (server.properties resource-pack,\r\n       \
+             or resource-pack.url in plugins/KaizerCore/config.yml), or merge assets/{ns} into your own pack.\r\n",
+            ns = ns
+        ));
+    }
 
     let readme = format!(
         "KaizerCore — Dialogue Studio Export ({ns})\r\n\
@@ -1737,10 +1822,8 @@ pub fn build_dialogue_bundle_zip(payload: &DialogueExportPayload) -> Result<Vec<
             -> Drop into plugins/KaizerCore/dialogues/ on your Paper / Purpur / Folia server.\r\n\
          2. {gdir}/KaizerDialogue_{ns}.mcpack\r\n\
             -> Drop into your Geyser packs folder (restart Geyser so Bedrock downloads the UI pack).\r\n\
-         3. {ce_dir}/\r\n\
-            -> Ready-to-use CraftEngine resource pack (pack.yml + resourcepack/assets/...). Run /ce reload!\r\n\
-         4. KaizerDialogue_{ns}_java_pack.zip\r\n\
-            -> Standalone Java Resource Pack (for servers not using CraftEngine).\r\n\r\n\
+         3. Java resource pack for your pack plugin:\r\n\
+         {hosts}\r\n\
          In-Game Commands:\r\n\
            /kcore dlg start {dlg_id} [page] [player]\r\n\
            /kcore dlg stop [player]\r\n\
@@ -1752,29 +1835,15 @@ pub fn build_dialogue_bundle_zip(payload: &DialogueExportPayload) -> Result<Vec<
         ns = ns,
         dlg_id = dlg_id,
         gdir = geyser_pack_dir(platform),
-        ce_dir = ce_pack_dir,
+        hosts = host_lines,
     );
 
-    let mut bundle: IndexMap<String, Vec<u8>> = IndexMap::new();
-    bundle.insert(
-        format!("plugins/KaizerCore/dialogues/{}.yml", dlg_id),
-        dialogue_yml.into_bytes(),
-    );
-    bundle.insert(
-        format!("{}/KaizerDialogue_{}.mcpack", geyser_pack_dir(platform), ns),
-        bedrock_mcpack_bytes,
-    );
-    // CraftEngine direct resource pack folder (ready for /ce reload)
-    bundle.insert(format!("{}/pack.yml", ce_pack_dir), ce_pack_yml.into_bytes());
-    for (k, v) in &java_pack {
-        if k.starts_with("assets/") {
-            bundle.insert(format!("{}/resourcepack/{}", ce_pack_dir, k), v.clone());
-        }
+    if hosts.is_empty() {
+        bundle.insert(
+            format!("KaizerDialogue_{}_java_pack.zip", ns),
+            zip_map(&java_pack)?,
+        );
     }
-    bundle.insert(
-        format!("KaizerDialogue_{}_java_pack.zip", ns),
-        java_pack_bytes,
-    );
     bundle.insert("README_KaizerDialogue.txt".into(), readme.into_bytes());
 
     zip_map(&bundle)
@@ -2104,6 +2173,7 @@ mod tests {
             namespace: Some("kzdlg".into()),
             geyser_platform: Some("spigot".into()),
             file_name: None,
+            pack_host: None,
             project: json!({
                 "id": "kingdom_demo",
                 "theme": "royal_kingdom",
@@ -2143,13 +2213,51 @@ mod tests {
         assert!(names.contains(&"plugins/Geyser-Spigot/packs/KaizerDialogue_kzdlg.mcpack".to_string()));
         assert!(names.contains(&"plugins/CraftEngine/resources/kaizer_dialogue_kzdlg/pack.yml".to_string()));
         assert!(names.contains(&"plugins/CraftEngine/resources/kaizer_dialogue_kzdlg/resourcepack/assets/kzdlg/font/overlay.json".to_string()));
-        assert!(names.contains(&"KaizerDialogue_kzdlg_java_pack.zip".to_string()));
+        // default target is CraftEngine only: no other plugin folders, no standalone zip
+        assert!(!names.contains(&"KaizerDialogue_kzdlg_java_pack.zip".to_string()));
         assert!(names.contains(&"README_KaizerDialogue.txt".to_string()));
+        assert!(!names.iter().any(|n| n.starts_with("plugins/ItemsAdder/") || n.starts_with("plugins/Nexo/") || n.starts_with("plugins/Oraxen/")));
+        // the old "all" value falls back to CraftEngine too
+        let mut old_all = payload.clone();
+        old_all.pack_host = Some("all".into());
+        let za = zip::ZipArchive::new(std::io::Cursor::new(build_dialogue_bundle_zip(&old_all).unwrap())).unwrap();
+        let na: Vec<String> = za.file_names().map(|s| s.to_string()).collect();
+        assert!(na.iter().any(|n| n.starts_with("plugins/CraftEngine/resources/kaizer_dialogue_kzdlg/")));
+        assert!(!na.iter().any(|n| n.starts_with("plugins/ItemsAdder/") || n.starts_with("plugins/Nexo/") || n.starts_with("plugins/Oraxen/")));
+
+        // each pack plugin gets exactly its own folder layout
+        for (host, must) in [
+            ("nexo", "plugins/Nexo/pack/external_packs/kzdlg_dialogue/pack.mcmeta"),
+            ("nexo", "plugins/Nexo/pack/external_packs/kzdlg_dialogue/assets/kzdlg/font/overlay.json"),
+            ("oraxen", "plugins/Oraxen/pack/assets/kzdlg/font/overlay.json"),
+            ("itemsadder", "plugins/ItemsAdder/contents/kzdlg_dialogue/resourcepack/assets/kzdlg/font/overlay.json"),
+        ] {
+            let mut pl = payload.clone();
+            pl.pack_host = Some(host.into());
+            let zh = zip::ZipArchive::new(std::io::Cursor::new(build_dialogue_bundle_zip(&pl).unwrap())).unwrap();
+            assert!(zh.file_names().any(|n| n == must), "{} missing {}", host, must);
+        }
+
+        // a single host only writes that plugin's folder
+        let mut only_ia = payload.clone();
+        only_ia.pack_host = Some("itemsadder".into());
+        let z2 = zip::ZipArchive::new(std::io::Cursor::new(build_dialogue_bundle_zip(&only_ia).unwrap())).unwrap();
+        let n2: Vec<String> = z2.file_names().map(|s| s.to_string()).collect();
+        assert!(n2.iter().any(|n| n.starts_with("plugins/ItemsAdder/contents/kzdlg_dialogue/resourcepack/assets/")));
+        assert!(!n2.contains(&"KaizerDialogue_kzdlg_java_pack.zip".to_string()));
+        assert!(!n2.iter().any(|n| n.starts_with("plugins/CraftEngine/") || n.starts_with("plugins/Nexo/") || n.starts_with("plugins/Oraxen/")));
+
+        // "Zip only": standalone java pack zip and no plugin folders
+        let mut zip_only = payload.clone();
+        zip_only.pack_host = Some("zip".into());
+        let mut zz = zip::ZipArchive::new(std::io::Cursor::new(build_dialogue_bundle_zip(&zip_only).unwrap())).unwrap();
+        assert!(!zz.file_names().any(|n| n.starts_with("plugins/ItemsAdder/") || n.starts_with("plugins/Nexo/")
+            || n.starts_with("plugins/Oraxen/") || n.starts_with("plugins/CraftEngine/")));
 
         // Verify every Java bitmap font provider obeys Minecraft's strict ascent <= height rule
         let mut jpack_bytes = Vec::new();
         std::io::Read::read_to_end(
-            &mut z.by_name("KaizerDialogue_kzdlg_java_pack.zip").unwrap(),
+            &mut zz.by_name("KaizerDialogue_kzdlg_java_pack.zip").unwrap(),
             &mut jpack_bytes,
         )
         .unwrap();

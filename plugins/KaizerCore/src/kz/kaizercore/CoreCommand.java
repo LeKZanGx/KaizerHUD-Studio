@@ -89,7 +89,7 @@ final class CoreCommand implements TabExecutor {
                     int homeTotal = mm.homesOf(p).size();
                     int pinsMax = mm.hudPins();
                     int pinsShown = mm.pinCells(p, p.getWorld(), p.getLocation().getX(), p.getLocation().getZ(), mm.step(), mm.cells(), Math.max(5, pinsMax), mm.hudCircle()).size();
-                    sender.sendMessage(Texts.component("&7Minimap: " + (mm.running() ? "&arunning &7(drawn by " + (mm.inHud() ? "the HUD's Minimap element" : "KaizerCore_map.mcpack, top-right") + ")" : "&coff &7(minimap.enabled" + (MapRenderer.folia() ? ", not on Folia" : "") + ")")
+                    sender.sendMessage(Texts.component("&7Minimap: " + (mm.running() ? "&arunning &7(" + (mm.inHud() ? "drawn by the HUD's Minimap element" : "ready - no Minimap element in the HUD yet; GUI Map elements use it") + ")" : "&coff &7(minimap.enabled" + (MapRenderer.folia() ? ", not on Folia" : "") + ")")
                             + "\n&7for you: " + (why == null ? "&ayes" : "&cno &7- " + why)
                             + "\n&7chunks drawn in this world: &f" + c[0] + " &8- &7waiting: &f" + c[1]
                             + "\n&7homes: &f" + homeTotal + " &7(" + (homeSrc.isEmpty() ? "no homes plugin" : homeSrc) + ") &8- &7pins in map: &f" + pinsShown + " &7(hud.yml max " + pinsMax + ")"
@@ -98,7 +98,7 @@ final class CoreCommand implements TabExecutor {
                 }
                 if (!mm.running()) {
                     sender.sendMessage(Texts.component("&cThe minimap is off on this server."
-                            + (admin ? " &7Set &fminimap.enabled: true&7 in config.yml (and add a Minimap element in HUD Studio, or keep &fminimap.own-pack: true&7), then &f/" + label + " reload&7." : "")));
+                            + (admin ? " &7Set &fminimap.enabled: true&7 in config.yml (and add a Minimap element in HUD Studio, or a Map element in GUI Studio), then&f/" + label + " reload&7." : "")));
                     return true;
                 }
                 if (!sender.hasPermission("kaizerui.minimap")) { sender.sendMessage(plugin.msg("no-permission")); return true; }

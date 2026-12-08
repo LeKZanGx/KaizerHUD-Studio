@@ -24,10 +24,14 @@
     <symbol id="d-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
     <symbol id="d-reset" viewBox="0 0 24 24"><path d="M4 11a8 8 0 112.3 5.7M4 4v7h7"/></symbol>
     <symbol id="d-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="d-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/></symbol>
+    <symbol id="d-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="d-flow" viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="6" rx="1.5"/><rect x="14" y="14" width="7" height="6" rx="1.5"/><path d="M10 7h3a2 2 0 012 2v5"/></symbol>
+    <symbol id="d-layout" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><path d="M10 6.5h4M17.5 10v4"/></symbol>
   </svg>
 </head>
 
-<body class="kz-shell dlg-body">
+<body class="kz-shell dlg-body" spellcheck="false">
 
   <!-- ═══════════ Title bar (shared with HUD, GUI & J2B) ═══════════ -->
   <header id="titlebar">
@@ -41,7 +45,7 @@
             <button data-cmd="templates"><span>Dialogue Templates…</span><kbd>M</kbd></button>
             <button data-cmd="import-lux"><span>Import LuxDialogues (.yml)…</span><kbd>Ctrl+I</kbd></button>
             <div class="menu-sep"></div>
-            <button data-cmd="export"><span>Export Dual Bundle (.zip)…</span><kbd>Ctrl+E</kbd></button>
+            <button data-cmd="export"><span>Export…</span><kbd>Ctrl+E</kbd></button>
             <div class="menu-sep"></div>
             <button data-cmd="to-hud"><span>Switch to HUD Editor</span></button>
             <button data-cmd="to-gui"><span>Switch to GUI Studio</span></button>
@@ -56,6 +60,7 @@
             <button data-cmd="add-page"><span>New Page</span><kbd>Ctrl+M</kbd></button>
             <button data-cmd="dup-page"><span>Duplicate Page</span></button>
             <button data-cmd="del-page"><span>Delete Page</span></button>
+            <button data-cmd="make-start"><span>Make Start Page</span></button>
             <div class="menu-sep"></div>
             <button data-cmd="add-answer"><span>Add Choice</span></button>
             <div class="menu-sep"></div>
@@ -65,7 +70,10 @@
         <div class="menu">
           <button class="menu-trigger">View</button>
           <div class="menu-pop">
-            <button data-cmd="replay"><span>Replay Typewriter</span><kbd>Space</kbd></button>
+            <button data-cmd="view-preview"><span>Canvas</span></button>
+            <button data-cmd="view-flow"><span>Page Flow (links)</span></button>
+            <div class="menu-sep"></div>
+            <button data-cmd="play-toggle"><span>Play / Stop Test</span><kbd>Space</kbd></button>
             <div class="menu-sep"></div>
             <button data-cmd="mode-java"><span>Java HUD</span></button>
             <button data-cmd="mode-bedrock-hud"><span>Bedrock HUD (Typewriter)</span></button>
@@ -104,25 +112,12 @@
     </div>
     <div class="ob-sep"></div>
     <div class="ob-group">
-      <label for="dlg-platform" class="ob-label">Platform</label>
-      <select id="dlg-platform">
-        <option value="spigot" selected>Spigot / Paper / Purpur / Folia</option>
-        <option value="velocity">Velocity Proxy</option>
-        <option value="bungeecord">BungeeCord / Waterfall</option>
-        <option value="fabric">Fabric</option>
-        <option value="neoforge">NeoForge</option>
-        <option value="viaproxy">ViaProxy</option>
-      </select>
-    </div>
-    <div class="ob-sep"></div>
-    <div class="ob-group">
       <button class="icon-btn with-label" data-cmd="templates" title="Choose RPG Dialogue Template (M)"><svg><use href="#d-template"/></svg><span>Templates</span></button>
-      <button class="icon-btn with-label" data-cmd="replay" title="Replay typewriter animation (Space)"><svg><use href="#d-play"/></svg><span>Preview</span></button>
     </div>
     <div class="ob-spacer"></div>
     <div class="ob-group">
       <button class="ghost-btn" data-cmd="import-lux" title="Import a LuxDialogues .yml file (Ctrl+I)"><svg><use href="#d-import"/></svg><span>Import</span></button>
-      <button class="primary-btn" data-cmd="export" title="Export KaizerCore YAML + CraftEngine pack + Geyser .mcpack (Ctrl+E)"><svg><use href="#d-export"/></svg><span>Export</span></button>
+      <button class="primary-btn" data-cmd="export" title="Export… — pick the Geyser server and the pack plugin (ItemsAdder / Nexo / Oraxen / CraftEngine) (Ctrl+E)"><svg><use href="#d-export"/></svg><span>Export</span></button>
     </div>
   </div>
 
@@ -136,11 +131,12 @@
       <div class="tool-sep"></div>
       <button class="tool" data-cmd="templates" title="Dialogue Templates (M)"><svg><use href="#d-template"/></svg></button>
       <button class="tool" data-cmd="tab-style" title="Style &amp; Custom PNGs"><svg><use href="#d-palette"/></svg></button>
+      <button class="tool" data-cmd="view-flow" title="Page Flow — see and drag page links"><svg><use href="#d-flow"/></svg></button>
       <div class="tool-sep"></div>
-      <button class="tool" data-cmd="replay" title="Replay Typewriter Preview (Space)"><svg><use href="#d-play"/></svg></button>
+      <button class="tool" data-cmd="play-toggle" title="Play / stop test (Space)"><svg><use href="#d-play"/></svg></button>
       <div class="tool-flex"></div>
       <button class="tool" data-cmd="import-lux" title="Import LuxDialogues (.yml) (Ctrl+I)"><svg><use href="#d-import"/></svg></button>
-      <button class="tool" data-cmd="export" title="Export Dual Bundle (Ctrl+E)"><svg><use href="#d-export"/></svg></button>
+      <button class="tool" data-cmd="export" title="Export… (Ctrl+E)"><svg><use href="#d-export"/></svg></button>
     </aside>
 
     <!-- LEFT DOCK: Clean Full-Height Pages List (identical to GUI Studio's Menus sidebar) -->
@@ -169,7 +165,12 @@
           <img src="img/favicon.png" alt="" />
           <span id="dlg-doc-name">kingdom_demo</span>
         </div>
+        <div class="view-switch" id="dlg-center-view" role="tablist" title="Live preview or page link map">
+          <button class="active" data-cview="preview">Canvas</button>
+          <button data-cview="flow">Flow</button>
+        </div>
         <div class="doc-tabs-fill"></div>
+        <button class="dlg-play-btn" id="btn-play-test" data-cmd="play-toggle" title="Play the dialogue like a player: typewriter + clickable choices (Space)"><svg><use href="#d-play"/></svg><span>Play</span></button>
         <div class="view-switch" id="dlg-preview-modes" role="tablist" title="Preview as each edition sees it">
           <button class="active" data-pmode="java" title="Java: ActionBar bitmap HUD">Java</button>
           <button data-pmode="bedrock-hud" title="Bedrock: ActionBar typewriter HUD">Bedrock HUD</button>
@@ -205,7 +206,22 @@
             </div>
 
           </div>
-          <div class="dlg-stage-hint">Click any choice to test branching · Press Space to replay</div>
+          <div class="dlg-stage-hint">Click any text to edit it · select text to color it · ▶ Play to test</div>
+        </div>
+      </div>
+
+      <!-- Page Flow: every page as a card, arrows = links. Drag a ● port onto a page to link it. -->
+      <div class="dlg-flow" id="dlg-flow" hidden>
+        <div class="dlg-flow-bar">
+          <span class="dlg-flow-hint">Drag <b>●</b> onto a page to link · drop on empty space = new page · click a line then <b>Delete</b> / ✕ to unlink · click a page to edit</span>
+          <button class="ghost-btn dlg-sm" id="btn-flow-layout" title="Arrange pages by link order"><svg><use href="#d-layout"/></svg><span>Auto Layout</span></button>
+        </div>
+        <div class="dlg-flow-scroll">
+          <div class="dlg-flow-canvas" id="dlg-flow-canvas">
+            <svg class="dlg-flow-edges" id="dlg-flow-edges"></svg>
+            <div id="dlg-flow-nodes"></div>
+            <button type="button" class="dlg-flow-edge-del" id="dlg-flow-edge-del" title="Remove this link (Delete)" hidden>✕</button>
+          </div>
         </div>
       </div>
     </main>
@@ -227,12 +243,35 @@
           <div class="dlg-section">
             <div class="dlg-field">
               <label for="inp-page-speaker">NPC Speaker</label>
-              <input type="text" id="inp-page-speaker" placeholder="Use default NPC name" />
+              <div id="inp-page-speaker" data-placeholder="Use default NPC name"></div>
             </div>
             <div class="dlg-field">
               <label for="inp-page-lines">What the NPC says</label>
-              <textarea id="inp-page-lines" rows="4" placeholder="Write up to 4 lines…"></textarea>
-              <div class="dlg-hint">Up to 4 lines · supports <code>%player_name%</code> &amp; PlaceholderAPI</div>
+              <div class="dlg-rich-bar" id="dlg-rich-bar">
+                <div class="dlg-rich-row">
+                  <div class="dlg-rich-swatches" id="dlg-rich-swatches"></div>
+                  <label class="dlg-rich-pick" title="Pick any hex color, then click A"><input type="color" id="rich-color" value="#f5c542" /></label>
+                  <button type="button" class="dlg-rich-btn" data-rfmt="color" title="Apply the picked color (&amp;#RRGGBB)">A</button>
+                  <span class="dlg-rich-sep"></span>
+                  <button type="button" class="dlg-rich-btn" data-rfmt="bold" title="Bold (&amp;l)"><b>B</b></button>
+                  <button type="button" class="dlg-rich-btn" data-rfmt="italic" title="Italic (&amp;o)"><i>I</i></button>
+                  <button type="button" class="dlg-rich-btn codes" data-rfmt="codes" title="Show / hide the raw color codes (&amp;#RRGGBB)">&lt;/&gt;</button>
+                </div>
+                <div class="dlg-rich-row">
+                  <span class="dlg-rich-label">Gradient</span>
+                  <label class="dlg-rich-pick" title="Gradient start"><input type="color" id="rich-grad-a" value="#ff5f6d" /></label>
+                  <label class="dlg-rich-pick" title="Gradient end"><input type="color" id="rich-grad-b" value="#ffc371" /></label>
+                  <button type="button" class="dlg-rich-btn wide" data-rfmt="gradient" title="Color the selected text from start to end color">Apply</button>
+                  <button type="button" class="dlg-rich-btn" data-rfmt="clear" title="Remove colors from the selection (or the whole field)">Clear</button>
+                  <span class="dlg-rich-target-wrap">→ <span id="dlg-rich-target">NPC text</span></span>
+                </div>
+              </div>
+              <div id="inp-page-lines" data-placeholder="Write up to 4 lines…"></div>
+              <div class="dlg-fit-warn" id="dlg-fit-warn" hidden>
+                <span id="dlg-fit-msg"></span>
+                <button type="button" class="ghost-btn dlg-sm" data-cmd="split-overflow" title="Optional: make each part its own page (to give each part its own speaker / actions); choices move to the last page">Split into separate pages instead</button>
+              </div>
+              <div class="dlg-hint">Select text → pick a color (a bubble also pops up over the selection). Pasted <code>&amp;#</code> / <code>&amp;x</code> / Birdflop codes turn into colors. You can also click the text in the preview to edit it. Up to 4 lines · <code>%player_name%</code> &amp; PAPI</div>
             </div>
           </div>
 
@@ -257,7 +296,10 @@
             <div class="dlg-flow-pane" data-fpane="goto">
               <div class="dlg-field">
                 <label for="sel-page-goto">Continue to page</label>
-                <select id="sel-page-goto"></select>
+                <div class="dlg-sel-row">
+                  <select id="sel-page-goto"></select>
+                  <button type="button" class="icon-btn small" id="btn-goto-open" title="Open target page"><svg><use href="#d-arrow"/></svg></button>
+                </div>
               </div>
               <div class="dlg-hint">Player clicks or taps once to jump to the selected page.</div>
             </div>
@@ -307,7 +349,7 @@
           <div class="dlg-section">
             <div class="dlg-field">
               <label for="inp-speaker">Default NPC name</label>
-              <input type="text" id="inp-speaker" />
+              <div id="inp-speaker" data-placeholder="NPC"></div>
             </div>
             <div class="dlg-checks">
               <label class="dlg-check"><input type="checkbox" id="chk-show-name" /> Nameplate</label>
@@ -456,6 +498,7 @@
   </footer>
 
   <script src="js/desktop.js"></script>
+  <script src="js/geyser_platforms.js"></script>
   <script src="js/dialogue_app.js"></script>
 </body>
 

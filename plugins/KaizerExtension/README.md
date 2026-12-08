@@ -27,7 +27,7 @@
 2. Place it in your Geyser `extensions/` folder:
    - Spigot/Paper/Purpur/Folia: `plugins/Geyser-Spigot/extensions/KaizerExtension-*.jar`
    - Velocity / BungeeCord / Standalone: `<geyser>/extensions/KaizerExtension-*.jar`
-3. Install **`KaizerCore-1.0.7.jar`** in your Paper/Purpur/Folia server's `plugins/` folder and export your pack via **KaizerHUD Studio → J2B**.
+3. Install **`KaizerCore-1.0.8.jar`** in your Paper/Purpur/Folia server's `plugins/` folder and export your pack via **KaizerHUD Studio → J2B**.
 4. Restart the server.
 
 ### Configuration (`extensions/KaizerExtension/config.yml`)

@@ -524,8 +524,14 @@
                 const a = b.dataset.wc;
                 if (a === 'min') appWindow.minimize();
                 else if (a === 'max') appWindow.toggleMaximize();
-                else if (a === 'close') appWindow.close();
+                else if (a === 'close') {
+                    appWindow.close().catch(() => {});
+                    setTimeout(() => { appWindow.destroy?.().catch(() => {}); }, 600);
+                }
             }));
+            // HUD / GUI Studio register onCloseRequested; after switching pages that handler is gone and
+            // Tauri waits forever for it. Our own (no-op) handler lets X / Alt+F4 close the window again.
+            if (appWindow.onCloseRequested) appWindow.onCloseRequested(() => {}).catch(() => {});
         }
 
         // Menubar dropdowns
@@ -568,7 +574,7 @@
             else if (cmd === 'to-hud') window.location.href = 'index.html';
             else if (cmd === 'to-gui') window.location.href = 'gui.html';
             else if (cmd === 'to-dlg') window.location.href = 'dialogue.html';
-            else if (cmd === 'exit' && appWindow) appWindow.close();
+            else if (cmd === 'exit' && appWindow) { appWindow.close().catch(() => {}); setTimeout(() => { appWindow.destroy?.().catch(() => {}); }, 600); }
         });
 
         $$('#toolstrip [data-tool-tab]').forEach(b => b.addEventListener('click', () => {
