@@ -406,7 +406,9 @@ final class BedrockHex implements Listener {
 
         private static void handleActionBar(BedrockHex hex, PacketSendEvent event) {
             WrapperPlayServerActionBar w = new WrapperPlayServerActionBar(event);
-            var res = hex.converter.convert(w.getActionBarText());
+            Component ab = w.getActionBarText();
+            if (ab != null && PlainTextComponentSerializer.plainText().serialize(ab).contains("kzdlg|")) return;
+            var res = hex.converter.convert(ab);
             if (res.changed()) {
                 w.setActionBarText(res.component());
                 event.markForReEncode(true);

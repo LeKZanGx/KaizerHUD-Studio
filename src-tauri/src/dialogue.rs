@@ -32,6 +32,8 @@ pub struct ThemeInfo {
     pub bg_preview: String,
     pub portrait_preview: String,
     pub answer_preview: String,
+    pub answer_box_preview: String,
+    pub hand_preview: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -234,19 +236,54 @@ fn draw_panel(
         }
     }
 
-    // Corner rivets / pixel ornaments
+    // Ornate 4-corner filigree L-brackets for RPG panels (100% original procedural pixel art)
     if w >= 24 && bh >= 20 {
         let orn = Rgba(pal.ornament);
+        let mid_c = Rgba(pal.border_mid);
         let out = Rgba(pal.border_outer);
-        for &(cx, cy) in &[
-            (2u32, top_pad + 2),
-            (w - 3, top_pad + 2),
-            (2, h - 3),
-            (w - 3, h - 3),
-        ] {
-            if cx < w && cy < h {
-                img.put_pixel(cx, cy, orn);
-                if cx + 1 < w && !pal.chamfer {
+        let hi = Rgba([
+            lerp_u8(pal.ornament[0], 255, 0.55),
+            lerp_u8(pal.ornament[1], 255, 0.55),
+            lerp_u8(pal.ornament[2], 255, 0.55),
+            255,
+        ]);
+        if !pal.chamfer && w >= 64 && bh >= 32 {
+            // Symmetric corner filigree brackets (4px arms + bright specular corner gem)
+            let corners: &[(u32, u32, i32, i32)] = &[
+                (0, top_pad, 1, 1),
+                (w - 1, top_pad, -1, 1),
+                (0, h - 1, 1, -1),
+                (w - 1, h - 1, -1, -1),
+            ];
+            for &(cx, cy, sx, sy) in corners {
+                let put = |img: &mut RgbaImage, dx: i32, dy: i32, c: Rgba<u8>| {
+                    let px = cx as i32 + dx * sx;
+                    let py = cy as i32 + dy * sy;
+                    if px >= 0 && py >= 0 && (px as u32) < w && (py as u32) < h {
+                        img.put_pixel(px as u32, py as u32, c);
+                    }
+                };
+                // Outer corner cap
+                put(&mut img, 0, 0, out);
+                put(&mut img, 1, 0, orn);
+                put(&mut img, 0, 1, orn);
+                put(&mut img, 1, 1, hi);
+                put(&mut img, 2, 1, orn);
+                put(&mut img, 1, 2, orn);
+                put(&mut img, 2, 2, mid_c);
+                put(&mut img, 3, 1, orn);
+                put(&mut img, 1, 3, orn);
+                put(&mut img, 4, 2, out);
+                put(&mut img, 2, 4, out);
+            }
+        } else {
+            for &(cx, cy) in &[
+                (2u32, top_pad + 2),
+                (w - 3, top_pad + 2),
+                (2, h - 3),
+                (w - 3, h - 3),
+            ] {
+                if cx < w && cy < h {
                     img.put_pixel(cx, cy, orn);
                 }
             }
@@ -287,6 +324,53 @@ fn draw_fog_png(w: u32, h: u32) -> RgbaImage {
         let a = (t * 175.0).round().clamp(0.0, 210.0) as u8;
         Rgba([8, 8, 12, a])
     })
+}
+
+fn draw_pointer_hand_png(pal: &ThemePalette) -> RgbaImage {
+    // Original 16x12 pixel-art golden pointing hand cursor (pointing right toward the active choice)
+    let mut img = ImageBuffer::from_pixel(16, 12, Rgba([0, 0, 0, 0]));
+    let out = Rgba(pal.border_outer);
+    let mid = Rgba(pal.border_mid);
+    let hi = Rgba(pal.ornament);
+    let pattern = [
+        ".....#####......",
+        "....#*****#.....",
+        "...#**+++**#####",
+        ".###**++++++++*#",
+        "#***++++++++++*#",
+        "#**++++++******#",
+        "#***+++++#######",
+        ".#**+++++#......",
+        "..#**++**#......",
+        "...#****#.......",
+        "....####........",
+        "................",
+    ];
+    for (y, row) in pattern.iter().enumerate() {
+        for (x, ch) in row.chars().enumerate() {
+            let col = match ch {
+                '#' => out,
+                '*' => mid,
+                '+' => hi,
+                _ => continue,
+            };
+            img.put_pixel(x as u32, y as u32, col);
+        }
+    }
+    img
+}
+
+fn draw_pointer_hand_tall_png(pal: &ThemePalette) -> RgbaImage {
+    // 16x64 tall glyph variant (hand at y=0..12, transparent below) so Java bitmap font
+    // can place the hand up to y=-49 above ActionBar baseline while obeying ascent <= height (64).
+    let hand = draw_pointer_hand_png(pal);
+    let mut tall = ImageBuffer::from_pixel(16, 64, Rgba([0, 0, 0, 0]));
+    for y in 0..12u32 {
+        for x in 0..16u32 {
+            tall.put_pixel(x, y, *hand.get_pixel(x, y));
+        }
+    }
+    tall
 }
 
 fn draw_arrow_png(pal: &ThemePalette) -> RgbaImage {
@@ -365,8 +449,11 @@ struct ThemeAssets {
     portrait_frame: Vec<u8>,
     default_avatar: Vec<u8>,
     nameplate: Vec<u8>,
+    answer_box: Vec<u8>,
     answer_bg: Vec<u8>,
     answer_hover: Vec<u8>,
+    pointer_hand: Vec<u8>,
+    pointer_hand_tall: Vec<u8>,
     arrow: Vec<u8>,
     fog: Vec<u8>,
 }
@@ -374,19 +461,22 @@ struct ThemeAssets {
 fn generate_theme_assets(theme_id: &str) -> Result<ThemeAssets, String> {
     let pal = palette_for(theme_id);
     Ok(ThemeAssets {
-        dialogue_bg: encode_png(&draw_panel(220, 68, &pal, pal.fill_top, pal.fill_bot, pal.crown))?,
+        dialogue_bg: encode_png(&draw_panel(224, 68, &pal, pal.fill_top, pal.fill_bot, pal.crown))?,
         portrait_frame: encode_png(&draw_panel(36, 36, &pal, pal.fill_top, pal.fill_bot, false))?,
         default_avatar: encode_png(&draw_default_avatar_png(&pal))?,
         nameplate: encode_png(&draw_panel(92, 16, &pal, pal.ans_top, pal.ans_bot, false))?,
-        answer_bg: encode_png(&draw_panel(144, 22, &pal, pal.ans_top, pal.ans_bot, false))?,
+        answer_box: encode_png(&draw_panel(166, 54, &pal, pal.fill_top, pal.fill_bot, false))?,
+        answer_bg: encode_png(&draw_panel(168, 22, &pal, pal.ans_top, pal.ans_bot, false))?,
         answer_hover: encode_png(&draw_panel(
-            144,
+            168,
             22,
             &pal,
             pal.ans_hover_top,
             pal.ans_hover_bot,
             false,
         ))?,
+        pointer_hand: encode_png(&draw_pointer_hand_png(&pal))?,
+        pointer_hand_tall: encode_png(&draw_pointer_hand_tall_png(&pal))?,
         arrow: encode_png(&draw_arrow_png(&pal))?,
         fog: encode_png(&draw_fog_png(64, 64))?,
     })
@@ -462,6 +552,34 @@ fn build_java_ascii_sheet() -> Result<Vec<u8>, String> {
     encode_png(&sheet)
 }
 
+/// 128x384 tall-cell ASCII sheet (6 rows x 64px cells, 8x8 glyph at top y=0..8 of each cell).
+/// Keeps pixel scale 1:1 (height=64 / cell=64) while allowing high ascents (up to +64) above the
+/// ActionBar baseline for the floating above-right Answer Box without violating MC's ascent <= height rule.
+fn build_java_ascii_tall_sheet() -> Result<Vec<u8>, String> {
+    let atlas = image::load_from_memory(BASE_ATLAS_PNG)
+        .map_err(|e| format!("Failed to decode base font atlas: {}", e))?
+        .to_rgba8();
+    let mut sheet = ImageBuffer::from_pixel(128, 384, Rgba([0, 0, 0, 0]));
+    for code in 0x21u32..=0x7Eu32 {
+        let src_idx = (code - 0x21) as u32;
+        let scol = (src_idx % 16) * 16;
+        let srow = (src_idx / 16) * 16;
+
+        let dst_idx = code - 0x20;
+        let dcol = (dst_idx % 16) * 8;
+        let drow = (dst_idx / 16) * 64;
+        for y in 0..8u32 {
+            for x in 0..8u32 {
+                let px = atlas.get_pixel(scol + x * 2, srow + y * 2);
+                if px[3] > 0 {
+                    sheet.put_pixel(dcol + x, drow + y, Rgba([255, 255, 255, 255]));
+                }
+            }
+        }
+    }
+    encode_png(&sheet)
+}
+
 fn build_java_space_provider() -> Value {
     // Powers-of-two negative & positive advance spaces in PUA U+E100..U+E11F
     let mut advances = Map::new();
@@ -485,6 +603,14 @@ fn build_java_space_provider() -> Value {
 }
 
 fn build_java_line_font_json(ns: &str, ascent: i32) -> Value {
+    build_java_sheet_font_json(ns, "ascii.png", ascent, 8)
+}
+
+fn build_java_tall_line_font_json(ns: &str, ascent: i32) -> Value {
+    build_java_sheet_font_json(ns, "ascii_tall.png", ascent, 64)
+}
+
+fn build_java_sheet_font_json(ns: &str, file_name: &str, ascent: i32, height: i32) -> Value {
     let mut rows: Vec<String> = Vec::with_capacity(6);
     for r in 0..6u32 {
         let mut s = String::with_capacity(16);
@@ -503,9 +629,9 @@ fn build_java_line_font_json(ns: &str, ascent: i32) -> Value {
             build_java_space_provider(),
             {
                 "type": "bitmap",
-                "file": format!("{}:dialogue/ascii.png", ns),
+                "file": format!("{}:dialogue/{}", ns, file_name),
                 "ascent": ascent,
-                "height": 8,
+                "height": height,
                 "chars": rows
             },
             {
@@ -619,20 +745,29 @@ fn build_bedrock_hud_screen_json(theme_ids: &[String], avatar_ids: &[String]) ->
     nameplate_controls.push(json!({
         "speaker_label": {
             "type": "label",
-            "anchor_from": "center",
-            "anchor_to": "center",
-            "offset": [0, 0],
+            "anchor_from": "left_middle",
+            "anchor_to": "left_middle",
+            "offset": [8, 0],
+            "size": ["100% - 12px", 12],
+            "text_alignment": "left",
+            "color": [1.0, 0.92, 0.62],
             "font_size": "normal",
             "shadow": true,
             "localize": false,
-            "layer": 7,
+            "layer": 10,
             "text": "#speaker",
             "property_bag": { "#kzdlg_raw": "$actionbar_text" },
             "bindings": [
                 {
                     "binding_type": "view",
                     "binding_condition": "always",
-                    "source_property_name": "(('%.39s' * #kzdlg_raw) - ('%.15s' * #kzdlg_raw))",
+                    "source_property_name": "('kzdlg|' + ((#kzdlg_raw - '\u{00a7}rkzdlg|') - 'kzdlg|'))",
+                    "target_property_name": "#kzdlg_clean"
+                },
+                {
+                    "binding_type": "view",
+                    "binding_condition": "always",
+                    "source_property_name": "(('%.35s' * #kzdlg_clean) - ('%.15s' * #kzdlg_clean))",
                     "target_property_name": "#speaker"
                 }
             ]
@@ -723,8 +858,8 @@ fn build_bedrock_hud_screen_json(theme_ids: &[String], avatar_ids: &[String]) ->
                     "type": "label",
                     "anchor_from": "top_left",
                     "anchor_to": "top_left",
-                    "offset": [16, 18],
-                    "size": [204, 46],
+                    "offset": [26, 18],
+                    "size": [196, 48],
                     "font_size": "normal",
                     "shadow": true,
                     "localize": false,
@@ -735,7 +870,13 @@ fn build_bedrock_hud_screen_json(theme_ids: &[String], avatar_ids: &[String]) ->
                         {
                             "binding_type": "view",
                             "binding_condition": "always",
-                            "source_property_name": "(#kzdlg_raw - ('%.40s' * #kzdlg_raw))",
+                            "source_property_name": "('kzdlg|' + ((#kzdlg_raw - '\u{00a7}rkzdlg|') - 'kzdlg|'))",
+                            "target_property_name": "#kzdlg_clean"
+                        },
+                        {
+                            "binding_type": "view",
+                            "binding_condition": "always",
+                            "source_property_name": "(#kzdlg_clean - ('%.36s' * #kzdlg_clean))",
                             "target_property_name": "#body"
                         }
                     ]
@@ -802,24 +943,93 @@ fn build_bedrock_hud_screen_json(theme_ids: &[String], avatar_ids: &[String]) ->
     })
 }
 
-fn build_bedrock_server_form_json(theme_ids: &[String]) -> Value {
-    // Hybrid Choice Screen (transparent backdrop RPG bottom form):
-    // Triggered when SimpleForm title starts with "kzdlg|" (e.g., "kzdlg|00|The King").
-    // Vanilla & GUI Studio forms without "kzdlg|" pass cleanly to `vanilla_long_form`!
+fn build_bedrock_server_form_json(theme_ids: &[String], avatar_ids: &[String]) -> Value {
+    // Hybrid Choice Screen (true full-screen transparent RPG bottom form, matching HUD box 1:1):
+    // Triggered when SimpleForm title starts with "kzdlg|" (e.g., "kzdlg|00|a00|The King", 13-byte prefix).
+    // Hooks `main_screen_content` -> `server_form_factory` -> `kzdlg_long_form` (proven full-screen
+    // pattern identical to GUI Studio) so non-kzdlg forms route untouched to vanilla `@server_form.long_form`.
     let mut bg_controls: Vec<Value> = Vec::new();
+    let mut pf_controls: Vec<Value> = Vec::new();
+    let mut np_controls: Vec<Value> = Vec::new();
+    let mut ans_box_bg: Vec<Value> = Vec::new();
+    let mut hand_controls: Vec<Value> = Vec::new();
+
     for (ti, tid) in theme_ids.iter().enumerate() {
         let tag = format!("kzdlg|{:02}|", ti);
+        let vis_expr = format!("(not ((#title_text - '{}') = #title_text))", tag);
+        let vis_bind = json!([
+            { "binding_name": "#title_text" },
+            {
+                "binding_type": "view",
+                "source_property_name": vis_expr,
+                "target_property_name": "#visible"
+            }
+        ]);
         bg_controls.push(json!({
             format!("sf_bg_{}", tid): {
                 "type": "image",
                 "texture": format!("textures/kzdlg/{}/dialogue_bg", tid),
                 "size": ["100%", "100%"],
                 "layer": 2,
+                "bindings": vis_bind.clone()
+            }
+        }));
+        pf_controls.push(json!({
+            format!("sf_pf_{}", tid): {
+                "type": "image",
+                "texture": format!("textures/kzdlg/{}/portrait_frame", tid),
+                "size": ["100%", "100%"],
+                "layer": 5,
+                "bindings": vis_bind.clone()
+            }
+        }));
+        np_controls.push(json!({
+            format!("sf_np_{}", tid): {
+                "type": "image",
+                "texture": format!("textures/kzdlg/{}/nameplate", tid),
+                "size": ["100%", "100%"],
+                "layer": 6,
+                "bindings": vis_bind.clone()
+            }
+        }));
+        ans_box_bg.push(json!({
+            format!("sf_abox_{}", tid): {
+                "type": "image",
+                "texture": format!("textures/kzdlg/{}/answer_box", tid),
+                "size": ["100%", "100%"],
+                "layer": 1,
+                "bindings": vis_bind.clone()
+            }
+        }));
+        hand_controls.push(json!({
+            format!("sf_hand_{}", tid): {
+                "type": "image",
+                "texture": format!("textures/kzdlg/{}/pointer_hand", tid),
+                "size": [16, 12],
+                "anchor_from": "left_middle",
+                "anchor_to": "left_middle",
+                "offset": [-19, 0],
+                "layer": 14,
+                "bindings": vis_bind
+            }
+        }));
+    }
+
+    for (ai, aid) in avatar_ids.iter().enumerate() {
+        let atag = format!("|a{:02}|", ai);
+        pf_controls.push(json!({
+            format!("sf_av_{}", aid): {
+                "type": "image",
+                "texture": format!("textures/kzdlg/avatars/{}", aid),
+                "size": [26, 26],
+                "anchor_from": "center",
+                "anchor_to": "center",
+                "layer": 6,
                 "bindings": [
                     { "binding_name": "#title_text" },
                     {
                         "binding_type": "view",
-                        "source_property_name": format!("(not ((#title_text - '{}') = #title_text))", tag),
+                        "source_property_name": format!("(not ((#title_text - '{}') = #title_text))", atag),
                         "target_property_name": "#visible"
                     }
                 ]
@@ -827,40 +1037,22 @@ fn build_bedrock_server_form_json(theme_ids: &[String]) -> Value {
         }));
     }
 
-    let mut np_controls: Vec<Value> = Vec::new();
-    for (ti, tid) in theme_ids.iter().enumerate() {
-        let tag = format!("kzdlg|{:02}|", ti);
-        np_controls.push(json!({
-            format!("sf_np_{}", tid): {
-                "type": "image",
-                "texture": format!("textures/kzdlg/{}/nameplate", tid),
-                "size": ["100%", "100%"],
-                "layer": 6,
-                "bindings": [
-                    { "binding_name": "#title_text" },
-                    {
-                        "binding_type": "view",
-                        "source_property_name": format!("(not ((#title_text - '{}') = #title_text))", tag),
-                        "target_property_name": "#visible"
-                    }
-                ]
-            }
-        }));
-    }
     np_controls.push(json!({
         "sf_speaker_label": {
             "type": "label",
             "anchor_from": "center",
             "anchor_to": "center",
+            "color": [1.0, 0.92, 0.62],
             "font_size": "normal",
             "shadow": true,
-            "layer": 7,
+            "localize": false,
+            "layer": 10,
             "text": "#speaker",
             "bindings": [
                 { "binding_name": "#title_text" },
                 {
                     "binding_type": "view",
-                    "source_property_name": "(#title_text - ('%.9s' * #title_text))",
+                    "source_property_name": "(#title_text - ('%.13s' * #title_text))",
                     "target_property_name": "#speaker"
                 }
             ]
@@ -871,16 +1063,27 @@ fn build_bedrock_server_form_json(theme_ids: &[String]) -> Value {
         "type": "panel",
         "anchor_from": "bottom_left",
         "anchor_to": "bottom_left",
-        "size": [216, 76],
+        "size": [224, 68],
         "controls": [
             { "bg_layer": { "type": "panel", "size": ["100%", "100%"], "controls": bg_controls } },
+            {
+                "portrait_box": {
+                    "type": "panel",
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [-12, -10],
+                    "size": [34, 34],
+                    "layer": 5,
+                    "controls": pf_controls
+                }
+            },
             {
                 "nameplate_box": {
                     "type": "panel",
                     "anchor_from": "top_left",
                     "anchor_to": "top_left",
-                    "offset": [12, -5],
-                    "size": [104, 16],
+                    "offset": [26, -4],
+                    "size": [96, 16],
                     "layer": 6,
                     "controls": np_controls
                 }
@@ -890,10 +1093,11 @@ fn build_bedrock_server_form_json(theme_ids: &[String]) -> Value {
                     "type": "label",
                     "anchor_from": "top_left",
                     "anchor_to": "top_left",
-                    "offset": [14, 16],
-                    "size": [188, 52],
+                    "offset": [26, 16],
+                    "size": [188, 46],
                     "font_size": "normal",
                     "shadow": true,
+                    "localize": false,
                     "layer": 7,
                     "text": "#form_text",
                     "bindings": [{ "binding_name": "#form_text" }]
@@ -902,35 +1106,52 @@ fn build_bedrock_server_form_json(theme_ids: &[String]) -> Value {
         ]
     });
 
+    // Single floating ornate RPG Answer Box sitting directly above-right of the Dialogue Box
     let answers_panel = json!({
-        "type": "stack_panel",
-        "orientation": "vertical",
+        "type": "panel",
         "anchor_from": "bottom_right",
         "anchor_to": "bottom_right",
-        "offset": [0, -2],
-        "size": [120, "100%c"],
-        "layer": 8,
-        "factory": {
-            "name": "buttons",
-            "control_name": "server_form.kz_dlg_answer_button"
-        },
-        "collection_name": "form_buttons",
-        "bindings": [{
-            "binding_name": "#form_button_length",
-            "binding_name_override": "#collection_length"
-        }]
+        "offset": [0, -64],
+        "size": [172, "100%c + 12px"],
+        "min_size": [172, 46],
+        "layer": 10,
+        "controls": [
+            { "ans_box_bg": { "type": "panel", "size": ["100%", "100%"], "controls": ans_box_bg } },
+            {
+                "ans_stack": {
+                    "type": "stack_panel",
+                    "orientation": "vertical",
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [10, 6],
+                    "size": ["100% - 16px", "100%c"],
+                    "layer": 4,
+                    "factory": {
+                        "name": "buttons",
+                        "control_name": "server_form.kz_dlg_answer_button"
+                    },
+                    "collection_name": "form_buttons",
+                    "bindings": [{
+                        "binding_name": "#form_button_length",
+                        "binding_name_override": "#collection_length"
+                    }]
+                }
+            }
+        ]
     });
 
     let kz_dialogue_form = json!({
         "type": "panel",
         "size": ["100%", "100%"],
         "layer": 30,
+        "visible": false,
         "bindings": [
-            { "binding_name": "#title_text" },
+            { "binding_name": "#title_text", "binding_condition": "once" },
             {
                 "binding_type": "view",
                 "source_property_name": "(not ((#title_text - 'kzdlg|') = #title_text))",
-                "target_property_name": "#visible"
+                "target_property_name": "#visible",
+                "binding_condition": "once"
             }
         ],
         "controls": [
@@ -940,7 +1161,7 @@ fn build_bedrock_server_form_json(theme_ids: &[String]) -> Value {
                     "texture": "textures/kzdlg/fog",
                     "anchor_from": "bottom_middle",
                     "anchor_to": "bottom_middle",
-                    "size": ["100%", "60%"],
+                    "size": ["100%", "55%"],
                     "layer": 1
                 }
             },
@@ -949,8 +1170,8 @@ fn build_bedrock_server_form_json(theme_ids: &[String]) -> Value {
                     "type": "panel",
                     "anchor_from": "bottom_middle",
                     "anchor_to": "bottom_middle",
-                    "offset": [0, -14],
-                    "size": [340, 118],
+                    "offset": [0, -26],
+                    "size": [292, 134],
                     "layer": 2,
                     "controls": [
                         { "dialogue_box": dialogue_box },
@@ -961,59 +1182,113 @@ fn build_bedrock_server_form_json(theme_ids: &[String]) -> Value {
         ]
     });
 
+    let btn_label_default = json!({
+        "type": "label",
+        "anchor_from": "left_middle",
+        "anchor_to": "left_middle",
+        "offset": [2, 0],
+        "size": ["100% - 4px", 12],
+        "font_size": "normal",
+        "font_scale_factor": 0.9,
+        "color": [1.0, 0.95, 0.82],
+        "shadow": true,
+        "localize": false,
+        "layer": 5,
+        "text": "#form_button_text",
+        "bindings": [{
+            "binding_type": "collection",
+            "binding_name": "#form_button_text",
+            "binding_collection_name": "form_buttons"
+        }]
+    });
+
+    let btn_label_hover = json!({
+        "type": "label",
+        "anchor_from": "left_middle",
+        "anchor_to": "left_middle",
+        "offset": [4, 0],
+        "size": ["100% - 4px", 12],
+        "font_size": "normal",
+        "font_scale_factor": 0.9,
+        "color": [1.0, 0.88, 0.32],
+        "shadow": true,
+        "localize": false,
+        "layer": 5,
+        "text": "#form_button_text",
+        "bindings": [{
+            "binding_type": "collection",
+            "binding_name": "#form_button_text",
+            "binding_collection_name": "form_buttons"
+        }]
+    });
+
+    let mut hover_face_ctrls = hand_controls;
+    hover_face_ctrls.push(json!({ "lbl": btn_label_hover }));
+
     let answer_btn = json!({
         "type": "panel",
-        "size": ["100%", 24],
+        "size": ["100%", 14],
         "controls": [{
-            "btn@common_buttons.light_text_button": {
-                "size": ["100%", 22],
+            "btn@common.button": {
+                "size": ["100%", 14],
                 "$pressed_button_name": "button.form_button_click",
-                "$button_text": "#form_button_text",
-                "$button_text_binding_type": "collection",
-                "$button_text_grid_collection_name": "form_buttons",
-                "$button_text_max_size": ["100% - 10px", 18],
+                "default_control": "def_face",
+                "hover_control": "hov_face",
+                "pressed_control": "prs_face",
                 "bindings": [{
                     "binding_type": "collection_details",
                     "binding_collection_name": "form_buttons"
-                }]
+                }],
+                "controls": [
+                    { "def_face": { "type": "panel", "size": ["100%", "100%"], "controls": [{ "lbl": btn_label_default }] } },
+                    { "hov_face": { "type": "panel", "size": ["100%", "100%"], "controls": hover_face_ctrls.clone() } },
+                    { "prs_face": { "type": "panel", "size": ["100%", "100%"], "controls": hover_face_ctrls } }
+                ]
             }
         }]
     });
 
+    let kzdlg_long_form = json!({
+        "type": "panel",
+        "size": ["100%", "100%"],
+        "controls": [
+            {
+                "kzdlg_vanilla": {
+                    "type": "panel",
+                    "size": ["100%", "100%"],
+                    "visible": false,
+                    "bindings": [
+                        { "binding_name": "#title_text", "binding_condition": "once" },
+                        {
+                            "binding_type": "view",
+                            "source_property_name": "((#title_text - 'kzdlg|') = #title_text)",
+                            "target_property_name": "#visible",
+                            "binding_condition": "once"
+                        }
+                    ],
+                    "controls": [{ "long_form@server_form.long_form": {} }]
+                }
+            },
+            { "kz_dialogue_form@server_form.kz_dialogue_form": {} }
+        ]
+    });
+
     json!({
         "namespace": "server_form",
-        "long_form": {
+        "main_screen_content": {
             "type": "panel",
             "size": ["100%", "100%"],
-            "controls": [
-                {
-                    "vanilla_wrapper": {
-                        "type": "panel",
-                        "size": ["100%", "100%"],
-                        "bindings": [
-                            { "binding_name": "#title_text" },
-                            {
-                                "binding_type": "view",
-                                "source_property_name": "((#title_text - 'kzdlg|') = #title_text)",
-                                "target_property_name": "#visible"
-                            }
-                        ],
-                        "controls": [{
-                            "main@common_dialogs.main_panel_no_buttons": {
-                                "$title_panel": "common_dialogs.standard_title_label",
-                                "$title_size": ["100% - 14px", 10],
-                                "size": [225, 200],
-                                "$text_name": "#title_text",
-                                "$title_text_binding_type": "none",
-                                "$child_control": "server_form.long_form_panel",
-                                "layer": 2
-                            }
-                        }]
+            "controls": [{
+                "server_form_factory": {
+                    "type": "factory",
+                    "control_ids": {
+                        "long_form": "@server_form.kzdlg_long_form",
+                        "custom_form": "@server_form.custom_form"
                     }
-                },
-                { "kz_dialogue_form@server_form.kz_dialogue_form": {} }
-            ]
+                }
+            }]
         },
+        "kzdlg_long_form": kzdlg_long_form,
         "kz_dialogue_form": kz_dialogue_form,
         "kz_dlg_answer_button": answer_btn
     })
@@ -1053,7 +1328,7 @@ fn dialogue_project_to_yml(project: &Value, ns: &str) -> String {
     let effect = settings
         .and_then(|s| s.get("effect"))
         .and_then(|v| v.as_str())
-        .unwrap_or("slowness");
+        .unwrap_or("freeze");
     let answer_numbers = settings
         .and_then(|s| s.get("answerNumbers"))
         .and_then(|v| v.as_bool())
@@ -1376,8 +1651,10 @@ pub fn build_dialogue_bundle_zip(payload: &DialogueExportPayload) -> Result<Vec<
         bed.insert(format!("textures/kzdlg/{}/dialogue_bg.png", tid), assets.dialogue_bg.clone());
         bed.insert(format!("textures/kzdlg/{}/portrait_frame.png", tid), assets.portrait_frame.clone());
         bed.insert(format!("textures/kzdlg/{}/nameplate.png", tid), assets.nameplate.clone());
+        bed.insert(format!("textures/kzdlg/{}/answer_box.png", tid), assets.answer_box.clone());
         bed.insert(format!("textures/kzdlg/{}/answer_bg.png", tid), assets.answer_bg.clone());
         bed.insert(format!("textures/kzdlg/{}/answer_hover.png", tid), assets.answer_hover.clone());
+        bed.insert(format!("textures/kzdlg/{}/pointer_hand.png", tid), assets.pointer_hand.clone());
         bed.insert(format!("textures/kzdlg/{}/arrow.png", tid), assets.arrow.clone());
         bed.insert(format!("textures/kzdlg/avatars/{}.png", tid), assets.default_avatar.clone());
 
@@ -1403,8 +1680,16 @@ pub fn build_dialogue_bundle_zip(payload: &DialogueExportPayload) -> Result<Vec<
             assets.nameplate,
         );
         java_pack.insert(
-            format!("assets/{}/textures/dialogue/{}/answer_bg.png", ns, tid),
-            assets.answer_bg,
+            format!("assets/{}/textures/dialogue/{}/answer_box.png", ns, tid),
+            if tid == &active_theme {
+                custom_answer_bg.clone().unwrap_or(assets.answer_box)
+            } else {
+                assets.answer_box
+            },
+        );
+        java_pack.insert(
+            format!("assets/{}/textures/dialogue/{}/pointer_hand_tall.png", ns, tid),
+            assets.pointer_hand_tall,
         );
         java_pack.insert(
             format!("assets/{}/textures/dialogue/{}/arrow.png", ns, tid),
@@ -1415,11 +1700,15 @@ pub fn build_dialogue_bundle_zip(payload: &DialogueExportPayload) -> Result<Vec<
         // Every bitmap provider strictly keeps ascent <= height (Minecraft 1.21+ / 26.2 + CraftEngine requirement)
         let glyphs: &[(u32, &str, i32, i32)] = &[
             (0, "dialogue_bg", 6, 68),
-            (1, "portrait_frame", 18, 36),
-            (2, "avatar", 13, 26),
-            (3, "nameplate", 11, 16),
-            (4, "answer_bg", 14, 22),
-            (5, "arrow", -48, 10),
+            (1, "portrait_frame", 22, 36),
+            (2, "avatar", 17, 26),
+            (3, "nameplate", 13, 16),
+            (4, "answer_box", 54, 54),
+            (5, "pointer_hand_tall", 49, 64),
+            (6, "pointer_hand_tall", 38, 64),
+            (7, "pointer_hand_tall", 27, 64),
+            (8, "pointer_hand_tall", 16, 64),
+            (9, "arrow", -48, 10),
         ];
         for &(off, gname, ascent, height) in glyphs {
             if let Some(ch) = char::from_u32(base_cp + off) {
@@ -1456,14 +1745,18 @@ pub fn build_dialogue_bundle_zip(payload: &DialogueExportPayload) -> Result<Vec<
     );
     bed.insert(
         "ui/server_form.json".into(),
-        serde_json::to_vec_pretty(&build_bedrock_server_form_json(&theme_ids))
+        serde_json::to_vec_pretty(&build_bedrock_server_form_json(&theme_ids, &avatar_ids))
             .map_err(|e| e.to_string())?,
     );
 
-    // Java font sheets (overlay + shifted line_0..3 + name + answer_0..3)
+    // Java font sheets (overlay + shifted line_0..3 + name + tall answer_0..3)
     java_pack.insert(
         format!("assets/{}/textures/dialogue/ascii.png", ns),
         build_java_ascii_sheet()?,
+    );
+    java_pack.insert(
+        format!("assets/{}/textures/dialogue/ascii_tall.png", ns),
+        build_java_ascii_tall_sheet()?,
     );
     java_pack.insert(
         format!("assets/{}/font/overlay.json", ns),
@@ -1472,19 +1765,19 @@ pub fn build_dialogue_bundle_zip(payload: &DialogueExportPayload) -> Result<Vec<
     );
     java_pack.insert(
         format!("assets/{}/font/name.json", ns),
-        serde_json::to_vec_pretty(&build_java_line_font_json(&ns, 7)).map_err(|e| e.to_string())?,
+        serde_json::to_vec_pretty(&build_java_line_font_json(&ns, 8)).map_err(|e| e.to_string())?,
     );
-    for (li, ascent) in [(0, -8), (1, -19), (2, -30), (3, -41)] {
+    for (li, ascent) in [(0, -10), (1, -21), (2, -32), (3, -43)] {
         java_pack.insert(
             format!("assets/{}/font/line_{}.json", ns, li),
             serde_json::to_vec_pretty(&build_java_line_font_json(&ns, ascent))
                 .map_err(|e| e.to_string())?,
         );
     }
-    for (ai, ascent) in [(0, 7), (1, -7), (2, -21), (3, -35)] {
+    for (ai, ascent) in [(0, 47), (1, 36), (2, 25), (3, 14)] {
         java_pack.insert(
             format!("assets/{}/font/answer_{}.json", ns, ai),
-            serde_json::to_vec_pretty(&build_java_line_font_json(&ns, ascent))
+            serde_json::to_vec_pretty(&build_java_tall_line_font_json(&ns, ascent))
                 .map_err(|e| e.to_string())?,
         );
     }
@@ -1799,6 +2092,8 @@ pub fn dialogue_list_themes() -> Result<Vec<ThemeInfo>, String> {
             bg_preview: b64(&assets.dialogue_bg),
             portrait_preview: b64(&assets.portrait_frame),
             answer_preview: b64(&assets.answer_bg),
+            answer_box_preview: b64(&assets.answer_box),
+            hand_preview: b64(&assets.pointer_hand),
         });
     }
     Ok(out)
@@ -1984,6 +2279,8 @@ mod tests {
         std::io::Read::read_to_string(&mut mz.by_name("ui/server_form.json").unwrap(), &mut sf_raw).unwrap();
         let sf_json: Value = serde_json::from_str(&sf_raw).unwrap();
         assert_eq!(sf_json["namespace"], "server_form");
+        assert!(sf_raw.contains("server_form_factory"));
+        assert!(sf_raw.contains("pointer_hand"));
     }
 
     #[test]

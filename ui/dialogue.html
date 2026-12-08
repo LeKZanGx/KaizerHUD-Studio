@@ -12,6 +12,8 @@
     <symbol id="d-page" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></symbol>
     <symbol id="d-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></symbol>
     <symbol id="d-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="d-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/></symbol>
+    <symbol id="d-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
     <symbol id="d-play" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></symbol>
     <symbol id="d-import" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M4 17v3h16v-3"/></symbol>
     <symbol id="d-export" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 17v3h16v-3"/></symbol>
@@ -19,12 +21,14 @@
     <symbol id="d-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 15l-5-5L5 20"/></symbol>
     <symbol id="d-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
     <symbol id="d-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+    <symbol id="d-reset" viewBox="0 0 24 24"><path d="M4 11a8 8 0 112.3 5.7M4 4v7h7"/></symbol>
+    <symbol id="d-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 114 2c-.9.6-1.5 1.1-1.5 2.2M12 17h.01"/></symbol>
   </svg>
 </head>
 
 <body class="kz-shell dlg-body">
 
-  <!-- ═══════════ Title bar (Unified with HUD, GUI & J2B) ═══════════ -->
+  <!-- ═══════════ Title bar (shared with HUD, GUI & J2B) ═══════════ -->
   <header id="titlebar">
     <div class="tb-left">
       <img src="img/favicon.png" alt="" class="tb-logo" />
@@ -45,13 +49,28 @@
           </div>
         </div>
         <div class="menu">
-          <button class="menu-trigger">Preview</button>
+          <button class="menu-trigger">Edit</button>
+          <div class="menu-pop">
+            <button data-cmd="add-page"><span>New Page</span><kbd>Ctrl+M</kbd></button>
+            <button data-cmd="dup-page"><span>Duplicate Page</span></button>
+            <button data-cmd="del-page"><span>Delete Page</span></button>
+            <div class="menu-sep"></div>
+            <button data-cmd="add-answer"><span>Add Answer</span></button>
+            <div class="menu-sep"></div>
+            <button data-cmd="reset-tex"><span>Reset Custom PNGs</span></button>
+          </div>
+        </div>
+        <div class="menu">
+          <button class="menu-trigger">View</button>
           <div class="menu-pop">
             <button data-cmd="replay"><span>Replay Typewriter</span><kbd>Space</kbd></button>
             <div class="menu-sep"></div>
-            <button data-cmd="mode-java"><span>Java Edition Overlay</span></button>
+            <button data-cmd="mode-java"><span>Java HUD</span></button>
             <button data-cmd="mode-bedrock-hud"><span>Bedrock HUD (Typewriter)</span></button>
-            <button data-cmd="mode-bedrock-form"><span>Bedrock Hybrid Choice Form</span></button>
+            <button data-cmd="mode-bedrock-form"><span>Bedrock Choice Form</span></button>
+            <div class="menu-sep"></div>
+            <button data-cmd="tab-themes"><span>Themes</span></button>
+            <button data-cmd="tab-textures"><span>Custom PNGs</span></button>
           </div>
         </div>
       </nav>
@@ -59,7 +78,7 @@
         <button data-ws="hud" title="HUD editor">HUD</button>
         <button data-ws="gui" title="GUI Studio">GUI</button>
         <button data-ws="j2b" title="J2B Pack Converter">J2B</button>
-        <button data-ws="dlg" class="active" title="Dialogue Studio — Interactive RPG Dialogues">DLG</button>
+        <button data-ws="dlg" class="active" title="Dialogue Studio">DLG</button>
       </div>
     </div>
     <div class="tb-title">
@@ -73,7 +92,7 @@
     </div>
   </header>
 
-  <!-- ═══════════ Options bar (Unified with HUD, GUI & J2B) ═══════════ -->
+  <!-- ═══════════ Options bar (shared with HUD, GUI & J2B) ═══════════ -->
   <div id="optionsbar">
     <div class="ob-group">
       <label for="dlg-id" class="ob-label">Dialogue</label>
@@ -96,116 +115,122 @@
         <option value="viaproxy">ViaProxy</option>
       </select>
     </div>
+    <div class="ob-sep"></div>
+    <div class="ob-group">
+      <button class="icon-btn with-label" data-cmd="replay" title="Replay typewriter animation (Space)"><svg><use href="#d-play"/></svg><span>Preview</span></button>
+    </div>
     <div class="ob-spacer"></div>
     <div class="ob-group">
-      <button class="icon-btn with-label" id="btn-import-lux" title="Import LuxDialogues .yml file (Ctrl+I)">
-        <svg><use href="#d-import"/></svg><span>Import Lux .yml</span>
-      </button>
-      <button class="ghost-btn" id="btn-replay" title="Replay typewriter animation (Space)">
-        <svg><use href="#d-play"/></svg><span>Preview</span>
-      </button>
-      <button class="primary-btn" id="btn-export" title="Export KaizerCore YAML + CraftEngine + Geyser .mcpack (Ctrl+E)">
-        <svg><use href="#d-export"/></svg><span>Export</span>
-      </button>
+      <button class="ghost-btn" data-cmd="import-lux" title="Import a LuxDialogues .yml file (Ctrl+I)"><svg><use href="#d-import"/></svg><span>Import</span></button>
+      <button class="primary-btn" data-cmd="export" title="Export KaizerCore YAML + CraftEngine pack + Geyser .mcpack (Ctrl+E)"><svg><use href="#d-export"/></svg><span>Export</span></button>
     </div>
   </div>
 
-  <!-- ═══════════ Main Studio Shell Body ═══════════ -->
+  <!-- ═══════════ Main body ═══════════ -->
   <div class="shell-body">
 
-    <!-- Far-Left Tool Strip (Identical to HUD, GUI & J2B) -->
     <aside id="toolstrip">
-      <button class="tool active" id="tool-pages" data-left-focus="pages" title="Dialogue Pages"><svg><use href="#d-chat"/></svg></button>
-      <button class="tool" id="tool-add-page" title="Add New Page"><svg><use href="#d-plus"/></svg></button>
+      <button class="tool" data-cmd="add-page" title="New Page (Ctrl+M)"><svg><use href="#d-plus"/></svg></button>
+      <button class="tool" data-cmd="dup-page" title="Duplicate Page"><svg><use href="#d-copy"/></svg></button>
       <div class="tool-sep"></div>
-      <button class="tool" data-left-tab="themes" title="RPG Themes (5 Built-in)"><svg><use href="#d-palette"/></svg></button>
-      <button class="tool" data-left-tab="textures" title="Custom PNG Overrides"><svg><use href="#d-image"/></svg></button>
+      <button class="tool" data-cmd="tab-themes" title="RPG Themes"><svg><use href="#d-palette"/></svg></button>
+      <button class="tool" data-cmd="tab-textures" title="Custom PNG Overrides"><svg><use href="#d-image"/></svg></button>
       <div class="tool-sep"></div>
-      <button class="tool" data-cmd="import-lux" title="Import LuxDialogues (.yml)"><svg><use href="#d-import"/></svg></button>
-      <button class="tool" data-cmd="replay" title="Replay Typewriter Preview (Space)"><svg><use href="#d-play"/></svg></button>
+      <button class="tool" data-cmd="replay" title="Replay Typewriter (Space)"><svg><use href="#d-play"/></svg></button>
       <div class="tool-flex"></div>
-      <button class="tool" data-cmd="export" title="Export Dual Bundle (.zip)"><svg><use href="#d-export"/></svg></button>
+      <button class="tool" data-cmd="import-lux" title="Import LuxDialogues (.yml) (Ctrl+I)"><svg><use href="#d-import"/></svg></button>
+      <button class="tool" data-cmd="export" title="Export Dual Bundle (Ctrl+E)"><svg><use href="#d-export"/></svg></button>
     </aside>
 
-    <!-- LEFT DOCK: Pages (Top) + Themes / Custom PNGs (Bottom) -->
-    <aside class="dlg-left-dock">
+    <!-- LEFT DOCK: Pages (top) + Themes / Custom PNGs (bottom) -->
+    <aside class="dlg-left-dock" id="dlg-left-dock">
       <section class="dock-panel dlg-pages-panel">
         <div class="dock-head">
-          <div class="dock-tab active"><svg><use href="#d-page"/></svg>Pages</div>
+          <div class="dock-tab active"><svg><use href="#d-chat"/></svg>Pages</div>
           <div class="dlg-head-actions">
-            <button class="icon-btn" id="btn-add-page" title="Add page"><svg><use href="#d-plus"/></svg></button>
+            <button class="icon-btn small" data-cmd="add-page" title="New page (Ctrl+M)"><svg><use href="#d-plus"/></svg></button>
+            <button class="icon-btn small" data-cmd="dup-page" title="Duplicate page"><svg><use href="#d-copy"/></svg></button>
+            <button class="icon-btn small danger" data-cmd="del-page" title="Delete page"><svg><use href="#d-trash"/></svg></button>
           </div>
         </div>
-        <div class="dlg-dock-body">
-          <div class="dlg-page-list" id="dlg-page-list"></div>
-        </div>
+        <ul class="dlg-page-list" id="dlg-page-list"></ul>
       </section>
 
-      <section class="dock-panel dlg-assets-panel">
+      <div class="dock-splitter" id="dlg-left-splitter" title="Drag to resize · Double-click to reset"></div>
+
+      <section class="dock-panel dlg-assets-panel" id="dlg-assets-panel">
         <div class="dock-head" id="dlg-left-tabs">
           <button class="dock-tab active" data-ltab="themes"><svg><use href="#d-palette"/></svg>Themes</button>
-          <button class="dock-tab" data-ltab="textures"><svg><use href="#d-image"/></svg>Textures</button>
-          <div class="dlg-head-actions">
-            <button class="dlg-link" id="btn-clear-tex" title="Reset all custom PNG overrides">Reset</button>
-          </div>
+          <button class="dock-tab" data-ltab="textures"><svg><use href="#d-image"/></svg>Custom PNGs</button>
         </div>
-        <div class="dlg-ltab-pane active" data-lpane="themes">
-          <div class="dlg-theme-grid" id="dlg-theme-grid"></div>
+        <div class="dock-pane active dlg-scroll" data-lpane="themes">
+          <div class="dlg-theme-list" id="dlg-theme-grid"></div>
         </div>
-        <div class="dlg-ltab-pane" data-lpane="textures">
-          <div class="dlg-hint-text">Optional custom PNG overrides for the active theme (used on both Java &amp; Bedrock).</div>
+        <div class="dock-pane dlg-scroll" data-lpane="textures">
+          <div class="dlg-hint">Optional PNGs that replace parts of the active theme on both Java &amp; Bedrock.</div>
           <div class="dlg-tex-list">
             <label class="dlg-tex-row">
-              <span>Dialogue Frame</span>
+              <span class="dlg-tex-name">Dialogue Frame</span>
               <input type="file" accept="image/png" data-tex="dialogueBg" hidden />
               <span class="dlg-tex-status" id="st-dialogueBg">Theme</span>
             </label>
             <label class="dlg-tex-row">
-              <span>Portrait Frame</span>
+              <span class="dlg-tex-name">Portrait Frame</span>
               <input type="file" accept="image/png" data-tex="portraitFrame" hidden />
               <span class="dlg-tex-status" id="st-portraitFrame">Theme</span>
             </label>
             <label class="dlg-tex-row">
-              <span>NPC Avatar PNG</span>
+              <span class="dlg-tex-name">NPC Avatar</span>
               <input type="file" accept="image/png" data-tex="avatar" hidden />
               <span class="dlg-tex-status" id="st-avatar">Default</span>
             </label>
             <label class="dlg-tex-row">
-              <span>Nameplate</span>
+              <span class="dlg-tex-name">Nameplate</span>
               <input type="file" accept="image/png" data-tex="nameplate" hidden />
               <span class="dlg-tex-status" id="st-nameplate">Theme</span>
             </label>
             <label class="dlg-tex-row">
-              <span>Answer Button</span>
+              <span class="dlg-tex-name">Answer Button</span>
               <input type="file" accept="image/png" data-tex="answerBg" hidden />
               <span class="dlg-tex-status" id="st-answerBg">Theme</span>
             </label>
           </div>
         </div>
+        <div class="pane-footer">
+          <span class="pane-footer-info" id="dlg-left-footer">Theme: Royal Kingdom</span>
+          <div class="pane-footer-actions">
+            <button class="icon-btn small" data-cmd="reset-tex" title="Reset all custom PNGs to the theme"><svg><use href="#d-reset"/></svg></button>
+          </div>
+        </div>
       </section>
     </aside>
 
-    <!-- CENTER WORKSPACE: Document Tab Bar + Matte Pasteboard + 16:9 Stage -->
-    <main class="dlg-center">
-      <div class="doc-bar">
+    <div class="kz-resizer-v" id="dlg-left-resizer" title="Drag to resize · Double-click to reset"></div>
+
+    <!-- CENTER: document tab + pasteboard + 16:9 in-game screen -->
+    <main class="doc-area dlg-center">
+      <div class="doc-tabs">
         <div class="doc-tab active">
-          <svg><use href="#d-chat"/></svg>
+          <img src="img/favicon.png" alt="" />
           <span id="dlg-doc-name">kingdom_demo</span>
         </div>
-        <div class="doc-bar-spacer"></div>
-        <div class="dlg-mode-switch" id="dlg-preview-modes">
-          <button class="active" data-pmode="java">Java HUD</button>
-          <button data-pmode="bedrock-hud">Bedrock HUD</button>
-          <button data-pmode="bedrock-form">Bedrock Form</button>
+        <div class="doc-tabs-fill"></div>
+        <div class="view-switch" id="dlg-preview-modes" role="tablist" title="Show the dialogue as each edition sees it">
+          <button class="active" data-pmode="java" title="Java: ActionBar bitmap HUD">Java</button>
+          <button data-pmode="bedrock-hud" title="Bedrock: ActionBar typewriter HUD">Bedrock HUD</button>
+          <button data-pmode="bedrock-form" title="Bedrock: bottom choice form">Bedrock Form</button>
         </div>
-        <span class="doc-meta">Dual Java + Bedrock · CraftEngine Ready</span>
+        <span class="doc-meta" id="dlg-doc-meta">Java ActionBar HUD</span>
       </div>
 
       <div class="dlg-pasteboard">
         <div class="dlg-stage" id="dlg-stage" data-mode="java">
           <div class="dlg-fog" id="prev-fog"></div>
 
-          <!-- Sample NPC standing in front of player -->
+          <!-- 880×495 design space, scaled to fit the screen -->
+          <div class="dlg-world" id="dlg-world">
+
+          <!-- Sample NPC standing in front of the player -->
           <div class="dlg-npc-mock" aria-hidden="true">
             <div class="npc-tag" id="prev-npc-nametag">The King</div>
             <div class="npc-head">
@@ -216,7 +241,7 @@
             <div class="npc-torso"></div>
           </div>
 
-          <!-- Interactive Dialogue Box + Answers Preview -->
+          <!-- Dialogue box + answers -->
           <div class="dlg-preview-cluster" id="prev-cluster">
             <div class="dlg-box-wrap has-portrait" id="prev-box-wrap">
               <img class="dlg-box-bg" id="prev-box-img" alt="" />
@@ -234,144 +259,157 @@
 
             <div class="dlg-answers-col" id="prev-answers"></div>
           </div>
-
-          <div class="dlg-stage-hint">Click answers to test branching · Press Space to replay typewriter</div>
+          </div>
         </div>
       </div>
     </main>
 
-    <!-- RIGHT DOCK: Properties Inspector (Matches HUD, GUI & J2B) -->
-    <aside class="dlg-right-dock">
-      <section class="dock-panel dlg-props-panel">
+    <div class="kz-resizer-v" id="dlg-dock-resizer" title="Drag to resize · Double-click to reset"></div>
+
+    <!-- RIGHT DOCK: Properties (same #dock as HUD, GUI & J2B) -->
+    <aside id="dock" class="dlg-dock">
+      <section class="dock-panel dock-properties">
         <div class="dock-head" id="dlg-insp-tabs">
-          <button class="dock-tab active" data-itab="page"><svg><use href="#d-list"/></svg>Page &amp; Answers</button>
+          <button class="dock-tab active" data-itab="page"><svg><use href="#d-list"/></svg>Page</button>
           <button class="dock-tab" data-itab="settings"><svg><use href="#d-sliders"/></svg>Settings</button>
         </div>
 
         <!-- Tab 1: Page & Answers -->
-        <div class="dlg-insp-pane active" data-ipane="page">
-          <div class="dlg-prop-group">
-            <div class="dlg-group-title">Page</div>
-            <div class="dlg-field-row">
-              <label for="inp-page-id">Page ID</label>
-              <input type="text" id="inp-page-id" spellcheck="false" />
+        <div class="dock-pane active dlg-props" data-ipane="page">
+          <div class="dlg-prop-title"><svg><use href="#d-page"/></svg><span id="dlg-prop-page-title">intro</span></div>
+
+          <div class="dlg-section">
+            <div class="dlg-grid2">
+              <div class="dlg-field">
+                <label for="inp-page-id">Page ID</label>
+                <input type="text" id="inp-page-id" spellcheck="false" />
+              </div>
+              <div class="dlg-field">
+                <label for="inp-page-speaker">Speaker</label>
+                <input type="text" id="inp-page-speaker" placeholder="(default NPC)" />
+              </div>
             </div>
-            <div class="dlg-field-row">
-              <label for="inp-page-speaker">Speaker</label>
-              <input type="text" id="inp-page-speaker" placeholder="(inherit default)" />
-            </div>
-            <div class="dlg-field-col">
-              <label for="inp-page-lines">Dialogue Lines <span class="dlg-muted">(max 4 · supports %papi%)</span></label>
+            <div class="dlg-field">
+              <label for="inp-page-lines">Dialogue lines</label>
               <textarea id="inp-page-lines" rows="4"></textarea>
+              <div class="dlg-hint">Up to 4 lines · supports <code>%papi%</code> placeholders</div>
             </div>
-            <div class="dlg-field-row">
-              <label for="inp-page-goto">Auto Goto</label>
-              <input type="text" id="inp-page-goto" placeholder="(empty if using answers)" spellcheck="false" />
+            <div class="dlg-field">
+              <label for="inp-page-goto">Auto goto page</label>
+              <input type="text" id="inp-page-goto" placeholder="(leave empty when using answers)" spellcheck="false" />
             </div>
           </div>
 
-          <div class="dlg-prop-group">
-            <div class="dlg-group-title">Page Actions</div>
-            <div class="dlg-field-col">
-              <label for="inp-page-pre">Pre-Actions <span class="dlg-muted">(console: / player: / message: / sound:)</span></label>
+          <div class="dlg-section">
+            <div class="dlg-sec-head">Page actions</div>
+            <div class="dlg-field">
+              <label for="inp-page-pre">Pre-actions</label>
               <textarea id="inp-page-pre" rows="2" placeholder="sound:entity.villager.ambient;0.8;1.0"></textarea>
             </div>
-            <div class="dlg-field-col">
-              <label for="inp-page-post">Post / Exit Actions</label>
+            <div class="dlg-field">
+              <label for="inp-page-post">Post / exit actions</label>
               <textarea id="inp-page-post" rows="2"></textarea>
             </div>
+            <div class="dlg-hint">One per line: <code>console:</code> <code>player:</code> <code>message:</code> <code>sound:</code></div>
           </div>
 
-          <div class="dlg-prop-group">
-            <div class="dlg-group-head">
-              <span class="dlg-group-title">Answers (Choices)</span>
-              <button class="dlg-btn small" id="btn-add-answer">+ Add</button>
+          <div class="dlg-section">
+            <div class="dlg-sec-row">
+              <span class="dlg-sec-head">Answers <span class="dlg-count" id="dlg-ans-count">0</span></span>
+              <button class="ghost-btn dlg-sm" data-cmd="add-answer" title="Add an answer to this page"><svg><use href="#d-plus"/></svg><span>Add</span></button>
             </div>
             <div id="dlg-answers-editor" class="dlg-answers-editor"></div>
           </div>
         </div>
 
-        <!-- Tab 2: Settings & Colors -->
-        <div class="dlg-insp-pane" data-ipane="settings">
-          <div class="dlg-prop-group">
-            <div class="dlg-group-title">Dialogue Settings</div>
-            <div class="dlg-field-row">
-              <label for="inp-speaker">Default NPC</label>
+        <!-- Tab 2: Dialogue settings -->
+        <div class="dock-pane dlg-props" data-ipane="settings">
+          <div class="dlg-prop-title"><svg><use href="#d-sliders"/></svg><span>Dialogue settings</span></div>
+
+          <div class="dlg-section">
+            <div class="dlg-field">
+              <label for="inp-speaker">Default NPC name</label>
               <input type="text" id="inp-speaker" />
             </div>
-            <div class="dlg-field-row">
-              <label for="inp-typing-speed">Typing Ticks</label>
-              <input type="number" id="inp-typing-speed" min="1" max="10" value="1" />
-            </div>
-            <div class="dlg-field-row">
-              <label for="inp-range">Range (blk)</label>
-              <input type="number" id="inp-range" min="0" max="64" step="0.5" value="5" />
-            </div>
-            <div class="dlg-field-row">
-              <label for="inp-effect">Player Effect</label>
-              <select id="inp-effect">
-                <option value="slowness">Slowness</option>
-                <option value="freeze">Freeze</option>
-                <option value="none">None</option>
-              </select>
-            </div>
-            <div class="dlg-field-row">
-              <label for="inp-bedrock-mode">Bedrock Mode</label>
-              <select id="inp-bedrock-mode">
-                <option value="hybrid">Hybrid (HUD + Bottom Form)</option>
-                <option value="hud">HUD Only</option>
-                <option value="form">Form Only</option>
-              </select>
+            <div class="dlg-grid2">
+              <div class="dlg-field">
+                <label for="inp-typing-speed">Typing ticks</label>
+                <input type="number" id="inp-typing-speed" min="1" max="10" value="1" />
+              </div>
+              <div class="dlg-field">
+                <label for="inp-range">Range (blocks)</label>
+                <input type="number" id="inp-range" min="0" max="64" step="0.5" value="5" />
+              </div>
+              <div class="dlg-field">
+                <label for="inp-effect">Player effect</label>
+                <select id="inp-effect">
+                  <option value="slowness">Slowness</option>
+                  <option value="freeze">Freeze</option>
+                  <option value="none">None</option>
+                </select>
+              </div>
+              <div class="dlg-field">
+                <label for="inp-bedrock-mode">Bedrock mode</label>
+                <select id="inp-bedrock-mode">
+                  <option value="hybrid">Hybrid (HUD + Form)</option>
+                  <option value="hud">HUD only</option>
+                  <option value="form">Form only</option>
+                </select>
+              </div>
             </div>
           </div>
 
-          <div class="dlg-prop-group">
-            <div class="dlg-group-title">Display Options</div>
+          <div class="dlg-section">
+            <div class="dlg-sec-head">Display</div>
             <div class="dlg-checks">
-              <label><input type="checkbox" id="chk-show-name" /> Show Nameplate</label>
-              <label><input type="checkbox" id="chk-show-portrait" /> Show Portrait</label>
-              <label><input type="checkbox" id="chk-bg-fog" /> Background Fog</label>
-              <label><input type="checkbox" id="chk-ans-num" /> Numbered Answers</label>
-              <label><input type="checkbox" id="chk-prevent-exit" /> Prevent Sneak Exit</label>
-              <label><input type="checkbox" id="chk-prevent-skip" /> Prevent Skip</label>
+              <label class="dlg-check"><input type="checkbox" id="chk-show-name" /> Nameplate</label>
+              <label class="dlg-check"><input type="checkbox" id="chk-show-portrait" /> Portrait</label>
+              <label class="dlg-check"><input type="checkbox" id="chk-bg-fog" /> Background fog</label>
+              <label class="dlg-check"><input type="checkbox" id="chk-ans-num" /> Numbered answers</label>
+              <label class="dlg-check"><input type="checkbox" id="chk-prevent-exit" /> Block sneak exit</label>
+              <label class="dlg-check"><input type="checkbox" id="chk-prevent-skip" /> Block skipping</label>
             </div>
           </div>
 
-          <div class="dlg-prop-group">
-            <div class="dlg-group-title">Text Colors</div>
-            <div class="dlg-color-grid">
-              <label><span>Speaker</span><input type="color" id="col-name" value="#ffea9f" /></label>
-              <label><span>Dialogue</span><input type="color" id="col-dialogue" value="#fff5d6" /></label>
-              <label><span>Answer</span><input type="color" id="col-answer" value="#fff5d6" /></label>
-              <label><span>Selected</span><input type="color" id="col-selected" value="#f5c542" /></label>
+          <div class="dlg-section">
+            <div class="dlg-sec-head">Text colors</div>
+            <div class="dlg-grid2">
+              <div class="dlg-field"><label for="col-name">Speaker</label><input type="color" id="col-name" value="#ffea9f" /></div>
+              <div class="dlg-field"><label for="col-dialogue">Dialogue</label><input type="color" id="col-dialogue" value="#fff5d6" /></div>
+              <div class="dlg-field"><label for="col-answer">Answer</label><input type="color" id="col-answer" value="#fff5d6" /></div>
+              <div class="dlg-field"><label for="col-selected">Selected</label><input type="color" id="col-selected" value="#f5c542" /></div>
             </div>
           </div>
 
-          <div class="dlg-prop-group">
-            <div class="dlg-group-title">Sounds <span class="dlg-muted">(id;vol;pitch)</span></div>
-            <div class="dlg-field-row">
+          <div class="dlg-section">
+            <div class="dlg-sec-head">Sounds</div>
+            <div class="dlg-field">
               <label for="snd-typing">Typing</label>
               <input type="text" id="snd-typing" spellcheck="false" />
             </div>
-            <div class="dlg-field-row">
+            <div class="dlg-field">
               <label for="snd-selection">Select</label>
               <input type="text" id="snd-selection" spellcheck="false" />
             </div>
-            <div class="dlg-field-row">
+            <div class="dlg-field">
               <label for="snd-confirm">Confirm</label>
               <input type="text" id="snd-confirm" spellcheck="false" />
             </div>
+            <div class="dlg-hint">Format: <code>sound.id;volume;pitch</code></div>
           </div>
         </div>
       </section>
     </aside>
   </div>
 
-  <!-- ═══════════ Status bar (Unified with HUD, GUI & J2B) ═══════════ -->
+  <!-- ═══════════ Status bar (shared with HUD, GUI & J2B) ═══════════ -->
   <footer id="statusbar">
     <span class="sb-item"><span class="sb-dot"></span><span id="dlg-status-msg">Ready</span></span>
+    <span class="sb-item" id="dlg-sb-page">Page 1 / 3</span>
     <span class="sb-spacer"></span>
     <span class="sb-item sb-mono" id="dlg-cmd-preview">/kcore dlg start kingdom_demo</span>
+    <span class="sb-item" id="dlg-sb-ns">kzdlg</span>
+    <span class="sb-item" id="dlg-sb-theme">Royal Kingdom</span>
     <span class="sb-item sb-brand">KaizerHUD Studio · DLG</span>
   </footer>
 

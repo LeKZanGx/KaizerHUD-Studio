@@ -250,7 +250,7 @@ final class DialogueManager implements Listener {
                     : (s.def.showPortrait ? "f2" : (s.def.backgroundFog ? "f3" : "f0"));
             int avatarIdx = Math.max(0, DialogueDef.BUILTIN_THEMES.indexOf(s.def.avatar));
             String headerPrefix = String.format("kzdlg|%02d%s|a%02d|", s.def.themeIndex, flags, avatarIdx); // 15 bytes
-            String paddedSpeaker = padUtf8(stripFormatting(speaker), 24); // 24 bytes
+            String paddedSpeaker = padUtf8(stripFormatting(speaker), 20); // 20 bytes (bytes 15..35)
             StringBuilder body = new StringBuilder();
             String colCode = legacyColor(s.def.colorDialogue);
             for (int i = 0; i < sliced.size(); i++) {
@@ -260,7 +260,7 @@ final class DialogueManager implements Listener {
             if (s.typedChars >= s.totalVisibleChars && s.visibleAnswers.isEmpty()) {
                 body.append("\n§7§o").append(s.showingReply || s.page.gotoPage.isEmpty() ? "[Tap / Click to close]" : "[Tap / Click to continue ▶]");
             }
-            String payload = headerPrefix + paddedSpeaker + "|" + body;
+            String payload = headerPrefix + paddedSpeaker + "|" + body; // byte 35 = '|', body starts at byte 36
             p.sendActionBar(Component.text(payload));
         } else {
             p.sendActionBar(buildJavaActionBar(p, s, speaker, sliced));
@@ -282,73 +282,109 @@ final class DialogueManager implements Listener {
         char chPortrait = (char) (themeBase + 1);
         char chAvatar = (char) (themeBase + 2);
         char chNameplate = (char) (themeBase + 3);
-        char chAnsBg = (char) (themeBase + 4);
-        char chArrow = (char) (themeBase + 5);
 
-        // 1. Optional fog backdrop (centered)
-        if (s.def.backgroundFog) {
-            b.append(Component.text("\uE1F0").font(overlayFont));
-            b.append(space(overlayFont, -257));
-        }
-
-        // 2. Dialogue box background (220px wide)
+        // 1. Dialogue box background (224px wide, advance = 225)
         b.append(Component.text(String.valueOf(chDlgBg)).font(overlayFont));
 
-        // 3. Portrait frame + avatar at top-left corner
+        // 2. Portrait frame (36px, adv 37) + avatar (26px, adv 27) at top-left corner
         if (s.def.showPortrait) {
-            b.append(space(overlayFont, -230));
+            b.append(space(overlayFont, -234));
             b.append(Component.text(String.valueOf(chPortrait)).font(overlayFont));
             b.append(space(overlayFont, -32));
             b.append(Component.text(String.valueOf(chAvatar)).font(overlayFont));
-            b.append(space(overlayFont, 198));
+            b.append(space(overlayFont, 202));
         }
 
-        // 4. Nameplate + speaker text
+        // 3. Nameplate (92px, adv 93) + speaker text
         if (s.def.showName) {
-            b.append(space(overlayFont, -186));
+            b.append(space(overlayFont, -194));
             b.append(Component.text(String.valueOf(chNameplate)).font(overlayFont));
             String cleanName = stripFormatting(speaker);
             int nameW = (int) Math.round(Fonts.width(cleanName));
-            b.append(space(overlayFont, -84));
+            b.append(space(overlayFont, -85));
             b.append(Component.text(cleanName).color(parseHexColor(s.def.colorName, 0xFFEA9F)).font(Key.key(ns, "name")));
-            b.append(space(overlayFont, Math.max(0, 178 - nameW)));
+            b.append(space(overlayFont, 186 - nameW));
         }
 
-        // 5. Dialogue text lines (up to 4 lines stacked inside the box)
+        // 4. Dialogue text lines (word-wrapped to 186px, up to 4 lines cleanly inside box)
         TextColor bodyCol = parseHexColor(s.def.colorDialogue, 0xFFF5D6);
-        int maxLines = Math.min(4, slicedLines.size());
-        for (int i = 0; i < maxLines; i++) {
-            String clean = stripFormatting(slicedLines.get(i));
+        List<String> wrapped = wrapLines(slicedLines, 186, 4);
+        for (int i = 0; i < wrapped.size(); i++) {
+            String clean = wrapped.get(i);
             int lw = (int) Math.round(Fonts.width(clean));
-            b.append(space(overlayFont, -206));
+            b.append(space(overlayFont, -199));
             b.append(Component.text(clean).color(bodyCol).font(Key.key(ns, "line_" + i)));
-            b.append(space(overlayFont, Math.max(0, 206 - lw)));
+            b.append(space(overlayFont, 199 - lw));
         }
 
-        // 6. Interactive answers column on the right once typing completes
+        // 5. Single floating above-right Answer Box (166x54) + Golden Pointing Hand cursor (16x12)
         if (s.typedChars >= s.totalVisibleChars && !s.visibleAnswers.isEmpty()) {
             int count = Math.min(4, s.visibleAnswers.size());
+            int selIdx = Math.max(0, Math.min(s.selectedAnswer, count - 1));
+            char chAnsBox = (char) (themeBase + 4);
+            char chHand = (char) (themeBase + 5 + selIdx);
             TextColor ansCol = parseHexColor(s.def.colorAnswer, 0xFFF5D6);
             TextColor selCol = parseHexColor(s.def.colorSelected, 0xF5C542);
+
+            // Position answer_box overlapping top-right of dialogue_bg (x = 128..294)
+            b.append(space(overlayFont, -97));
+            b.append(Component.text(String.valueOf(chAnsBox)).font(overlayFont));
+
+            // Golden pointing hand on the left edge of answer_box pointing at selected choice
+            b.append(space(overlayFont, -178));
+            b.append(Component.text(String.valueOf(chHand)).font(overlayFont));
+            b.append(space(overlayFont, 161));
+
+            // Render choices 1..count inside answer_box (y = -47, -36, -25, -14)
             for (int i = 0; i < count; i++) {
                 DialogueDef.Answer a = s.visibleAnswers.get(i);
-                boolean sel = (i == s.selectedAnswer);
+                boolean sel = (i == selIdx);
                 String prefix = s.def.answerNumbers ? ((i + 1) + ". ") : "";
-                String label = (sel ? "▶ " : "  ") + prefix + stripFormatting(plugin.resolveText(p, a.text));
+                String label = trimToWidth(prefix + stripFormatting(plugin.resolveText(p, a.text)), 148);
                 int aw = (int) Math.round(Fonts.width(label));
-                b.append(space(overlayFont, 6));
-                if (i == 0) {
-                    b.append(Component.text(String.valueOf(chAnsBg)).font(overlayFont));
-                    b.append(space(overlayFont, -140));
-                }
+                b.append(space(overlayFont, -157));
                 b.append(Component.text(label).color(sel ? selCol : ansCol).font(Key.key(ns, "answer_" + i)));
-                if (i + 1 < count) {
-                    b.append(space(overlayFont, -(aw + 6)));
-                }
+                b.append(space(overlayFont, 157 - aw));
             }
         }
 
         return b.build();
+    }
+
+    private static List<String> wrapLines(List<String> rawLines, double maxPx, int maxLines) {
+        List<String> out = new ArrayList<>();
+        for (String raw : rawLines) {
+            String clean = stripFormatting(raw);
+            if (clean.isEmpty()) {
+                if (out.size() < maxLines) out.add("");
+                continue;
+            }
+            String[] words = clean.split(" ");
+            StringBuilder cur = new StringBuilder();
+            for (String w : words) {
+                String cand = cur.isEmpty() ? w : cur + " " + w;
+                if (!cur.isEmpty() && Fonts.width(cand) > maxPx) {
+                    if (out.size() < maxLines) out.add(cur.toString());
+                    cur = new StringBuilder(w);
+                } else {
+                    cur = new StringBuilder(cand);
+                }
+            }
+            if (!cur.isEmpty() && out.size() < maxLines) out.add(cur.toString());
+            if (out.size() >= maxLines) break;
+        }
+        return out;
+    }
+
+    private static String trimToWidth(String text, double maxPx) {
+        if (Fonts.width(text) <= maxPx) return text;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < text.length(); i++) {
+            String cand = sb.toString() + text.charAt(i) + "..";
+            if (Fonts.width(cand) > maxPx) break;
+            sb.append(text.charAt(i));
+        }
+        return sb + "..";
     }
 
     private void openBedrockChoiceForm(Player p, Session s) {
@@ -360,7 +396,8 @@ final class DialogueManager implements Listener {
 
         String speakerRaw = (s.page.speaker != null && !s.page.speaker.isBlank()) ? s.page.speaker : s.def.speaker;
         String speaker = stripFormatting(plugin.resolveText(p, speakerRaw));
-        String title = String.format("kzdlg|%02d|%s", s.def.themeIndex, speaker);
+        int avatarIdx = Math.max(0, DialogueDef.BUILTIN_THEMES.indexOf(s.def.avatar));
+        String title = String.format("kzdlg|%02d|a%02d|%s", s.def.themeIndex, avatarIdx, speaker);
 
         StringBuilder content = new StringBuilder();
         String colCode = legacyColor(s.def.colorDialogue);
@@ -516,12 +553,16 @@ final class DialogueManager implements Listener {
     @EventHandler(priority = EventPriority.HIGH)
     public void onMove(PlayerMoveEvent e) {
         Session s = active.get(e.getPlayer().getUniqueId());
-        if (s == null || !"freeze".equals(s.def.effect)) return;
-        if (e.getFrom().getX() != e.getTo().getX() || e.getFrom().getZ() != e.getTo().getZ()) {
-            Location locked = e.getFrom().clone();
-            locked.setYaw(e.getTo().getYaw());
-            locked.setPitch(e.getTo().getPitch());
-            e.setTo(locked);
+        if (s == null || "none".equals(s.def.effect)) return;
+        if ("freeze".equals(s.def.effect) || "slowness".equals(s.def.effect)) {
+            if (e.getFrom().getX() != e.getTo().getX()
+                    || e.getFrom().getY() != e.getTo().getY()
+                    || e.getFrom().getZ() != e.getTo().getZ()) {
+                Location locked = e.getFrom().clone();
+                locked.setYaw(e.getTo().getYaw());
+                locked.setPitch(e.getTo().getPitch());
+                e.setTo(locked);
+            }
         }
     }
 
@@ -534,15 +575,17 @@ final class DialogueManager implements Listener {
 
     private static void applyEffect(Player p, String effect) {
         if ("slowness".equals(effect)) {
-            p.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 600, 2, false, false, false));
-        } else if ("freeze".equals(effect)) {
             p.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 600, 10, false, false, false));
+        } else if ("freeze".equals(effect)) {
+            p.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 600, 255, false, false, false));
+            p.addPotionEffect(new PotionEffect(PotionEffectType.JUMP_BOOST, 20 * 600, 250, false, false, false));
         }
     }
 
     private static void clearEffect(Player p, String effect) {
         if ("slowness".equals(effect) || "freeze".equals(effect)) {
             p.removePotionEffect(PotionEffectType.SLOWNESS);
+            p.removePotionEffect(PotionEffectType.JUMP_BOOST);
         }
     }
 
