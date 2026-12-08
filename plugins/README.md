@@ -16,7 +16,7 @@
 | `KaizerCore-1.0.8.jar` | `1.0.8` | **HUD Studio + GUI Studio + J2B + Dialogue Studio** *(Bedrock HUD, Minimap, RPG Dialogues, Menus, BedrockHex, Display/Hologram Bridges, ModelEngine 4, Custom Elytra, MoreRows, Trident Fix)* | `plugins/` on Paper / Purpur / Folia `1.21.x–26.x` |
 | `KaizerExtension-1.0.3.jar` | `1.0.3` | **J2B Pack Converter** *(Geyser 2.12+ Extension for `kaizer:item_display`, `kaizer_meg:*` ModelEngine 4, `kaizer:elytra` — zero `GeyserUtils` needed)* | `plugins/Geyser-Spigot/extensions/` *(or proxy/standalone Geyser `extensions/`)* |
 
-**KaizerCore** is the all-in-one server plugin for everything KaizerHUD Studio makes: GUI Studio menus (TextDisplay holograms + mouse cursor for Java, server forms for Bedrock), the Bedrock HUD from HUD Studio (hidden Title Multi-Bank up to ~2,000 bytes), live Java/Bedrock Minimap & World Map, plus the full J2B Bedrock Bridge suite.
+**KaizerCore** is the all-in-one server plugin for everything KaizerHUD Studio makes: GUI Studio menus (TextDisplay holograms + mouse cursor for Java, server forms for Bedrock), RPG NPC dialogues from Dialogue Studio, the Bedrock HUD from HUD Studio (hidden Title Multi-Bank up to ~2,000 bytes), live Java/Bedrock Minimap & World Map, plus the full J2B Bedrock Bridge suite.
 
 **Server requirements:**
 - **Required:** Paper / Purpur / Folia `1.21.x–26.x` (Java 21+)
@@ -31,6 +31,7 @@
    | `plugins/KaizerCore/config.yml` | The plugin — your settings, Studio never overwrites it |
    | `plugins/KaizerCore/hud/hud.yml` | HUD Studio (`Ctrl+E` → `KaizerHUD_<namespace>.zip`) |
    | `plugins/KaizerCore/gui/studio.yml`, `gui/menus/*.yml` | GUI Studio (`Ctrl+E` → menu export `.zip`) |
+   | `plugins/KaizerCore/dialogues/<id>.yml` | Dialogue Studio (`Ctrl+E` → export window) |
    | `plugins/KaizerCore/bedrockhex.json` | J2B Pack Converter (BedrockHex V2 RGB manifest) |
    | `plugins/Geyser-Spigot/packs/*.mcpack` & `custom_mappings/*.json` *(or chosen Geyser folder)* | Bedrock packs & Geyser V2 mappings for HUD, GUI, and J2B |
 
@@ -40,6 +41,7 @@
 - `/kcore open <menu> [player]`, `close [player]`, `list`, `reload`, `fov <deg>`, `speed <x>`
 - `/kcore hud [toggle|reload|status]` — same as `/kzbos`
 - `/kcore minimap [on|off|status]`
+- `/kcore dlg start <id> [page] [player]` · `stop [player]` · `list` · `reload` — RPG dialogues ([Dialogue Studio guide](../docs/DIALOGUE_STUDIO.md))
 - `/kcore hex <test|status|mode|material|preview|reload>` — BedrockHex RGB gradient controls
 - `/kcore trident <y|back|debug> [value]` — live-tune 3D thrown-trident offsets on Bedrock
 - `/kcore link` · `unlink` · `live` — KaizerLive Sync

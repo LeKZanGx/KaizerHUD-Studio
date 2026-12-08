@@ -23,9 +23,9 @@ This guide is for **developers and contributors** who want to fork/clone the rep
 
 | Path | Description |
 |---|---|
-| `src-tauri/` | Rust / Tauri desktop backend (HUD JSON UI codegen, `.mcpack` export, GUI Studio, Java HUD import/export, and `src-tauri/src/j2b/` Java-to-Bedrock converter) |
-| `ui/` | Desktop editor frontend (vanilla HTML, CSS, JavaScript: `index.html` HUD Studio, `gui.html` GUI Studio, `j2b.html` J2B Pack Converter) |
-| `plugins/KaizerCore/` | Main server plugin (Paper/Purpur/Folia `1.21.x–26.x`): GUI Studio menus, Bedrock HUD, Minimap, BedrockHex, Display/Hologram Bridges, ModelEngine 4, Custom Elytra, MoreRows, Thrown Trident Fix |
+| `src-tauri/` | Rust / Tauri desktop backend (HUD JSON UI codegen, `.mcpack` export, GUI Studio, Dialogue Studio export (`src-tauri/src/dialogue.rs`), Java HUD import/export, and `src-tauri/src/j2b/` Java-to-Bedrock converter) |
+| `ui/` | Desktop editor frontend (vanilla HTML, CSS, JavaScript: `index.html` HUD Studio, `gui.html` GUI Studio, `dialogue.html` Dialogue Studio, `j2b.html` J2B Pack Converter) |
+| `plugins/KaizerCore/` | Main server plugin (Paper/Purpur/Folia `1.21.x–26.x`): GUI Studio menus, Bedrock HUD, RPG Dialogues (`DialogueManager`, `DialogueText`), Minimap, BedrockHex, Display/Hologram Bridges, ModelEngine 4, Custom Elytra, MoreRows, Thrown Trident Fix |
 | `plugins/KaizerExtension/` | Geyser 2.12+ Extension registering `kaizer:item_display`, `kaizer_meg:*` ModelEngine 4 entities, and `kaizer:elytra` on `minecraft:player` |
 | `mcp-server/` | Local zero-dependency Node.js MCP server for AI-assisted GUI Studio workflows |
 | `docs/` | Technical specs and contributor notes ([docs/README.md](README.md)) |
@@ -41,6 +41,7 @@ This guide is for **developers and contributors** who want to fork/clone the rep
 cd src-tauri
 cargo test --lib
 cargo test j2b
+cargo test dialogue
 cargo check
 ```
 
@@ -98,9 +99,9 @@ mvn -B clean package
 
 | โฟลเดอร์ | หน้าที่ |
 |---|---|
-| `src-tauri/` | หลังบ้านฝั่ง Desktop (Rust / Tauri — HUD JSON UI, Export `.mcpack`, GUI Studio, Java HUD Import/Export, และ `src-tauri/src/j2b/` ตัวแปลงแพ็ก Java → Bedrock) |
-| `ui/` | หน้าจอ Editor ทั้งหมด (HTML / CSS / Vanilla JS: `index.html` HUD, `gui.html` GUI, `j2b.html` J2B) |
-| `plugins/KaizerCore/` | ปลั๊กอินเซิร์ฟเวอร์หลัก (Paper / Purpur / Folia `1.21.x–26.x`): เมนู GUI, HUD, มินิแมพ, BedrockHex, Display/Hologram Bridge, ModelEngine 4, Custom Elytra, MoreRows, แก้สามง่าม |
+| `src-tauri/` | หลังบ้านฝั่ง Desktop (Rust / Tauri — HUD JSON UI, Export `.mcpack`, GUI Studio, Export ของ Dialogue Studio (`src-tauri/src/dialogue.rs`), Java HUD Import/Export, และ `src-tauri/src/j2b/` ตัวแปลงแพ็ก Java → Bedrock) |
+| `ui/` | หน้าจอ Editor ทั้งหมด (HTML / CSS / Vanilla JS: `index.html` HUD, `gui.html` GUI, `dialogue.html` DLG, `j2b.html` J2B) |
+| `plugins/KaizerCore/` | ปลั๊กอินเซิร์ฟเวอร์หลัก (Paper / Purpur / Folia `1.21.x–26.x`): เมนู GUI, HUD, บทสนทนา RPG (`DialogueManager`, `DialogueText`), มินิแมพ, BedrockHex, Display/Hologram Bridge, ModelEngine 4, Custom Elytra, MoreRows, แก้สามง่าม |
 | `plugins/KaizerExtension/` | Geyser 2.12+ Extension สำหรับลงทะเบียน `kaizer:item_display`, `kaizer_meg:*` และ `kaizer:elytra` |
 | `mcp-server/` | Local MCP Server (Node.js ไม่ต้องลงแพ็กเกจเพิ่ม) สำหรับเชื่อมต่อ AI ช่วยสร้าง GUI |
 | `docs/` | เอกสารสเปกเทคนิคทั้งหมด ([docs/README.md](README.md)) |
@@ -116,6 +117,7 @@ mvn -B clean package
 cd src-tauri
 cargo test --lib
 cargo test j2b
+cargo test dialogue
 cargo check
 ```
 

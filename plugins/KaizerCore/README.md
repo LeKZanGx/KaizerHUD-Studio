@@ -1,6 +1,6 @@
 # KaizerCore
 
-The all-in-one server plugin for **KaizerHUD Studio** (Paper / Purpur / Folia `1.21.x–26.x`, Java 21+): GUI Studio menus, Bedrock HUD, Java & Bedrock Minimap / World Map, **BedrockHex RGB**, **Universal Display & FancyHolograms Bridge (`ITEM_DISPLAY`, `BLOCK_DISPLAY`, `TEXT_DISPLAY`)**, **Native 1-Entity ModelEngine 4**, **Custom 2D/3D Elytra Sync**, **Built-in MoreRows**, and **Thrown Trident Fix**.
+The all-in-one server plugin for **KaizerHUD Studio** (Paper / Purpur / Folia `1.21.x–26.x`, Java 21+): GUI Studio menus, **RPG Dialogues (Dialogue Studio)**, Bedrock HUD, Java & Bedrock Minimap / World Map, **BedrockHex RGB**, **Universal Display & FancyHolograms Bridge (`ITEM_DISPLAY`, `BLOCK_DISPLAY`, `TEXT_DISPLAY`)**, **Native 1-Entity ModelEngine 4**, **Custom 2D/3D Elytra Sync**, **Built-in MoreRows**, and **Thrown Trident Fix**.
 
 ## Install
 1. **Required:** Paper / Purpur / Folia `1.21.x–26.x` (Java 21+).
@@ -13,12 +13,14 @@ The all-in-one server plugin for **KaizerHUD Studio** (Paper / Purpur / Folia `1
 | `plugins/KaizerCore/config.yml` | The plugin (your settings; Studio never overwrites it) |
 | `plugins/KaizerCore/hud/hud.yml` | HUD Studio |
 | `plugins/KaizerCore/gui/studio.yml`, `gui/menus/*.yml` | GUI Studio |
+| `plugins/KaizerCore/dialogues/<id>.yml` | Dialogue Studio ([guide](../../docs/DIALOGUE_STUDIO.md)) |
 | `plugins/KaizerCore/bedrockhex.json` | J2B Pack Converter (BedrockHex V2 manifest) |
 
 ## Commands
 - `/kcore open <menu> [player]`, `close`, `list`, `reload`, `fov`, `speed`, `link` · `unlink` · `live` (KaizerLive Sync) — `/kui` works too
 - `/kcore hud [toggle|reload|status]` — same as `/kzbos`
 - `/kcore minimap [on|off|status]`
+- `/kcore dlg start <id> [page] [player]` · `stop [player]` · `list` · `reload` — RPG dialogues from Dialogue Studio
 - `/kcore hex <test|status|mode|material|preview|reload>` — BedrockHex RGB gradient controls
 - `/kcore trident <y|back|debug> [value]` — live-tune 3D thrown-trident offsets on Bedrock
 
