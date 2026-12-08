@@ -1,6 +1,6 @@
 //! Dialogue Studio backend (`ui/dialogue.html`):
-//! - 5 original procedural RPG UI themes (`royal_kingdom`, `dark_fantasy`, `modern_glass`,
-//!   `cyber_scifi`, `warm_parchment`) rendered cleanly into crisp RGBA PNGs (100% original art).
+//! - 2 original procedural RPG UI templates (`royal_kingdom`, `warm_parchment`)
+//!   rendered cleanly into crisp RGBA PNGs (100% original art).
 //! - LuxDialogues `.yml` importer (`dialogue_import_lux`) converting existing dialogues into
 //!   Dialogue Studio projects.
 //! - Dual Java + Bedrock Hybrid bundle exporter (`dialogue_export_bundle`):
@@ -47,9 +47,6 @@ pub struct DialogueExportPayload {
 
 pub const BUILTIN_THEMES: &[&str] = &[
     "royal_kingdom",
-    "dark_fantasy",
-    "modern_glass",
-    "cyber_scifi",
     "warm_parchment",
 ];
 
@@ -75,63 +72,6 @@ struct ThemePalette {
 
 fn palette_for(id: &str) -> ThemePalette {
     match id {
-        "dark_fantasy" => ThemePalette {
-            id: "dark_fantasy",
-            name: "Dark Fantasy",
-            accent: "#a855f7",
-            text_color: "#e9d5ff",
-            name_color: "#f5d0fe",
-            fill_top: [28, 22, 42, 238],
-            fill_bot: [16, 12, 26, 244],
-            border_outer: [12, 8, 20, 255],
-            border_mid: [152, 108, 220, 255],
-            border_inner: [76, 48, 122, 255],
-            ornament: [242, 198, 92, 255],
-            ans_top: [36, 28, 54, 238],
-            ans_bot: [22, 16, 36, 244],
-            ans_hover_top: [74, 48, 118, 246],
-            ans_hover_bot: [48, 30, 82, 250],
-            chamfer: false,
-            crown: false,
-        },
-        "modern_glass" => ThemePalette {
-            id: "modern_glass",
-            name: "Modern Glass",
-            accent: "#38bdf8",
-            text_color: "#f1f5f9",
-            name_color: "#7dd3fc",
-            fill_top: [18, 28, 44, 214],
-            fill_bot: [11, 18, 30, 226],
-            border_outer: [8, 14, 24, 210],
-            border_mid: [56, 189, 248, 235],
-            border_inner: [148, 226, 255, 110],
-            ornament: [125, 211, 252, 255],
-            ans_top: [22, 34, 52, 218],
-            ans_bot: [14, 24, 38, 230],
-            ans_hover_top: [30, 68, 98, 238],
-            ans_hover_bot: [20, 48, 76, 244],
-            chamfer: false,
-            crown: false,
-        },
-        "cyber_scifi" => ThemePalette {
-            id: "cyber_scifi",
-            name: "Cyber Sci-Fi",
-            accent: "#06f7d6",
-            text_color: "#d9fff9",
-            name_color: "#06f7d6",
-            fill_top: [10, 18, 34, 236],
-            fill_bot: [6, 10, 22, 244],
-            border_outer: [4, 8, 16, 255],
-            border_mid: [6, 247, 214, 255],
-            border_inner: [244, 63, 142, 220],
-            ornament: [244, 63, 142, 255],
-            ans_top: [14, 24, 44, 238],
-            ans_bot: [8, 14, 28, 245],
-            ans_hover_top: [16, 74, 88, 246],
-            ans_hover_bot: [12, 46, 62, 250],
-            chamfer: true,
-            crown: false,
-        },
         "warm_parchment" => ThemePalette {
             id: "warm_parchment",
             name: "Warm Parchment",
@@ -1894,16 +1834,10 @@ pub fn parse_lux_dialogue_yaml(yml_text: &str, file_stem: &str) -> Result<Value,
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    let theme = if bg_img.contains("kingdom") || file_stem.to_ascii_lowercase().contains("kingdom") {
-        "royal_kingdom"
-    } else if bg_img.contains("dark") || bg_img.contains("shadow") {
-        "dark_fantasy"
-    } else if bg_img.contains("cyber") || bg_img.contains("sci") {
-        "cyber_scifi"
-    } else if bg_img.contains("glass") || bg_img.contains("modern") {
-        "modern_glass"
-    } else {
+    let theme = if bg_img.contains("parchment") || bg_img.contains("scroll") {
         "warm_parchment"
+    } else {
+        "royal_kingdom"
     };
 
     let get_bool = |m: Option<&serde_yaml::Mapping>, key: &str, def: bool| -> bool {
@@ -2159,9 +2093,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn generates_all_5_builtin_themes_and_valid_dual_bundle() {
+    fn generates_builtin_themes_and_valid_dual_bundle() {
         let themes = dialogue_list_themes().expect("themes should render");
-        assert_eq!(themes.len(), 5);
+        assert_eq!(themes.len(), 2);
         for t in &themes {
             assert!(t.bg_preview.starts_with("data:image/png;base64,"));
         }

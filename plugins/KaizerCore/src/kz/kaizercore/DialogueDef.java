@@ -17,7 +17,7 @@ import java.util.Map;
 final class DialogueDef {
 
     static final List<String> BUILTIN_THEMES = List.of(
-            "royal_kingdom", "dark_fantasy", "modern_glass", "cyber_scifi", "warm_parchment"
+            "royal_kingdom", "warm_parchment"
     );
 
     final String id;

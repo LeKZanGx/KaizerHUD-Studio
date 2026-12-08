@@ -1,4 +1,4 @@
-/* Dialogue Studio frontend — Java + Bedrock Hybrid RPG Dialogue Designer */
+/* Dialogue Studio frontend — Easy-Use Dual Java + Bedrock RPG Dialogue Designer */
 (function () {
   'use strict';
 
@@ -8,15 +8,15 @@
   const $$ = (s) => Array.from(document.querySelectorAll(s));
   const STORAGE_KEY = 'kaizerhud.dialogue.project.v1';
 
-  // Names and colours of the built-in themes, used until the backend sends the
-  // rendered theme art (and in a plain browser, where there is no backend).
+  const TEMPLATE_DESCS = {
+    royal_kingdom: 'Crimson & gold RPG royal frame with crown crest, filigree corners & golden pointer hand.',
+    warm_parchment: 'Classic medieval parchment scroll frame with warm ink, leather trim & golden pointer hand.',
+  };
+
   const FALLBACK_THEMES = [
     { id: 'royal_kingdom', name: 'Royal Kingdom', accent: '#f5c542', textColor: '#fff5d6', nameColor: '#ffea9f' },
-    { id: 'dark_fantasy', name: 'Dark Fantasy', accent: '#a855f7', textColor: '#e9d5ff', nameColor: '#f5d0fe' },
-    { id: 'modern_glass', name: 'Modern Glass', accent: '#38bdf8', textColor: '#f1f5f9', nameColor: '#7dd3fc' },
-    { id: 'cyber_scifi', name: 'Cyber Sci-Fi', accent: '#06f7d6', textColor: '#d9fff9', nameColor: '#06f7d6' },
     { id: 'warm_parchment', name: 'Warm Parchment', accent: '#d97706', textColor: '#3f2e1d', nameColor: '#fef3c7' },
-  ].map(t => ({ ...t, bgPreview: '', portraitPreview: '', answerPreview: '' }));
+  ].map(t => ({ ...t, bgPreview: '', portraitPreview: '', answerPreview: '', answerBoxPreview: '', handPreview: '' }));
 
   const MODE_META = {
     'java': 'Java ActionBar HUD',
@@ -25,11 +25,12 @@
   };
 
   let themes = FALLBACK_THEMES;
-  let previewMode = 'java'; // 'java' | 'bedrock-hud' | 'bedrock-form'
+  let previewMode = 'java';
   let activePageIdx = 0;
   let selectedAnsIdx = 0;
   let typeTimer = null;
   let overrideReply = null;
+  let modalPickedTheme = 'royal_kingdom';
 
   function defaultProject() {
     return {
@@ -143,180 +144,223 @@
     };
   }
 
-  let proj = loadSaved() || defaultProject();
-
-  function loadSaved() {
+  function loadLocal() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return null;
       const p = JSON.parse(raw);
-      return p && Array.isArray(p.pages) && p.pages.length ? p : null;
+      if (!p || !Array.isArray(p.pages) || !p.pages.length) return null;
+      if (p.theme !== 'royal_kingdom' && p.theme !== 'warm_parchment') {
+        p.theme = 'royal_kingdom';
+      }
+      return p;
     } catch { return null; }
+  }
+
+  let proj = loadLocal() || defaultProject();
+
+  function activeThemeObj() {
+    return themes.find(t => t.id === proj.theme) || themes[0] || FALLBACK_THEMES[0];
+  }
+
+  function currentPage() {
+    if (!proj.pages.length) {
+      proj.pages.push({ id: 'page_1', speaker: '', lines: ['Hello!'], goto: '', preActions: [], postActions: [], exitActions: [], answers: [] });
+    }
+    if (activePageIdx >= proj.pages.length) activePageIdx = proj.pages.length - 1;
+    return proj.pages[activePageIdx];
   }
 
   function saveLocal() {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(proj)); } catch {}
     const id = proj.id || 'dialogue';
+    const ns = proj.namespace || 'kzdlg';
+    const t = activeThemeObj();
     $('#dlg-title-name').textContent = id;
     $('#dlg-doc-name').textContent = id;
     $('#dlg-cmd-preview').textContent = `/kcore dlg start ${id}`;
-    $('#dlg-sb-ns').textContent = proj.namespace || 'kzdlg';
-    document.title = `${id} — Dialogue Studio`;
+    const hintCmd = $('#dlg-hint-cmd');
+    if (hintCmd) hintCmd.textContent = `/kcore dlg start ${id}`;
+    $('#dlg-sb-ns').textContent = ns;
+    $('#dlg-sb-theme').textContent = t.name;
+    $('#dlg-sb-page').textContent = `Page ${activePageIdx + 1} / ${proj.pages.length}`;
   }
 
   function setStatus(msg) {
     $('#dlg-status-msg').textContent = msg;
   }
 
-  function activeThemeObj() {
-    return themes.find(t => t.id === proj.theme) || themes[0] || FALLBACK_THEMES[0];
+  function escHtml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function splitLines(s) { return s.split(/\r?\n/).map(x => x.trim()).filter(Boolean); }
+  function stripColorTags(s) { return String(s).replace(/#[0-9a-fA-F]{6}/g, '').replace(/[&§][0-9a-fk-or]/gi, ''); }
+
+  function setImg(img, src) {
+    if (!img) return;
+    if (src) img.setAttribute('src', src);
+    else img.removeAttribute('src');
   }
 
-  function newPage(id) {
-    return { id, speaker: '', lines: ['New dialogue line...'], goto: '', preActions: [], postActions: [], exitActions: [], answers: [] };
+  function nextUniquePageId() {
+    const used = new Set(proj.pages.map(x => x.id));
+    let n = proj.pages.length + 1;
+    while (used.has(`page_${n}`)) n++;
+    return `page_${n}`;
   }
 
-  function currentPage() {
-    if (!proj.pages.length) proj.pages.push(newPage('page_1'));
-    if (activePageIdx >= proj.pages.length) activePageIdx = proj.pages.length - 1;
-    if (activePageIdx < 0) activePageIdx = 0;
-    return proj.pages[activePageIdx];
+  function createQuickPage() {
+    const id = nextUniquePageId();
+    proj.pages.push({ id, speaker: '', lines: ['New dialogue line...'], goto: '', preActions: [], postActions: [], exitActions: [], answers: [] });
+    return id;
   }
 
-  function uniquePageId(base) {
-    const ids = new Set(proj.pages.map(p => p.id));
-    if (!ids.has(base)) return base;
-    let n = 2;
-    while (ids.has(`${base}_${n}`)) n++;
-    return `${base}_${n}`;
+  /* ───────────── Template Gallery Modal (GUI Studio style) ───────────── */
+  function openTemplateModal() {
+    modalPickedTheme = proj.theme;
+    renderTemplateModalGrid();
+    $('#dlg-tpl-modal').hidden = false;
   }
 
-  /* ───────────── left dock ───────────── */
-  function renderThemes() {
-    const grid = $('#dlg-theme-grid');
+  function closeTemplateModal() {
+    $('#dlg-tpl-modal').hidden = true;
+  }
+
+  function renderTemplateModalGrid() {
+    const grid = $('#dlg-tpl-grid');
     grid.innerHTML = '';
-    for (const t of themes) {
+    themes.forEach((t) => {
       const card = document.createElement('button');
       card.type = 'button';
-      card.className = 'dlg-theme-card' + (proj.theme === t.id ? ' active' : '');
+      card.className = 'dlg-tpl-card' + (t.id === modalPickedTheme ? ' selected' : '');
       card.innerHTML = `
-        <span class="dlg-theme-thumb"><i></i></span>
-        <span class="dlg-theme-info">
-          <span class="dlg-theme-name"></span>
-          <span class="dlg-theme-id"></span>
-        </span>`;
-      const thumb = card.querySelector('.dlg-theme-thumb');
-      if (t.bgPreview) thumb.style.backgroundImage = `url("${t.bgPreview}")`;
-      else thumb.querySelector('i').style.background = t.accent;
-      card.querySelector('.dlg-theme-name').textContent = t.name;
-      card.querySelector('.dlg-theme-id').textContent = t.id;
+        <div class="dlg-tpl-preview">
+          <div class="dlg-tpl-mock">
+            <img class="t-bg" alt="" />
+            <img class="t-pf" alt="" />
+            <img class="t-ans" alt="" />
+            <img class="t-hand" alt="" />
+            <div class="t-txt" style="color:${t.textColor}">Greetings, adventurer!<br/>Ready for a quest?</div>
+          </div>
+        </div>
+        <div class="dlg-tpl-meta">
+          <strong>${escHtml(t.name)}</strong>
+          <span>${escHtml(TEMPLATE_DESCS[t.id] || t.id)}</span>
+        </div>`;
+      setImg(card.querySelector('.t-bg'), t.bgPreview);
+      setImg(card.querySelector('.t-pf'), t.portraitPreview);
+      setImg(card.querySelector('.t-ans'), t.answerBoxPreview || t.answerPreview);
+      setImg(card.querySelector('.t-hand'), t.handPreview);
       card.addEventListener('click', () => {
-        proj.theme = t.id;
-        proj.avatarId = proj.customTextures?.avatar ? proj.id : t.id;
-        proj.colors.name = t.nameColor;
-        proj.colors.dialogue = t.textColor;
-        proj.colors.answer = t.textColor;
-        proj.colors.selected = t.accent;
-        syncSettingsInputs();
-        renderThemes();
-        renderPreview(true);
-        saveLocal();
-        setStatus(`Theme set to ${t.name}`);
+        modalPickedTheme = t.id;
+        renderTemplateModalGrid();
+      });
+      card.addEventListener('dblclick', () => {
+        modalPickedTheme = t.id;
+        applySelectedTemplate();
       });
       grid.appendChild(card);
-    }
-    const t = activeThemeObj();
-    $('#dlg-left-footer').textContent = `Theme: ${t.name}`;
-    $('#dlg-sb-theme').textContent = t.name;
+    });
   }
 
-  function pageBadge(p) {
-    const ansCount = (p.answers || []).length;
-    if (ansCount > 0) return { cls: 'branch', text: `${ansCount} ans` };
-    if (p.goto) {
-      const exists = proj.pages.some(x => x.id === p.goto);
-      return { cls: exists ? '' : 'warn', text: `→ ${p.goto}` };
+  function applySelectedTemplate() {
+    const t = themes.find(x => x.id === modalPickedTheme) || themes[0];
+    if (!t) return;
+    proj.theme = t.id;
+    if (!proj.customTextures?.avatar) proj.avatarId = t.id;
+    if ($('#chk-tpl-colors').checked) {
+      proj.colors = {
+        name: t.nameColor,
+        dialogue: t.textColor,
+        answer: t.textColor,
+        selected: t.accent,
+      };
     }
-    return { cls: 'end', text: 'end' };
+    closeTemplateModal();
+    syncStyleInputs();
+    renderPreview(false);
+    saveLocal();
+    setStatus(`Applied template: ${t.name}`);
   }
 
+  /* ───────────── Left Dock: Pages List ───────────── */
   function renderPageList() {
     const list = $('#dlg-page-list');
     list.innerHTML = '';
     proj.pages.forEach((p, idx) => {
       const li = document.createElement('li');
-      li.className = idx === activePageIdx ? 'active' : '';
-      const badge = pageBadge(p);
-      const firstLine = stripColorTags((p.lines || [])[0] || '').trim();
+      li.className = 'dlg-page-item' + (idx === activePageIdx ? ' active' : '');
+      const ansN = (p.answers || []).length;
+      const meta = ansN ? `${ansN} choice${ansN > 1 ? 's' : ''}` : (p.goto ? `→ ${p.goto}` : 'End');
       li.innerHTML = `
         <span class="dlg-page-num">${idx + 1}</span>
-        <span class="dlg-page-main">
-          <span class="dlg-page-title"></span>
-          <span class="dlg-page-sub"></span>
-        </span>
-        <span class="dlg-badge ${badge.cls}"></span>`;
-      li.querySelector('.dlg-page-title').textContent = p.id || `page_${idx + 1}`;
-      li.querySelector('.dlg-page-sub').textContent = firstLine || '(empty)';
-      li.querySelector('.dlg-badge').textContent = badge.text;
-      li.title = firstLine;
-      li.addEventListener('click', () => selectPage(idx));
+        <div class="dlg-page-info">
+          <span class="dlg-page-id">${escHtml(p.id || `page_${idx + 1}`)}</span>
+          <span class="dlg-page-sub">${escHtml(meta)}</span>
+        </div>`;
+      li.addEventListener('click', () => {
+        activePageIdx = idx;
+        selectedAnsIdx = 0;
+        overrideReply = null;
+        renderPageList();
+        syncPageInputs();
+        renderPreview(true);
+        saveLocal();
+      });
       list.appendChild(li);
     });
-    $('#dlg-sb-page').textContent = `Page ${activePageIdx + 1} / ${proj.pages.length}`;
-    const delBtn = $('.dlg-pages-panel [data-cmd="del-page"]');
-    if (delBtn) delBtn.disabled = proj.pages.length <= 1;
   }
 
-  function selectPage(idx) {
-    activePageIdx = idx;
-    selectedAnsIdx = 0;
-    overrideReply = null;
-    renderPageList();
-    syncPageInputs();
-    renderPreview(true);
+  /* ───────────── Right Dock: Page Tab (Easy-Use Flow) ───────────── */
+  function pageFlowMode(p) {
+    if ((p.answers || []).length > 0) return 'choices';
+    if (p.goto) return 'goto';
+    return 'end';
   }
 
-  /* ───────────── inspector ───────────── */
-  function syncSettingsInputs() {
-    $('#dlg-id').value = proj.id || 'kingdom_demo';
-    $('#dlg-ns').value = proj.namespace || 'kzdlg';
-    $('#dlg-platform').value = proj.geyserPlatform || 'spigot';
-    $('#inp-speaker').value = proj.speaker || 'NPC';
-    $('#inp-typing-speed').value = proj.settings.typingSpeed ?? 1;
-    $('#inp-range').value = proj.settings.range ?? 5;
-    $('#inp-effect').value = proj.settings.effect || 'slowness';
-    $('#inp-bedrock-mode').value = proj.settings.bedrockMode || 'hybrid';
-    $('#chk-show-name').checked = proj.settings.showName !== false;
-    $('#chk-show-portrait').checked = proj.settings.showPortrait !== false;
-    $('#chk-bg-fog').checked = proj.settings.backgroundFog !== false;
-    $('#chk-ans-num').checked = proj.settings.answerNumbers !== false;
-    $('#chk-prevent-exit').checked = !!proj.settings.preventExit;
-    $('#chk-prevent-skip').checked = !!proj.settings.preventSkip;
-    $('#col-name').value = proj.colors.name || '#ffea9f';
-    $('#col-dialogue').value = proj.colors.dialogue || '#fff5d6';
-    $('#col-answer').value = proj.colors.answer || '#fff5d6';
-    $('#col-selected').value = proj.colors.selected || '#f5c542';
-    $('#snd-typing').value = proj.sounds.typing || '';
-    $('#snd-selection').value = proj.sounds.selection || '';
-    $('#snd-confirm').value = proj.sounds.confirm || '';
-    for (const k of ['dialogueBg', 'portraitFrame', 'avatar', 'nameplate', 'answerBg']) {
-      const st = $(`#st-${k}`);
-      if (!st) continue;
-      const custom = !!proj.customTextures?.[k];
-      st.textContent = custom ? 'Custom PNG' : (k === 'avatar' ? 'Default' : 'Theme');
-      st.classList.toggle('custom', custom);
+  function setFlowPaneUI(mode) {
+    $$('#dlg-flow-switch [data-flow]').forEach(b => b.classList.toggle('active', b.dataset.flow === mode));
+    $$('[data-fpane]').forEach(pane => pane.classList.toggle('active', pane.dataset.fpane === mode));
+  }
+
+  function populatePageSelect(sel, currentVal, includeCreate) {
+    sel.innerHTML = '';
+    const optNone = document.createElement('option');
+    optNone.value = '';
+    optNone.textContent = '— Choose a page —';
+    sel.appendChild(optNone);
+    proj.pages.forEach((pg, i) => {
+      const o = document.createElement('option');
+      o.value = pg.id;
+      o.textContent = `${i + 1}. ${pg.id}`;
+      sel.appendChild(o);
+    });
+    if (currentVal && !proj.pages.some(pg => pg.id === currentVal)) {
+      const extra = document.createElement('option');
+      extra.value = currentVal;
+      extra.textContent = `${currentVal} (missing)`;
+      sel.appendChild(extra);
     }
+    if (includeCreate) {
+      const oNew = document.createElement('option');
+      oNew.value = '__create_new__';
+      oNew.textContent = '+ Create new page…';
+      sel.appendChild(oNew);
+    }
+    sel.value = currentVal || '';
   }
 
   function syncPageInputs() {
     const p = currentPage();
+    $('#dlg-prop-page-title').textContent = p.id || '(no id)';
     $('#inp-page-id').value = p.id || '';
     $('#inp-page-speaker').value = p.speaker || '';
+    $('#inp-page-speaker').placeholder = proj.speaker ? `Default (${proj.speaker})` : 'Default NPC name';
     $('#inp-page-lines').value = (p.lines || []).join('\n');
-    $('#inp-page-goto').value = p.goto || '';
     $('#inp-page-pre').value = (p.preActions || []).join('\n');
     $('#inp-page-post').value = (p.postActions || []).join('\n');
-    $('#dlg-prop-page-title').textContent = p.id || `page_${activePageIdx + 1}`;
+
+    const flow = pageFlowMode(p);
+    setFlowPaneUI(flow);
+    populatePageSelect($('#sel-page-goto'), p.goto || '', true);
     renderAnswersEditor();
   }
 
@@ -327,65 +371,200 @@
     const answers = p.answers || [];
     $('#dlg-ans-count').textContent = String(answers.length);
     if (!answers.length) {
-      wrap.innerHTML = '<div class="dlg-empty-ans">No answers — this page continues to its <b>Auto goto</b> page or ends the dialogue.</div>';
+      wrap.innerHTML = '<div class="dlg-empty-ans">No choices yet. Click <b>+ Add Choice</b> to give players clickable options.</div>';
       return;
     }
+
     answers.forEach((a, idx) => {
+      const actType = a.goto ? 'goto' : ((a.reply && a.reply.length) ? 'reply' : 'close');
       const card = document.createElement('div');
       card.className = 'dlg-ans-card';
       card.innerHTML = `
         <div class="dlg-ans-head">
           <span class="dlg-page-num">${idx + 1}</span>
           <span class="dlg-ans-label"></span>
-          <button class="icon-btn small danger del-ans" title="Remove answer"><svg><use href="#d-trash"/></svg></button>
+          <button type="button" class="icon-btn small danger del-ans" title="Remove choice"><svg><use href="#d-trash"/></svg></button>
         </div>
         <div class="dlg-ans-body">
-          <div class="dlg-field"><label>Button text</label><input type="text" class="a-text" /></div>
-          <div class="dlg-grid2">
-            <div class="dlg-field"><label>Goto page</label><input type="text" class="a-goto" placeholder="(none)" spellcheck="false" /></div>
-            <div class="dlg-field"><label>Condition</label><input type="text" class="a-cond" placeholder="%player_level% >= 5" spellcheck="false" /></div>
+          <div class="dlg-field">
+            <label>Choice text</label>
+            <input type="text" class="a-text" placeholder="e.g. Yes, I accept!" />
           </div>
-          <div class="dlg-field"><label>Reply (when no goto)</label><textarea class="a-reply" rows="1"></textarea></div>
-          <div class="dlg-field"><label>Actions</label><textarea class="a-acts" rows="2" placeholder="console:give %player_name% diamond 1"></textarea></div>
+          <div class="dlg-field">
+            <label>When clicked</label>
+            <select class="a-mode">
+              <option value="goto">Go to another page</option>
+              <option value="reply">Show a short reply &amp; close</option>
+              <option value="close">Close dialogue</option>
+            </select>
+          </div>
+          <div class="dlg-field a-goto-wrap">
+            <label>Target page</label>
+            <select class="a-goto-sel"></select>
+          </div>
+          <div class="dlg-field a-reply-wrap">
+            <label>Reply text</label>
+            <textarea class="a-reply" rows="2" placeholder="Farewell, traveler!"></textarea>
+          </div>
+          <details class="dlg-adv">
+            <summary>Actions &amp; Condition (Optional)</summary>
+            <div class="dlg-adv-body">
+              <div class="dlg-field">
+                <label>Only show if (PAPI condition)</label>
+                <input type="text" class="a-cond" placeholder="e.g. %player_level% >= 5" spellcheck="false" />
+              </div>
+              <div class="dlg-field">
+                <label>Run actions on click</label>
+                <div class="dlg-chips">
+                  <button type="button" class="dlg-chip" data-add-act="console:give %player_name% diamond 1">+ Give Item</button>
+                  <button type="button" class="dlg-chip" data-add-act="message:&6[NPC] &eQuest accepted!">+ Message</button>
+                  <button type="button" class="dlg-chip" data-add-act="sound:entity.player.levelup;0.8;1.2">+ Sound</button>
+                  <button type="button" class="dlg-chip" data-add-act="player:spawn">+ Player Cmd</button>
+                </div>
+                <textarea class="a-acts" rows="2" placeholder="console:give %player_name% diamond 1"></textarea>
+              </div>
+            </div>
+          </details>
         </div>`;
+
       const label = card.querySelector('.dlg-ans-label');
-      label.textContent = a.text || `Answer ${idx + 1}`;
+      label.textContent = a.text || `Choice ${idx + 1}`;
       card.querySelector('.a-text').value = a.text || '';
-      card.querySelector('.a-goto').value = a.goto || '';
-      card.querySelector('.a-cond').value = a.condition || '';
+      const modeSel = card.querySelector('.a-mode');
+      modeSel.value = actType;
+      const gotoWrap = card.querySelector('.a-goto-wrap');
+      const replyWrap = card.querySelector('.a-reply-wrap');
+      const gotoSel = card.querySelector('.a-goto-sel');
+      populatePageSelect(gotoSel, a.goto || '', true);
       card.querySelector('.a-reply').value = (a.reply || []).join('\n');
+      card.querySelector('.a-cond').value = a.condition || '';
       card.querySelector('.a-acts').value = (a.actions || []).join('\n');
+
+      const syncModeVis = (m) => {
+        gotoWrap.style.display = m === 'goto' ? 'flex' : 'none';
+        replyWrap.style.display = m === 'reply' ? 'flex' : 'none';
+      };
+      syncModeVis(actType);
+
+      if (a.condition || (a.actions && a.actions.length)) {
+        card.querySelector('.dlg-adv').open = true;
+      }
 
       card.querySelector('.del-ans').addEventListener('click', () => {
         p.answers.splice(idx, 1);
         if (selectedAnsIdx >= p.answers.length) selectedAnsIdx = 0;
         renderPageList();
-        renderAnswersEditor();
+        syncPageInputs();
         renderPreview(false);
         saveLocal();
       });
-      card.querySelector('.a-text').addEventListener('input', (e) => { a.text = e.target.value; label.textContent = a.text || `Answer ${idx + 1}`; renderPreview(false); saveLocal(); });
-      card.querySelector('.a-goto').addEventListener('input', (e) => { a.goto = e.target.value.trim(); renderPageList(); saveLocal(); });
-      card.querySelector('.a-cond').addEventListener('input', (e) => { a.condition = e.target.value; saveLocal(); });
+
+      card.querySelector('.a-text').addEventListener('input', (e) => {
+        a.text = e.target.value;
+        label.textContent = a.text || `Choice ${idx + 1}`;
+        renderPreview(false);
+        saveLocal();
+      });
+
+      modeSel.addEventListener('change', (e) => {
+        const m = e.target.value;
+        syncModeVis(m);
+        if (m === 'goto') {
+          a.reply = [];
+          if (!a.goto && proj.pages.length > 1) {
+            const other = proj.pages.find((_, i) => i !== activePageIdx);
+            if (other) a.goto = other.id;
+          }
+          populatePageSelect(gotoSel, a.goto || '', true);
+        } else if (m === 'reply') {
+          a.goto = '';
+          if (!a.reply || !a.reply.length) a.reply = ['Thank you, adventurer!'];
+          card.querySelector('.a-reply').value = a.reply.join('\n');
+        } else {
+          a.goto = '';
+          a.reply = [];
+        }
+        renderPageList();
+        saveLocal();
+      });
+
+      gotoSel.addEventListener('change', (e) => {
+        if (e.target.value === '__create_new__') {
+          const newId = createQuickPage();
+          a.goto = newId;
+          renderPageList();
+          populatePageSelect(gotoSel, newId, true);
+          setStatus(`Created & linked page "${newId}"`);
+        } else {
+          a.goto = e.target.value;
+          renderPageList();
+        }
+        saveLocal();
+      });
+
       card.querySelector('.a-reply').addEventListener('input', (e) => { a.reply = splitLines(e.target.value); saveLocal(); });
-      card.querySelector('.a-acts').addEventListener('input', (e) => { a.actions = splitLines(e.target.value); saveLocal(); });
+      card.querySelector('.a-cond').addEventListener('input', (e) => { a.condition = e.target.value; saveLocal(); });
+      const actsEl = card.querySelector('.a-acts');
+      actsEl.addEventListener('input', (e) => { a.actions = splitLines(e.target.value); saveLocal(); });
+      card.querySelectorAll('[data-add-act]').forEach(chip => {
+        chip.addEventListener('click', () => {
+          const line = chip.dataset.addAct;
+          a.actions = a.actions || [];
+          a.actions.push(line);
+          actsEl.value = a.actions.join('\n');
+          saveLocal();
+        });
+      });
+
       wrap.appendChild(card);
     });
   }
 
-  function escHtml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
-  function splitLines(s) { return s.split(/\r?\n/).map(x => x.trim()).filter(Boolean); }
+  /* ───────────── Right Dock: Style & Settings Tab ───────────── */
+  function syncStyleInputs() {
+    const t = activeThemeObj();
+    $('#dlg-id').value = proj.id || 'kingdom_demo';
+    $('#dlg-ns').value = proj.namespace || 'kzdlg';
+    $('#dlg-platform').value = proj.geyserPlatform || 'spigot';
 
-  function stripColorTags(s) {
-    return String(s).replace(/#[0-9a-fA-F]{6}/g, '').replace(/[&§][0-9a-fk-or]/gi, '');
+    $('#dlg-active-tpl-name').textContent = t.name;
+    $('#dlg-active-tpl-id').textContent = t.id;
+    setImg($('#dlg-active-tpl-thumb'), t.bgPreview);
+
+    $('#inp-speaker').value = proj.speaker || 'NPC';
+    $('#inp-typing-speed').value = proj.settings.typingSpeed ?? 1;
+    $('#inp-range').value = proj.settings.range ?? 5;
+    $('#inp-effect').value = proj.settings.effect || 'freeze';
+    $('#chk-freeze-player').checked = (proj.settings.effect || 'freeze') !== 'none';
+    $('#inp-bedrock-mode').value = proj.settings.bedrockMode || 'hybrid';
+
+    $('#chk-show-name').checked = proj.settings.showName !== false;
+    $('#chk-show-portrait').checked = proj.settings.showPortrait !== false;
+    $('#chk-bg-fog').checked = proj.settings.backgroundFog !== false;
+    $('#chk-ans-num').checked = proj.settings.answerNumbers !== false;
+    $('#chk-prevent-exit').checked = !!proj.settings.preventExit;
+    $('#chk-prevent-skip').checked = !!proj.settings.preventSkip;
+
+    $('#col-name').value = proj.colors.name || t.nameColor;
+    $('#col-dialogue').value = proj.colors.dialogue || t.textColor;
+    $('#col-answer').value = proj.colors.answer || t.textColor;
+    $('#col-selected').value = proj.colors.selected || t.accent;
+
+    $('#snd-typing').value = proj.sounds.typing || '';
+    $('#snd-selection').value = proj.sounds.selection || '';
+    $('#snd-confirm').value = proj.sounds.confirm || '';
+
+    for (const k of ['dialogueBg', 'portraitFrame', 'avatar', 'nameplate', 'answerBg']) {
+      const st = $(`#st-${k}`);
+      const has = !!(proj.customTextures && proj.customTextures[k]);
+      if (st) {
+        st.textContent = has ? 'Custom PNG' : (k === 'avatar' ? 'Default' : 'Template');
+        st.classList.toggle('custom', has);
+      }
+    }
   }
 
-  /* ───────────── preview ───────────── */
-  function setImg(img, src) {
-    if (src) img.setAttribute('src', src);
-    else img.removeAttribute('src');
-  }
-
+  /* ───────────── Live Preview ───────────── */
   function renderPreview(animate) {
     if (typeTimer) { clearInterval(typeTimer); typeTimer = null; }
     const p = currentPage();
@@ -398,7 +577,7 @@
     const pfSrc = proj.customTextures?.portraitFrame || t.portraitPreview;
     const avSrc = proj.customTextures?.avatar || '';
     const npSrc = proj.customTextures?.nameplate || t.answerPreview;
-    const ansSrc = proj.customTextures?.answerBg || t.answerPreview;
+    const ansSrc = proj.customTextures?.answerBg || t.answerBoxPreview || t.answerPreview;
 
     setImg($('#prev-box-img'), bgSrc);
     setImg($('#prev-portrait-frame'), pfSrc);
@@ -406,7 +585,7 @@
     $('#prev-avatar-img').style.display = avSrc ? 'block' : 'none';
     setImg($('#prev-nameplate-img'), npSrc);
 
-    const showPortrait = !!(proj.settings.showPortrait && previewMode !== 'bedrock-form');
+    const showPortrait = !!proj.settings.showPortrait;
     const boxWrap = $('#prev-box-wrap');
     boxWrap.classList.toggle('has-portrait', showPortrait);
     boxWrap.classList.toggle('no-art', !bgSrc);
@@ -427,7 +606,7 @@
     if (showAnswers) {
       const boxImg = document.createElement('img');
       boxImg.className = 'ans-panel-bg';
-      setImg(boxImg, proj.customTextures?.answerBg || t.answerBoxPreview || ansSrc);
+      setImg(boxImg, ansSrc);
       boxImg.alt = '';
       answersEl.appendChild(boxImg);
       const handSrc = t.handPreview || '';
@@ -456,7 +635,7 @@
     if (previewMode === 'bedrock-hud') {
       hintEl.textContent = (p.answers || []).length ? 'Typing complete → opens Bedrock choice form' : 'Tap / Right-Click to continue';
     } else if (previewMode === 'bedrock-form') {
-      hintEl.textContent = 'Bedrock bottom form · tap an answer';
+      hintEl.textContent = 'Bedrock bottom form · tap a choice';
     } else {
       hintEl.textContent = showAnswers ? 'Scroll hotbar + Click to select · Sneak to exit' : 'Right-Click to continue · Sneak to exit';
     }
@@ -468,10 +647,7 @@
       typeTimer = setInterval(() => {
         i++;
         bodyEl.textContent = fullText.slice(0, i);
-        if (i >= fullText.length) {
-          clearInterval(typeTimer);
-          typeTimer = null;
-        }
+        if (i >= fullText.length) { clearInterval(typeTimer); typeTimer = null; }
       }, ms);
     } else {
       bodyEl.textContent = fullText;
@@ -482,7 +658,13 @@
     if (ans.goto) {
       const idx = proj.pages.findIndex(x => x.id === ans.goto);
       if (idx >= 0) {
-        selectPage(idx);
+        activePageIdx = idx;
+        selectedAnsIdx = 0;
+        overrideReply = null;
+        renderPageList();
+        syncPageInputs();
+        renderPreview(true);
+        saveLocal();
         setStatus(`Branched → page "${ans.goto}"`);
         return;
       }
@@ -490,52 +672,124 @@
     if (ans.reply && ans.reply.length) {
       overrideReply = ans.reply;
       renderPreview(true);
-      setStatus(`Showing reply from answer "${ans.text}"`);
-    } else {
-      setStatus(`Selected "${ans.text}" (dialogue ends)`);
+      setStatus('Showing answer reply (press Space to replay)');
+      return;
     }
+    setStatus('Dialogue ended (press Space to replay)');
+  }
+
+  /* ───────────── Commands ───────────── */
+  function setInspTab(tab) {
+    $$('#dlg-insp-tabs [data-itab]').forEach(x => x.classList.toggle('active', x.dataset.itab === tab));
+    $$('[data-ipane]').forEach(p => p.classList.toggle('active', p.dataset.ipane === tab));
   }
 
   function setPreviewMode(m) {
     previewMode = m;
-    $$('#dlg-preview-modes button').forEach(b => b.classList.toggle('active', b.dataset.pmode === m));
+    $$('#dlg-preview-modes [data-pmode]').forEach(b => b.classList.toggle('active', b.dataset.pmode === m));
     $('#dlg-stage').dataset.mode = m;
     $('#dlg-doc-meta').textContent = MODE_META[m] || '';
     overrideReply = null;
     renderPreview(m !== 'bedrock-form');
   }
 
-  function setLeftTab(tab) {
-    $$('#dlg-left-tabs [data-ltab]').forEach(x => x.classList.toggle('active', x.dataset.ltab === tab));
-    $$('[data-lpane]').forEach(p => p.classList.toggle('active', p.dataset.lpane === tab));
-    $$('#toolstrip [data-cmd^="tab-"]').forEach(x => x.classList.toggle('active', x.dataset.cmd === `tab-${tab}`));
+  function addPage() {
+    const id = createQuickPage();
+    activePageIdx = proj.pages.length - 1;
+    selectedAnsIdx = 0;
+    overrideReply = null;
+    renderPageList();
+    syncPageInputs();
+    renderPreview(true);
+    saveLocal();
+    setStatus(`Added page "${id}"`);
   }
 
-  /* ───────────── backend ───────────── */
+  function duplicatePage() {
+    const src = currentPage();
+    const copy = JSON.parse(JSON.stringify(src));
+    copy.id = nextUniquePageId();
+    proj.pages.splice(activePageIdx + 1, 0, copy);
+    activePageIdx += 1;
+    overrideReply = null;
+    renderPageList();
+    syncPageInputs();
+    renderPreview(true);
+    saveLocal();
+    setStatus(`Duplicated → "${copy.id}"`);
+  }
+
+  async function deletePage() {
+    if (proj.pages.length <= 1) { setStatus('A dialogue needs at least 1 page.'); return; }
+    const p = currentPage();
+    const ask = window.kzConfirm || ((m) => Promise.resolve(window.confirm(m)));
+    if (!(await ask(`Delete page "${p.id}"?`))) return;
+    proj.pages.splice(activePageIdx, 1);
+    activePageIdx = Math.max(0, activePageIdx - 1);
+    overrideReply = null;
+    renderPageList();
+    syncPageInputs();
+    renderPreview(true);
+    saveLocal();
+    setStatus(`Deleted page "${p.id}"`);
+  }
+
+  function addAnswer() {
+    const p = currentPage();
+    p.goto = '';
+    p.answers = p.answers || [];
+    p.answers.push({
+      id: String(p.answers.length + 1),
+      text: `Choice ${p.answers.length + 1}`,
+      goto: '',
+      condition: '',
+      reply: [],
+      sound: 'ui.button.click;0.6;1.2',
+      actions: [],
+    });
+    setInspTab('page');
+    renderPageList();
+    syncPageInputs();
+    renderPreview(false);
+    saveLocal();
+  }
+
+  function resetTextures() {
+    proj.customTextures = { dialogueBg: '', portraitFrame: '', avatar: '', nameplate: '', answerBg: '' };
+    proj.avatarId = proj.theme;
+    syncStyleInputs();
+    renderPreview(false);
+    saveLocal();
+    setStatus('Reset custom PNG overrides to active template');
+  }
+
   async function importLux() {
-    if (!invoke) { setStatus('Import needs the desktop app.'); return; }
+    if (!invoke) { setStatus('Import requires the KaizerHUD Studio desktop app.'); return; }
     try {
+      setStatus('Opening LuxDialogues YAML…');
       const res = await invoke('dialogue_import_lux');
-      if (!res) return;
-      res.namespace = proj.namespace || 'kzdlg';
-      res.geyserPlatform = proj.geyserPlatform || 'spigot';
-      res.customTextures = proj.customTextures || {};
-      proj = res;
+      if (!res) { setStatus('Ready'); return; }
+      proj = {
+        ...defaultProject(),
+        ...res,
+        namespace: proj.namespace || 'kzdlg',
+        geyserPlatform: proj.geyserPlatform || 'spigot',
+        customTextures: proj.customTextures || defaultProject().customTextures,
+      };
+      if (proj.theme !== 'royal_kingdom' && proj.theme !== 'warm_parchment') proj.theme = 'royal_kingdom';
       activePageIdx = 0;
       selectedAnsIdx = 0;
       overrideReply = null;
       renderAll();
       saveLocal();
-      setStatus(`Imported LuxDialogues YAML "${proj.id}" (${proj.pages.length} page(s))`);
-    } catch (e) {
-      setStatus(`Import error: ${e}`);
-    }
+      setStatus(`Imported "${proj.id}" (${proj.pages.length} pages)`);
+    } catch (e) { setStatus(`Import error: ${e}`); }
   }
 
   async function exportBundle() {
-    if (!invoke) { setStatus('Export needs the desktop app.'); return; }
+    if (!invoke) { setStatus('Export requires the KaizerHUD Studio desktop app.'); return; }
     try {
-      setStatus('Generating Java resource pack + Bedrock .mcpack + KaizerCore YAML…');
+      setStatus('Building Java + CraftEngine + Bedrock Hybrid bundle…');
       const saved = await invoke('dialogue_export_bundle', {
         payload: {
           namespace: proj.namespace || 'kzdlg',
@@ -544,59 +798,9 @@
           project: proj,
         },
       });
-      if (saved) setStatus(`Exported Java + Bedrock bundle → ${saved}`);
-      else setStatus('Export cancelled.');
-    } catch (e) {
-      setStatus(`Export failed: ${e}`);
-    }
-  }
-
-  /* ───────────── page / answer commands ───────────── */
-  function addPage() {
-    proj.pages.push(newPage(uniquePageId(`page_${proj.pages.length + 1}`)));
-    selectPage(proj.pages.length - 1);
-    saveLocal();
-    setStatus(`Added page "${currentPage().id}"`);
-  }
-
-  function duplicatePage() {
-    const src = currentPage();
-    const copy = JSON.parse(JSON.stringify(src));
-    copy.id = uniquePageId(`${src.id || 'page'}_copy`);
-    proj.pages.splice(activePageIdx + 1, 0, copy);
-    selectPage(activePageIdx + 1);
-    saveLocal();
-    setStatus(`Duplicated page → "${copy.id}"`);
-  }
-
-  async function deletePage() {
-    if (proj.pages.length <= 1) { setStatus('A dialogue needs at least one page.'); return; }
-    const p = currentPage();
-    const ok = window.kzConfirm ? await window.kzConfirm(`Delete page "${p.id}"?`) : true;
-    if (!ok) return;
-    proj.pages.splice(activePageIdx, 1);
-    selectPage(Math.max(0, activePageIdx - 1));
-    saveLocal();
-    setStatus(`Deleted page "${p.id}"`);
-  }
-
-  function addAnswer() {
-    const p = currentPage();
-    p.answers = p.answers || [];
-    p.answers.push({ id: String(p.answers.length + 1), text: `Choice ${p.answers.length + 1}`, goto: '', condition: '', reply: [], sound: 'ui.button.click;0.6;1.2', actions: [] });
-    renderPageList();
-    renderAnswersEditor();
-    renderPreview(false);
-    saveLocal();
-  }
-
-  function resetTextures() {
-    proj.customTextures = { dialogueBg: '', portraitFrame: '', avatar: '', nameplate: '', answerBg: '' };
-    proj.avatarId = proj.theme;
-    syncSettingsInputs();
-    renderPreview(false);
-    saveLocal();
-    setStatus('Custom PNGs reset to the theme defaults.');
+      if (!saved) { setStatus('Export cancelled.'); return; }
+      setStatus(`Exported bundle → ${saved}`);
+    } catch (e) { setStatus(`Export error: ${e}`); }
   }
 
   function replay() {
@@ -610,6 +814,8 @@
         proj = defaultProject(); activePageIdx = 0; selectedAnsIdx = 0; overrideReply = null;
         renderAll(); saveLocal(); setStatus('Created a new dialogue.');
         break;
+      case 'templates': openTemplateModal(); break;
+      case 'tab-style': setInspTab('style'); break;
       case 'import-lux': importLux(); break;
       case 'export': exportBundle(); break;
       case 'replay': replay(); break;
@@ -618,8 +824,6 @@
       case 'del-page': deletePage(); break;
       case 'add-answer': addAnswer(); break;
       case 'reset-tex': resetTextures(); break;
-      case 'tab-themes': setLeftTab('themes'); break;
-      case 'tab-textures': setLeftTab('textures'); break;
       case 'mode-java': setPreviewMode('java'); break;
       case 'mode-bedrock-hud': setPreviewMode('bedrock-hud'); break;
       case 'mode-bedrock-form': setPreviewMode('bedrock-form'); break;
@@ -630,7 +834,7 @@
     }
   }
 
-  /* ───────────── resizable panels (same behaviour as GUI Studio / J2B) ───────────── */
+  /* ───────────── Resizable Panels ───────────── */
   function setupWidthResizer(opts) {
     const resizer = $(opts.resizer);
     const panel = $(opts.panel);
@@ -638,7 +842,7 @@
     try {
       const saved = parseInt(localStorage.getItem(opts.storageKey), 10);
       if (saved >= opts.min && saved <= opts.max) panel.style.width = `${saved}px`;
-    } catch { /* ignore */ }
+    } catch {}
 
     let startX = 0, startW = 0;
     const clamp = (raw) => {
@@ -656,7 +860,7 @@
       document.removeEventListener('mousemove', onMove);
       document.removeEventListener('mouseup', onUp);
       const cur = parseInt(panel.style.width, 10);
-      if (cur) { try { localStorage.setItem(opts.storageKey, String(cur)); } catch { /* ignore */ } }
+      if (cur) { try { localStorage.setItem(opts.storageKey, String(cur)); } catch {} }
     };
     resizer.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
@@ -670,61 +874,18 @@
     });
     resizer.addEventListener('dblclick', () => {
       panel.style.width = '';
-      try { localStorage.removeItem(opts.storageKey); } catch { /* ignore */ }
-    });
-  }
-
-  function setupHeightSplitter() {
-    const splitter = $('#dlg-left-splitter');
-    const upper = $('.dlg-pages-panel');
-    const dock = $('#dlg-left-dock');
-    if (!splitter || !upper || !dock) return;
-    const STORE = 'kz_dlg_pages_height';
-    try {
-      const saved = parseInt(localStorage.getItem(STORE), 10);
-      if (saved >= 90) upper.style.flexBasis = `${saved}px`;
-    } catch { /* ignore */ }
-
-    let startY = 0, startH = 0;
-    const onMove = (e) => {
-      const dockH = dock.getBoundingClientRect().height;
-      const h = Math.max(90, Math.min(dockH - 150, startH + (e.clientY - startY)));
-      upper.style.flexBasis = `${h}px`;
-    };
-    const onUp = () => {
-      splitter.classList.remove('dragging');
-      document.body.classList.remove('kz-resizing-row');
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
-      const cur = parseInt(upper.style.flexBasis, 10);
-      if (cur) { try { localStorage.setItem(STORE, String(cur)); } catch { /* ignore */ } }
-    };
-    splitter.addEventListener('mousedown', (e) => {
-      if (e.button !== 0) return;
-      e.preventDefault();
-      startY = e.clientY;
-      startH = upper.getBoundingClientRect().height;
-      splitter.classList.add('dragging');
-      document.body.classList.add('kz-resizing-row');
-      document.addEventListener('mousemove', onMove);
-      document.addEventListener('mouseup', onUp);
-    });
-    splitter.addEventListener('dblclick', () => {
-      upper.style.flexBasis = '';
-      try { localStorage.removeItem(STORE); } catch { /* ignore */ }
+      try { localStorage.removeItem(opts.storageKey); } catch {}
     });
   }
 
   function renderAll() {
-    renderThemes();
     renderPageList();
-    syncSettingsInputs();
+    syncStyleInputs();
     syncPageInputs();
     renderPreview(true);
   }
 
   function bindEvents() {
-    // Window controls
     if (!appWindow) document.body.classList.add('no-native');
     $$('[data-wc]').forEach(b => b.addEventListener('click', () => {
       if (!appWindow) return;
@@ -738,7 +899,6 @@
       appWindow.startDragging().catch(() => {});
     });
 
-    // Menus
     $$('.menu-trigger').forEach(tr => tr.addEventListener('click', (e) => {
       e.stopPropagation();
       const m = tr.closest('.menu');
@@ -753,7 +913,6 @@
     }));
     document.addEventListener('click', () => $$('.menu.open').forEach(x => x.classList.remove('open')));
 
-    // Workspace switch
     $('#ws-switch').addEventListener('click', (e) => {
       const b = e.target.closest('[data-ws]');
       if (!b) return;
@@ -762,7 +921,6 @@
       else if (b.dataset.ws === 'j2b') window.location.href = 'j2b.html';
     });
 
-    // Every [data-cmd] button (menus, options bar, tool strip, dock heads) goes through one place
     document.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-cmd]');
       if (!btn || btn.disabled) return;
@@ -774,36 +932,90 @@
       if (b) setPreviewMode(b.dataset.pmode);
     });
 
-    $('#dlg-left-tabs').addEventListener('click', (e) => {
-      const b = e.target.closest('[data-ltab]');
-      if (b) setLeftTab(b.dataset.ltab);
-    });
-
-    // Inspector tabs
     $('#dlg-insp-tabs').addEventListener('click', (e) => {
       const b = e.target.closest('[data-itab]');
+      if (b) setInspTab(b.dataset.itab);
+    });
+
+    // Easy-Use Flow Switch (Choices | Next Page | End)
+    $('#dlg-flow-switch').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-flow]');
       if (!b) return;
-      const tab = b.dataset.itab;
-      $$('#dlg-insp-tabs [data-itab]').forEach(x => x.classList.toggle('active', x === b));
-      $$('[data-ipane]').forEach(p => p.classList.toggle('active', p.dataset.ipane === tab));
+      const mode = b.dataset.flow;
+      const p = currentPage();
+      if (mode === 'choices') {
+        p.goto = '';
+        if (!p.answers || !p.answers.length) {
+          p.answers = [{ id: '1', text: 'Continue', goto: '', condition: '', reply: [], sound: 'ui.button.click;0.6;1.2', actions: [] }];
+        }
+      } else if (mode === 'goto') {
+        p.answers = [];
+        if (!p.goto && proj.pages.length > 1) {
+          const other = proj.pages.find((_, i) => i !== activePageIdx);
+          if (other) p.goto = other.id;
+        }
+      } else {
+        p.answers = [];
+        p.goto = '';
+      }
+      renderPageList();
+      syncPageInputs();
+      renderPreview(false);
+      saveLocal();
+    });
+
+    $('#sel-page-goto').addEventListener('change', (e) => {
+      const p = currentPage();
+      if (e.target.value === '__create_new__') {
+        const newId = createQuickPage();
+        p.goto = newId;
+        renderPageList();
+        populatePageSelect($('#sel-page-goto'), newId, true);
+        setStatus(`Created & linked next page "${newId}"`);
+      } else {
+        p.goto = e.target.value;
+        renderPageList();
+      }
+      saveLocal();
+    });
+
+    // Template Modal controls
+    $('#btn-close-tpl').addEventListener('click', closeTemplateModal);
+    $('#btn-cancel-tpl').addEventListener('click', closeTemplateModal);
+    $('#btn-apply-tpl').addEventListener('click', applySelectedTemplate);
+    $('#dlg-tpl-modal').addEventListener('click', (e) => {
+      if (e.target === $('#dlg-tpl-modal')) closeTemplateModal();
     });
 
     // Page inputs
-    $('#inp-page-id').addEventListener('input', (e) => { currentPage().id = e.target.value.trim(); $('#dlg-prop-page-title').textContent = currentPage().id || '(no id)'; renderPageList(); saveLocal(); });
+    $('#inp-page-id').addEventListener('input', (e) => {
+      currentPage().id = e.target.value.trim();
+      $('#dlg-prop-page-title').textContent = currentPage().id || '(no id)';
+      renderPageList();
+      saveLocal();
+    });
     $('#inp-page-speaker').addEventListener('input', (e) => { currentPage().speaker = e.target.value; renderPreview(false); saveLocal(); });
-    $('#inp-page-lines').addEventListener('input', (e) => { currentPage().lines = e.target.value.split(/\r?\n/); overrideReply = null; renderPageList(); renderPreview(false); saveLocal(); });
-    $('#inp-page-goto').addEventListener('input', (e) => { currentPage().goto = e.target.value.trim(); renderPageList(); saveLocal(); });
+    $('#inp-page-lines').addEventListener('input', (e) => { currentPage().lines = e.target.value.split(/\r?\n/); overrideReply = null; renderPreview(false); saveLocal(); });
     $('#inp-page-pre').addEventListener('input', (e) => { currentPage().preActions = splitLines(e.target.value); saveLocal(); });
     $('#inp-page-post').addEventListener('input', (e) => { currentPage().postActions = splitLines(e.target.value); saveLocal(); });
 
-    // Settings inputs
+    // Style & Settings inputs
     $('#dlg-id').addEventListener('input', (e) => { proj.id = e.target.value.trim(); saveLocal(); });
     $('#dlg-ns').addEventListener('input', (e) => { proj.namespace = e.target.value.trim(); saveLocal(); });
     $('#dlg-platform').addEventListener('change', (e) => { proj.geyserPlatform = e.target.value; saveLocal(); });
-    $('#inp-speaker').addEventListener('input', (e) => { proj.speaker = e.target.value; renderPreview(false); saveLocal(); });
+    $('#inp-speaker').addEventListener('input', (e) => { proj.speaker = e.target.value; syncPageInputs(); renderPreview(false); saveLocal(); });
     $('#inp-typing-speed').addEventListener('input', (e) => { proj.settings.typingSpeed = Math.max(1, parseInt(e.target.value, 10) || 1); saveLocal(); });
     $('#inp-range').addEventListener('input', (e) => { proj.settings.range = parseFloat(e.target.value) || 0; saveLocal(); });
-    $('#inp-effect').addEventListener('change', (e) => { proj.settings.effect = e.target.value; saveLocal(); });
+    $('#inp-effect').addEventListener('change', (e) => {
+      proj.settings.effect = e.target.value;
+      $('#chk-freeze-player').checked = proj.settings.effect !== 'none';
+      saveLocal();
+    });
+    $('#chk-freeze-player').addEventListener('change', (e) => {
+      proj.settings.effect = e.target.checked ? 'freeze' : 'none';
+      $('#inp-effect').value = proj.settings.effect;
+      saveLocal();
+    });
     $('#inp-bedrock-mode').addEventListener('change', (e) => { proj.settings.bedrockMode = e.target.value; saveLocal(); });
 
     const bindChk = (sel, key) => $(sel).addEventListener('change', (e) => { proj.settings[key] = e.target.checked; renderPreview(false); saveLocal(); });
@@ -834,7 +1046,7 @@
         proj.customTextures = proj.customTextures || {};
         proj.customTextures[key] = String(reader.result || '');
         if (key === 'avatar') proj.avatarId = proj.id;
-        syncSettingsInputs();
+        syncStyleInputs();
         renderPreview(false);
         saveLocal();
         setStatus(`Loaded custom PNG for ${key}`);
@@ -847,19 +1059,22 @@
     window.addEventListener('keydown', (e) => {
       const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
       const k = e.key.toLowerCase();
+      if (e.key === 'Escape') {
+        closeTemplateModal();
+        $$('.menu.open').forEach(x => x.classList.remove('open'));
+        return;
+      }
       if (e.ctrlKey && k === 'e') { e.preventDefault(); exportBundle(); }
       else if (e.ctrlKey && (k === 'i' || k === 'o')) { e.preventDefault(); importLux(); }
       else if (e.ctrlKey && k === 'n') { e.preventDefault(); runCommand('new'); }
       else if (e.ctrlKey && k === 'm') { e.preventDefault(); addPage(); }
-      else if (e.key === ' ' && !typing) { e.preventDefault(); replay(); }
-      else if (e.key === 'Escape') { $$('.menu.open').forEach(x => x.classList.remove('open')); }
+      else if (!e.ctrlKey && !e.altKey && k === 'm' && !typing) { e.preventDefault(); openTemplateModal(); }
+      else if (e.key === ' ' && !typing && $('#dlg-tpl-modal').hidden) { e.preventDefault(); replay(); }
     });
 
-    setupWidthResizer({ resizer: '#dlg-left-resizer', panel: '#dlg-left-dock', side: 'left', min: 180, max: 420, storageKey: 'kz_dlg_left_width' });
-    setupWidthResizer({ resizer: '#dlg-dock-resizer', panel: '#dock', side: 'right', min: 260, max: 560, storageKey: 'kz_dlg_dock_width' });
-    setupHeightSplitter();
+    setupWidthResizer({ resizer: '#dlg-left-resizer', panel: '#dlg-left-dock', side: 'left', min: 170, max: 380, storageKey: 'kz_dlg_left_width' });
+    setupWidthResizer({ resizer: '#dlg-dock-resizer', panel: '#dock', side: 'right', min: 270, max: 520, storageKey: 'kz_dlg_dock_width' });
 
-    // Scale the 880×495 preview to the current screen size
     const stage = $('#dlg-stage');
     const fitStage = () => stage.style.setProperty('--dlg-scale', String(stage.clientWidth / 880 || 1));
     if (window.ResizeObserver) new ResizeObserver(fitStage).observe(stage);
@@ -869,14 +1084,14 @@
 
   async function init() {
     bindEvents();
-    setLeftTab('themes');
     $('#dlg-doc-meta').textContent = MODE_META[previewMode];
     if (invoke) {
       try {
         const list = await invoke('dialogue_list_themes');
         if (Array.isArray(list) && list.length) themes = list;
-      } catch (e) { setStatus(`Theme load failed: ${e}`); }
+      } catch (e) { setStatus(`Template load failed: ${e}`); }
     }
+    if (!themes.some(t => t.id === proj.theme)) proj.theme = themes[0].id;
     renderAll();
     saveLocal();
   }
