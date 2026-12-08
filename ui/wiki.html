@@ -3000,6 +3000,118 @@
 
             </div>
 
+            <div class="section" id="dlg-overview">
+                <h2 class="section-title"><span class="emoji">💬</span><span class="lang-en">Dialogue Studio — Overview</span><span class="lang-th">Dialogue Studio — ภาพรวม</span></h2>
+                <div class="card">
+                    <div class="lang-en">
+                        <p><strong>Dialogue Studio (DLG)</strong> builds interactive NPC conversations that work on <strong>both Java and Bedrock</strong> from one design — branching pages, player choices, conditions, and actions. Open it from the <strong>DLG</strong> tab in the top bar.</p>
+                        <p style="margin-top:8px;font-size:0.9rem;color:var(--text2)">
+                            <strong>What does this do?</strong> Instead of hand-writing YAML, you design the whole conversation visually: what the NPC says, which choices the player can click, where each choice leads, and what commands run. Export produces everything the server needs — the KaizerCore dialogue file plus the resource packs that draw the themed UI on both platforms.
+                        </p>
+                        <ul>
+                            <li><strong>Pages</strong> — each page is one NPC message; chain them automatically or branch with choices</li>
+                            <li><strong>Choices</strong> — clickable answers with optional conditions, replies, sounds and actions</li>
+                            <li><strong>6 built-in themes</strong> — procedural pixel-art UI (royal, parchment, grove, neon, arcane, frost)</li>
+                            <li><strong>Example dialogues</strong> — 6 ready-made projects in the Templates gallery (M key) to start from</li>
+                            <li><strong>LuxDialogues import</strong> — File → Import LuxDialogues (.yml) migrates existing dialogues</li>
+                            <li><strong>Multi-project storage</strong> — autosaves every change; File → Open Dialogue Projects (Ctrl+O) switches between them</li>
+                        </ul>
+                        <div class="tip"><span class="ico">💡</span> Start the dialogue in game with <code>/kcore dlg start &lt;id&gt;</code>.</div>
+                    </div>
+                    <div class="lang-th">
+                        <p><strong>Dialogue Studio (DLG)</strong> ใช้สร้างบทสนทนา NPC แบบโต้ตอบที่ทำงานได้ทั้ง <strong>Java และ Bedrock</strong> จากดีไซน์เดียว — หน้าบทสนทนาแยกเส้นทาง, ตัวเลือกของผู้เล่น, เงื่อนไข และแอ็กชัน เปิดได้จากแท็บ <strong>DLG</strong> บนแถบด้านบน</p>
+                        <p style="margin-top:8px;font-size:0.9rem;color:var(--text2)">
+                            <strong>ฟีเจอร์นี้คืออะไร?</strong> แทนที่จะเขียน YAML ด้วยมือ คุณออกแบบบทสนทนาแบบ visual ได้ทั้งหมด: NPC พูดอะไร ผู้เล่นกดตัวเลือกไหนได้บ้าง แต่ละตัวเลือกไปที่ไหน และรันคำสั่งอะไร ตอน Export ระบบจะสร้างทุกอย่างที่เซิร์ฟเวอร์ต้องใช้ — ไฟล์ dialogue ของ KaizerCore พร้อม resource pack ที่วาด UI ธีมสวย ๆ บนทั้งสองแพลตฟอร์ม
+                        </p>
+                        <ul>
+                            <li><strong>Pages</strong> — แต่ละหน้าคือข้อความของ NPC หนึ่งชุด ต่อกันอัตโนมัติหรือแยกเส้นทางด้วยตัวเลือกก็ได้</li>
+                            <li><strong>Choices</strong> — คำตอบที่ผู้เล่นกดได้ พร้อมเงื่อนไข, คำตอบกลับ, เสียง และแอ็กชันเสริม</li>
+                            <li><strong>ธีมในตัว 6 แบบ</strong> — UI pixel-art ที่ generate ให้ทั้งหมด (royal, parchment, grove, neon, arcane, frost)</li>
+                            <li><strong>บทสนทนาตัวอย่าง</strong> — 6 โปรเจกต์สำเร็จรูปในแกลเลอรี Templates (กด M) เอาไปต่อยอดได้เลย</li>
+                            <li><strong>Import LuxDialogues</strong> — File → Import LuxDialogues (.yml) ย้ายบทสนทนาเดิมมาใช้ต่อได้</li>
+                            <li><strong>หลายโปรเจกต์</strong> — autosave ทุกการเปลี่ยนแปลง; File → Open Dialogue Projects (Ctrl+O) เพื่อสลับโปรเจกต์</li>
+                        </ul>
+                        <div class="tip"><span class="ico">💡</span> เริ่มบทสนทนาในเกมด้วยคำสั่ง <code>/kcore dlg start &lt;id&gt;</code></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="section" id="dlg-pages">
+                <h2 class="section-title"><span class="emoji">📄</span><span class="lang-en">Pages, Choices &amp; Actions</span><span class="lang-th">หน้า ตัวเลือก และแอ็กชัน</span></h2>
+                <div class="card">
+                    <div class="lang-en">
+                        <ul>
+                            <li><strong>After this page</strong> — <em>Choices</em> (player picks), <em>Next Page</em> (auto-continue via goto), or <em>End</em></li>
+                            <li><strong>Choice modes</strong> — go to another page, show a short reply &amp; close, or just close</li>
+                            <li><strong>Condition</strong> — hide a choice unless it passes: <code>perm:some.node</code> or a PAPI expression like <code>%player_level% &gt;= 10</code></li>
+                            <li><strong>Actions</strong> — run on click or before/after/exit a page: <code>console:</code>, <code>player:</code>, <code>message:</code>, <code>sound:</code>, <code>menu:</code></li>
+                            <li><strong>Long text</strong> — lines split into parts automatically in game; use hex colors like <code>&amp;#f5c542</code> and PAPI like <code>%player_name%</code></li>
+                            <li><strong>Collapse choices</strong> — click a choice header to fold it; handy for big branching dialogues</li>
+                        </ul>
+                        <div class="tip"><span class="ico">💡</span> The <strong>Flow</strong> tab draws the page graph — use it to spot unreachable pages or dead ends.</div>
+                    </div>
+                    <div class="lang-th">
+                        <ul>
+                            <li><strong>After this page</strong> — <em>Choices</em> (ให้ผู้เล่นเลือก), <em>Next Page</em> (ไปหน้าถัดไปอัตโนมัติผ่าน goto) หรือ <em>End</em> (จบ)</li>
+                            <li><strong>รูปแบบตัวเลือก</strong> — ไปหน้าอื่น, ตอบกลับสั้น ๆ แล้วปิด หรือปิดบทสนทนาเลย</li>
+                            <li><strong>เงื่อนไข</strong> — ซ่อนตัวเลือกจนกว่าจะผ่าน: <code>perm:some.node</code> หรือนิพจน์ PAPI เช่น <code>%player_level% &gt;= 10</code></li>
+                            <li><strong>แอ็กชัน</strong> — รันตอนกดเลือกหรือก่อน/หลัง/ออกจากหน้า: <code>console:</code>, <code>player:</code>, <code>message:</code>, <code>sound:</code>, <code>menu:</code></li>
+                            <li><strong>ข้อความยาว</strong> — ระบบแบ่งเป็นหลาย part อัตโนมัติในเกม ใช้สี hex เช่น <code>&amp;#f5c542</code> และ PAPI เช่น <code>%player_name%</code> ได้</li>
+                            <li><strong>หุบตัวเลือก</strong> — คลิกที่หัวการ์ดตัวเลือกเพื่อพับเก็บ เหมาะกับบทสนทนาแยกเส้นทางเยอะ ๆ</li>
+                        </ul>
+                        <div class="tip"><span class="ico">💡</span> แท็บ <strong>Flow</strong> วาดผังการเชื่อมหน้าให้ — ใช้หาหน้าที่ไปไม่ถึงหรือทางตันได้</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="section" id="dlg-themes">
+                <h2 class="section-title"><span class="emoji">🎨</span><span class="lang-en">Themes, Style &amp; Examples</span><span class="lang-th">ธีม สไตล์ และตัวอย่าง</span></h2>
+                <div class="card">
+                    <div class="lang-en">
+                        <p>Press <strong>M</strong> (or File → Dialogue Templates) to open the gallery. The <strong>Themes</strong> tab applies one of the 6 built-in procedural themes; the <strong>Example Dialogues</strong> tab loads a full ready-made project as a starting point (your current project is kept safe in the Open list).</p>
+                        <ul>
+                            <li><strong>Themes</strong> — royal_kingdom, warm_parchment, emerald_grove, cyber_neon, void_arcane, frost_citadel; each ships its own Java glyph art and Bedrock textures</li>
+                            <li><strong>Style tab</strong> — override colors (name/dialogue/answer/selected), typing/selection/confirm sounds, typing speed, freeze effect, and upload your own PNG textures per part</li>
+                            <li><strong>Bedrock mode</strong> — hybrid (hud + form fallback), hud, or form rendering</li>
+                        </ul>
+                        <div class="tip"><span class="ico">💡</span> Custom PNG uploads override the theme per part — combine a built-in theme with your own art.</div>
+                    </div>
+                    <div class="lang-th">
+                        <p>กด <strong>M</strong> (หรือ File → Dialogue Templates) เพื่อเปิดแกลเลอรี แท็บ <strong>Themes</strong> ใช้เลือกธีมในตัวทั้ง 6 แบบ ส่วนแท็บ <strong>Example Dialogues</strong> โหลดโปรเจกต์สำเร็จรูปมาเป็นจุดเริ่มต้น (โปรเจกต์เดิมยังอยู่ครบในรายการ Open)</p>
+                        <ul>
+                            <li><strong>ธีม</strong> — royal_kingdom, warm_parchment, emerald_grove, cyber_neon, void_arcane, frost_citadel แต่ละธีมมี art สำหรับ Java และ Bedrock ของตัวเอง</li>
+                            <li><strong>แท็บ Style</strong> — ปรับสี (ชื่อ/บทสนทนา/ตัวเลือก/ตัวที่เลือก), เสียงพิมพ์/เลือก/ยืนยัน, ความเร็วพิมพ์, เอฟเฟกต์ล็อกตัว และอัปโหลด PNG ของตัวเองทีละชิ้นได้</li>
+                            <li><strong>Bedrock mode</strong> — hybrid (hud + form สำรอง), hud หรือ form</li>
+                        </ul>
+                        <div class="tip"><span class="ico">💡</span> PNG ที่อัปโหลดเองจะทับธีมเฉพาะชิ้นนั้น — ผสมธีมในตัวกับ art ของตัวเองได้</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="section" id="dlg-export">
+                <h2 class="section-title"><span class="emoji">📦</span><span class="lang-en">Dialogue Export &amp; Deploy</span><span class="lang-th">ส่งออกและติดตั้งบทสนทนา</span></h2>
+                <div class="card">
+                    <div class="lang-en">
+                        <p>Click <strong>Export</strong> (Ctrl+E). The validator runs first (duplicate page ids, broken links, unreachable pages, empty text) — errors must be fixed before exporting. The bundle zip contains:</p>
+                        <ul>
+                            <li><code>plugins/KaizerCore/dialogues/&lt;id&gt;.yml</code> — the dialogue definition</li>
+                            <li><code>{namespace}.mcpack</code> — Bedrock resource pack for your Geyser packs folder</li>
+                            <li>Java resource pack overlay for your pack host (CraftEngine, ItemsAdder, Nexo, Oraxen) or plain zip</li>
+                        </ul>
+                        <p style="margin-top:8px">Unzip into your server, restart or reload, then test with <code>/kcore dlg start &lt;id&gt;</code>.</p>
+                    </div>
+                    <div class="lang-th">
+                        <p>คลิก <strong>Export</strong> (Ctrl+E) ระบบจะตรวจสอบก่อนเสมอ (id หน้าซ้ำ, ลิงก์ขาด, หน้าที่ไปไม่ถึง, ข้อความว่าง) — ถ้ามี error ต้องแก้ก่อนถึงจะ export ได้ ไฟล์ zip ที่ได้ประกอบด้วย:</p>
+                        <ul>
+                            <li><code>plugins/KaizerCore/dialogues/&lt;id&gt;.yml</code> — ไฟล์นิยามบทสนทนา</li>
+                            <li><code>{namespace}.mcpack</code> — resource pack ของ Bedrock สำหรับโฟลเดอร์ packs ของ Geyser</li>
+                            <li>resource pack overlay ของ Java ตาม pack host ที่เลือก (CraftEngine, ItemsAdder, Nexo, Oraxen) หรือ zip เปล่า</li>
+                        </ul>
+                        <p style="margin-top:8px">แตก zip ลงเซิร์ฟเวอร์ รีสตาร์ทหรือรีโหลด แล้วทดสอบด้วย <code>/kcore dlg start &lt;id&gt;</code></p>
+                    </div>
+                </div>
+            </div>
+
         </main>
     </div>
 
@@ -3033,10 +3145,11 @@
                 'Properties': ['prop-general', 'prop-position', 'prop-display', 'prop-visibility'],
                 'Tutorials': ['tutorials'],
                 'Features': ['el-groups', 'grid', 'namespace', 'widgets', 'save-load', 'export', 'shortcuts', 'tips'],
+                'Dialogue Studio': ['dlg-overview', 'dlg-pages', 'dlg-themes', 'dlg-export'],
                 'Support': ['faq']
             };
-            const icons = { 'overview': '📖', 'interface': '🖥️', 'el-image': '🖼', 'el-text': '📝', 'el-head': '👤', 'el-bar': '▬', 'el-xp': '❇', 'el-nameplate': '⬜', 'prop-general': '⚙️', 'prop-position': '📍', 'prop-display': '🎨', 'prop-visibility': '👁️', 'el-groups': '📁', 'grid': '⊞', 'namespace': '📁', 'widgets': '🎮', 'save-load': '💾', 'export': '📦', 'shortcuts': '⌨️', 'tips': '💡', 'tutorials': '🎬', 'faq': '❓' };
-            const labels = { 'overview': 'Overview', 'interface': 'Interface Layout', 'el-image': 'Image Element', 'el-text': 'Scoreboard Text', 'el-head': 'Player Head', 'el-bar': 'Status Bar', 'el-xp': 'XP Level Label', 'el-nameplate': 'Nameplate', 'prop-general': 'General Properties', 'prop-position': 'Position Properties', 'prop-display': 'Display Properties', 'prop-visibility': 'Visibility Conditions', 'el-groups': 'Element Groups', 'grid': 'Grid System', 'namespace': 'Namespace', 'widgets': 'Widgets Upload', 'save-load': 'Save & Load Projects', 'export': 'Export', 'shortcuts': 'Keyboard Shortcuts', 'tips': 'Tips & Tricks', 'tutorials': 'Video Tutorials', 'faq': 'FAQ' };
+            const icons = { 'overview': '📖', 'interface': '🖥️', 'el-image': '🖼', 'el-text': '📝', 'el-head': '👤', 'el-bar': '▬', 'el-xp': '❇', 'el-nameplate': '⬜', 'prop-general': '⚙️', 'prop-position': '📍', 'prop-display': '🎨', 'prop-visibility': '👁️', 'el-groups': '📁', 'grid': '⊞', 'namespace': '📁', 'widgets': '🎮', 'save-load': '💾', 'export': '📦', 'shortcuts': '⌨️', 'tips': '💡', 'tutorials': '🎬', 'faq': '❓', 'dlg-overview': '💬', 'dlg-pages': '📄', 'dlg-themes': '🎨', 'dlg-export': '📦' };
+            const labels = { 'overview': 'Overview', 'interface': 'Interface Layout', 'el-image': 'Image Element', 'el-text': 'Scoreboard Text', 'el-head': 'Player Head', 'el-bar': 'Status Bar', 'el-xp': 'XP Level Label', 'el-nameplate': 'Nameplate', 'prop-general': 'General Properties', 'prop-position': 'Position Properties', 'prop-display': 'Display Properties', 'prop-visibility': 'Visibility Conditions', 'el-groups': 'Element Groups', 'grid': 'Grid System', 'namespace': 'Namespace', 'widgets': 'Widgets Upload', 'save-load': 'Save & Load Projects', 'export': 'Export', 'shortcuts': 'Keyboard Shortcuts', 'tips': 'Tips & Tricks', 'tutorials': 'Video Tutorials', 'faq': 'FAQ', 'dlg-overview': 'DLG Overview', 'dlg-pages': 'Pages & Choices', 'dlg-themes': 'Themes & Examples', 'dlg-export': 'DLG Export' };
             for (const [group, ids] of Object.entries(groups)) {
                 html += `<div class="sidebar-group"><div class="sidebar-title">${group}</div>`;
                 ids.forEach(id => {
