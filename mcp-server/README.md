@@ -63,6 +63,16 @@ Add the server to your MCP client configuration (replace `<path-to-KaizerHUD-Stu
 
 `export_plugin_yaml` and `validate_project` run GUI Studio's own exporter and checks (`studio_export.mjs` loads `ui/js/guistudio/gs_model.js` / `gs_export.js`; the app bundles them as `studio_js/`), so the YAML is the same as Export in the app.
 
+### 5. Dialogue Studio (`dlg_*`)
+- `dlg_list_projects`, `dlg_get_project`, `dlg_create_project` (empty or from a bundled example), `dlg_delete_project`, `dlg_open_project`
+- `dlg_list_examples`, `dlg_apply_example` — 6 ready-made dialogue projects (quest giver, shopkeeper, story chain, sci-fi terminal, warlock, fisher), each in a different theme
+- `dlg_set_style` — theme (6 built-in procedural themes), colors, sounds, settings, speaker, namespace, dialogue id
+- `dlg_manage_page` (`add`/`update`/`delete`/`rename`/`reorder` — rename re-points all links automatically), `dlg_manage_answer` (choices with `goto`, `condition` perm/PAPI, `reply`, `sound`, `actions`), `dlg_link_pages` (`goto` chains or choice links)
+- `dlg_validate` — same checks as the Studio export dialog (duplicate ids, broken links, unreachable pages, empty text)
+- `dlg_export` — full bundle zip (KaizerCore `dialogues/<id>.yml` + Bedrock `.mcpack` + Java pack) via Rust codegen; needs the desktop app running, but works for any saved project (no need to open it in the editor)
+
+Dialogue projects live in `dlg_projects/` next to `gui_projects/` (env `KAIZER_DLG_PROJECTS_DIR`). Edits inside the open Dialogue Studio window apply through the same render + autosave path as manual editing, and offline edits write the same JSON files directly.
+
 ### Instructions & Prompts
 - On `initialize` the server sends **instructions** (build → `gui_review_menu` → `studio_capture_preview` → fix; groups for shared conditions, repeat for lists, cooldowns, bars and countdowns; ask before publishing).
 - **Prompts:** `build_menu` (kind, style), `review_menu` (menu_id), `vip_section` (condition).

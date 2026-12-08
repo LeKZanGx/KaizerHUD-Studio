@@ -46,33 +46,51 @@ import {
   uid,
 } from './studio_bridge.mjs';
 import { studioPluginYaml, loadStudio } from './studio_export.mjs';
+import {
+  resolveDlgProjectsDir,
+  newDlgProjectData,
+  normalizeDlgProject,
+  validateDlgProject,
+  loadDlgExamples,
+  normAnswer,
+  applyPageFields,
+  findDlgPage,
+  fixRenamedRefs,
+  DLG_THEMES,
+} from './dlg_bridge.mjs';
 
 const SERVER_INFO = { name: 'kaizer-studio-mcp', version: '2.1.0' };
 const SUPPORTED_PROTOCOLS = ['2025-03-26', '2024-11-05'];
 
 const guiStorage = new ProjectStorage(resolveProjectsDir());
 const hudStorage = new ProjectStorage(resolveHudProjectsDir());
+const dlgStorage = new ProjectStorage(resolveDlgProjectsDir());
 
 // Tracks whether the AI visually inspected the workspace after its latest edit.
 const previewGate = {
   gui: { lastMutatedAt: 0, lastPreviewAt: 0, mutationsSincePreview: 0 },
   hud: { lastMutatedAt: 0, lastPreviewAt: 0, mutationsSincePreview: 0 },
+  dlg: { lastMutatedAt: 0, lastPreviewAt: 0, mutationsSincePreview: 0 },
 };
 
+function gateBucket(ws) {
+  return previewGate[ws] || previewGate.gui;
+}
+
 function markMutated(ws) {
-  const bucket = previewGate[ws === 'hud' ? 'hud' : 'gui'];
+  const bucket = gateBucket(ws);
   bucket.lastMutatedAt = Date.now();
   bucket.mutationsSincePreview += 1;
 }
 
 function markPreviewed(ws) {
-  const bucket = previewGate[ws === 'hud' ? 'hud' : 'gui'];
+  const bucket = gateBucket(ws);
   bucket.lastPreviewAt = Date.now();
   bucket.mutationsSincePreview = 0;
 }
 
 function previewGateStatus(ws, isLive) {
-  const bucket = previewGate[ws === 'hud' ? 'hud' : 'gui'];
+  const bucket = gateBucket(ws);
   const needsVisualCheck = bucket.lastMutatedAt > bucket.lastPreviewAt;
   return {
     verified: !needsVisualCheck,
@@ -106,7 +124,7 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        workspace: { type: 'string', enum: ['hud', 'gui'] },
+        workspace: { type: 'string', enum: ['hud', 'gui', 'dlg'] },
         force: { type: 'boolean', description: 'Switch even if current document has unsaved changes (default true)' },
       },
       required: ['workspace'],
@@ -134,7 +152,7 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        workspace: { type: 'string', enum: ['hud', 'gui'] },
+        workspace: { type: 'string', enum: ['hud', 'gui', 'dlg'] },
         op: { type: 'string', enum: LAYOUT_OPS },
         element_ids: { type: 'array', items: { type: ['string', 'number'] }, description: 'Element IDs to arrange (omitted = current live selection or all in active page/group)' },
         project_id: { type: 'string' },
@@ -822,6 +840,160 @@ const TOOLS = [
       },
     },
   },
+
+  // ── 5. Dialogue Studio Tools (Live when open + Offline fallback) ──
+  {
+    name: 'dlg_list_projects',
+    description: 'List all saved Dialogue Studio projects in the dlg_projects/ folder (plus active project ID when live).',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'dlg_get_project',
+    description: 'Read a Dialogue Studio project (from the live window when active, or from disk by project_id). Returns the full dialogue: pages, choices, theme, colors, sounds, settings.',
+    inputSchema: {
+      type: 'object',
+      properties: { project_id: { type: 'string', description: 'Optional when the live Dialogue Studio window is open' } },
+    },
+  },
+  {
+    name: 'dlg_create_project',
+    description: 'Create a new Dialogue Studio project — empty, or pre-filled from one of the bundled examples (see dlg_list_examples). Opens live in Dialogue Studio when it is active.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Dialogue id (used in game: /kcore dlg start <id>)' },
+        example_index: { type: 'number', description: 'Pre-fill from a bundled example (0-based, see dlg_list_examples)' },
+        open_live: { type: 'boolean', description: 'Default true when live' },
+      },
+    },
+  },
+  {
+    name: 'dlg_delete_project',
+    description: 'Delete a Dialogue Studio project JSON file by project_id.',
+    inputSchema: {
+      type: 'object',
+      properties: { project_id: { type: 'string' } },
+      required: ['project_id'],
+    },
+  },
+  {
+    name: 'dlg_open_project',
+    description: 'Load a saved Dialogue Studio project into the running desktop window for live editing (switches to the dlg workspace if needed).',
+    inputSchema: {
+      type: 'object',
+      properties: { project_id: { type: 'string' } },
+      required: ['project_id'],
+    },
+  },
+  {
+    name: 'dlg_list_examples',
+    description: 'List the bundled ready-made example dialogues (royal quest, shopkeeper, story chain, sci-fi terminal, warlock, fisher) with their page counts and feature notes.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'dlg_apply_example',
+    description: 'Replace the current dialogue with one of the bundled examples as a NEW project (the previous project is preserved). Great starting point for a custom NPC dialogue.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        index: { type: 'number' },
+        name: { type: 'string', description: 'Example name instead of index (exact match)' },
+      },
+    },
+  },
+  {
+    name: 'dlg_set_style',
+    description: 'Set dialogue-wide style: theme (royal_kingdom, warm_parchment, emerald_grove, cyber_neon, void_arcane, frost_citadel), colors, sounds, settings (typing speed, freeze, prevent exit/skip), speaker name, namespace, or dialogue id.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: 'Optional when Dialogue Studio is open live' },
+        theme: { type: 'string', enum: ['royal_kingdom', 'warm_parchment', 'emerald_grove', 'cyber_neon', 'void_arcane', 'frost_citadel'] },
+        colors: { type: 'object', description: '{ name, dialogue, answer, selected } hex colors like #ffea9f' },
+        settings: { type: 'object', description: '{ typingSpeed, range, effect: freeze|none, answerNumbers, preventExit, preventSkip, showName, showPortrait, backgroundFog, bedrockMode: hybrid|hud|form }' },
+        sounds: { type: 'object', description: '{ typing, selection, confirm } as "sound.key;volume;pitch"' },
+        speaker: { type: 'string' },
+        namespace: { type: 'string' },
+        dialogue_id: { type: 'string' },
+      },
+    },
+  },
+  {
+    name: 'dlg_manage_page',
+    description: 'Add, update, delete, rename or reorder a dialogue page. Lines support hex colors (&#RRGGBB) and legacy &0-&f codes; actions support console:/player:/message:/sound:/menu: prefixes; long text auto-splits into parts in game.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['add', 'update', 'delete', 'rename', 'reorder'] },
+        project_id: { type: 'string', description: 'Optional when Dialogue Studio is open live' },
+        page_id: { type: 'string' },
+        new_id: { type: 'string', description: 'rename: the new page id (all links are re-pointed automatically)' },
+        index: { type: 'number', description: 'add/reorder: position in the page list (0-based)' },
+        page: {
+          type: 'object',
+          description: 'add/update fields: { id, speaker, lines: string[], goto, preActions: string[], postActions: string[], exitActions: string[], answers: [{ id, text, goto, condition, reply: string[], sound, actions: string[] }] }',
+        },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'dlg_manage_answer',
+    description: 'Add, update or delete a player choice on a dialogue page. Choices support goto (target page), condition (perm:node or PAPI expression like %player_level% >= 10), reply (NPC answer without leaving the page), sound and actions.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['add', 'update', 'delete'] },
+        project_id: { type: 'string', description: 'Optional when Dialogue Studio is open live' },
+        page_id: { type: 'string' },
+        answer_id: { type: 'string' },
+        answer_index: { type: 'number', description: '0-based position alternative to answer_id' },
+        answer: {
+          type: 'object',
+          description: '{ id, text, goto, condition, reply: string[], sound, actions: string[] }',
+        },
+      },
+      required: ['action', 'page_id'],
+    },
+  },
+  {
+    name: 'dlg_link_pages',
+    description: 'Link two dialogue pages: mode "goto" chains pages automatically (no choices), mode "choice" points one of the page\'s choices at the target page (creates the choice when missing).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: 'Optional when Dialogue Studio is open live' },
+        from: { type: 'string' },
+        to: { type: 'string' },
+        mode: { type: 'string', enum: ['goto', 'choice'] },
+        choice_index: { type: 'number', description: 'choice mode: 0-based choice position (creates a new choice when omitted)' },
+        choice_label: { type: 'string' },
+      },
+      required: ['from', 'to'],
+    },
+  },
+  {
+    name: 'dlg_validate',
+    description: 'Validate a dialogue project: missing dialogue/page ids, duplicate page ids, broken links, unreachable pages, empty text — same checks as the Studio export dialog.',
+    inputSchema: {
+      type: 'object',
+      properties: { project_id: { type: 'string', description: 'Optional when Dialogue Studio is open live' } },
+    },
+  },
+  {
+    name: 'dlg_export',
+    description: 'Export the dialogue bundle zip (KaizerCore dialogues/<id>.yml + Bedrock .mcpack + Java resource pack) to an output path. Requires the running desktop app (Rust codegen); the dialogue does NOT need to be open in the editor — pass project_id to export any saved project.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: 'Optional when Dialogue Studio is open live' },
+        output_path: { type: 'string', description: 'Where to write the .zip (e.g. C:/server/KaizerDialogue_bundle.zip)' },
+        pack_host: { type: 'string', enum: ['craftengine', 'itemsadder', 'nexo', 'oraxen', 'zip'] },
+        geyser_platform: { type: 'string', enum: ['spigot', 'velocity', 'bungeecord', 'fabric', 'standalone'] },
+      },
+      required: ['output_path'],
+    },
+  },
 ];
 
 const SERVER_INSTRUCTIONS = `KaizerHUD Studio MCP v2.1: build professional Minecraft menus (GUI Studio: Java 3D hologram + Bedrock form from one design) and HUDs.
@@ -947,6 +1119,7 @@ const SCHEMA_DOC = `# KaizerHUD Studio Unified MCP v2.0 Schema
 ## Storage Locations
 - HUD projects: \`${resolveHudProjectsDir()}\` (env \`KAIZER_HUD_PROJECTS_DIR\`)
 - GUI projects: \`${resolveProjectsDir()}\` (env \`KAIZER_GUI_PROJECTS_DIR\`)
+- Dialogue projects: \`${resolveDlgProjectsDir()}\` (env \`KAIZER_DLG_PROJECTS_DIR\`) — dlg_* tools edit offline files or live through the bridge; dlg_export needs the app open
 - Custom plugin assets cache: \`${resolveCustomAssetsDir()}\` (env \`KAIZER_CUSTOM_ASSETS_DIR\`)
 `;
 
@@ -1006,6 +1179,26 @@ function loadGuiNormalized(projectId) {
   const rec = guiStorage.getProject(projectId);
   const data = normalizeProject(rec.data);
   return { rec, data };
+}
+
+function loadDlgNormalized(projectId) {
+  if (!projectId) throw new Error('project_id is required when Dialogue Studio is not open');
+  const rec = dlgStorage.getProject(projectId);
+  const data = normalizeDlgProject(rec.data);
+  return { rec, data };
+}
+
+async function resolveDlgLiveContext(args) {
+  const st = await getLiveStatus();
+  if (!st.live || st.workspace !== 'dlg') return null;
+  const cur = await callLive('studio.status', {});
+  if (args?.project_id && cur.projectId && args.project_id !== cur.projectId) {
+    return null;
+  }
+  if (args?.project_id && !cur.projectId) {
+    return null;
+  }
+  return cur;
 }
 
 function findMenu(data, menuId) {
@@ -1228,6 +1421,7 @@ async function handleToolCall(name, args = {}) {
           message: 'KaizerHUD Studio desktop app is not open; offline project storage mode active.',
           hudProjectsDir: hudStorage.dir,
           guiProjectsDir: guiStorage.dir,
+          dlgProjectsDir: dlgStorage.dir,
         };
       }
       const liveDetails = await callLive('studio.status', {});
@@ -2189,6 +2383,315 @@ async function handleToolCall(name, args = {}) {
           hasModel: !!it.hasModel,
         })),
       };
+    }
+
+    // ──────── 5. Dialogue Studio ────────
+    case 'dlg_list_projects': {
+      const st = await getLiveStatus();
+      const out = { projects: dlgStorage.listProjects(), projectsDir: dlgStorage.dir };
+      if (st.live && st.workspace === 'dlg') {
+        try {
+          const cur = await callLive('studio.status', {});
+          out.activeProjectId = cur.projectId || null;
+        } catch { /* ignore */ }
+      }
+      return out;
+    }
+
+    case 'dlg_get_project': {
+      const liveCtx = await resolveDlgLiveContext(args);
+      if (liveCtx) {
+        const r = await callLive('dlg.get_project', {});
+        return { _id: r._id, name: r.name, data: normalizeDlgProject(r.data), source: 'live' };
+      }
+      const { rec } = loadDlgNormalized(args.project_id);
+      return { _id: rec._id, name: rec.name, data: normalizeDlgProject(rec.data), source: 'disk' };
+    }
+
+    case 'dlg_create_project': {
+      let data;
+      let fromExample = null;
+      if (args.example_index != null) {
+        const ex = loadDlgExamples()[Number(args.example_index)];
+        if (!ex) throw new Error(`No example at index ${args.example_index} (see dlg_list_examples)`);
+        data = JSON.parse(JSON.stringify(ex.project));
+        fromExample = ex.name;
+      } else {
+        data = newDlgProjectData();
+      }
+      if (args.name) data.id = String(args.name).trim().replace(/\s+/g, '_').toLowerCase() || data.id;
+      const rec = dlgStorage.createProject(data.id, normalizeDlgProject(data));
+      let openedLive = false;
+      const st = await getLiveStatus();
+      if (st.live && args.open_live !== false) {
+        try {
+          if (st.workspace !== 'dlg') await callLive('studio.switch_workspace', { workspace: 'dlg', force: true });
+          await callLive('dlg.open_project', { id: rec._id });
+          openedLive = true;
+        } catch { /* opening live is best-effort */ }
+      }
+      markMutated('dlg');
+      return { projectId: rec._id, name: rec.name, dialogueId: data.id, pages: data.pages.length, fromExample, openedLive };
+    }
+
+    case 'dlg_delete_project':
+      return dlgStorage.deleteProject(args.project_id);
+
+    case 'dlg_open_project': {
+      const st = await getLiveStatus();
+      if (!st.live) throw new Error('KaizerHUD Studio must be open to load a dialogue project live');
+      dlgStorage.getProject(args.project_id); // verify it exists first
+      if (st.workspace !== 'dlg') await callLive('studio.switch_workspace', { workspace: 'dlg', force: true });
+      return await callLive('dlg.open_project', { id: args.project_id });
+    }
+
+    case 'dlg_list_examples': {
+      return {
+        examples: loadDlgExamples().map((e, i) => ({
+          index: i,
+          name: e.name,
+          desc: e.desc,
+          features: e.features,
+          theme: e.project?.theme,
+          pages: e.project?.pages?.length ?? 0,
+        })),
+      };
+    }
+
+    case 'dlg_apply_example': {
+      const examples = loadDlgExamples();
+      let idx = -1;
+      if (args.index != null) idx = Number(args.index);
+      else if (args.name) idx = examples.findIndex((e) => String(e.name).toLowerCase() === String(args.name).toLowerCase());
+      if (idx < 0 || !examples[idx]) throw new Error('Example not found (pass index or name — see dlg_list_examples)');
+      const liveCtx = await resolveDlgLiveContext({});
+      if (liveCtx) {
+        markMutated('dlg');
+        return await callLive('dlg.apply_example', { index: idx });
+      }
+      const data = JSON.parse(JSON.stringify(examples[idx].project));
+      const rec = dlgStorage.createProject(data.id, normalizeDlgProject(data));
+      markMutated('dlg');
+      return { applied: examples[idx].name, projectId: rec._id, pages: data.pages.length, note: 'Created as a new project on disk (Studio not open on a dialogue).' };
+    }
+
+    case 'dlg_set_style': {
+      markMutated('dlg');
+      const liveCtx = await resolveDlgLiveContext(args);
+      if (liveCtx) return await callLive('dlg.set_style', args);
+      const { rec, data } = loadDlgNormalized(args.project_id);
+      const changed = [];
+      if (args.theme) {
+        if (!DLG_THEMES.includes(args.theme)) throw new Error(`Unknown theme: ${args.theme} (${DLG_THEMES.join(', ')})`);
+        data.theme = args.theme;
+        if (!(data.customTextures && data.customTextures.avatar)) data.avatarId = data.theme;
+        changed.push(`theme=${data.theme}`);
+      }
+      if (args.colors && typeof args.colors === 'object') {
+        for (const k of ['name', 'dialogue', 'answer', 'selected']) {
+          if (args.colors[k]) { data.colors[k] = String(args.colors[k]); changed.push(`color.${k}`); }
+        }
+      }
+      if (args.settings && typeof args.settings === 'object') {
+        for (const [k, v] of Object.entries(args.settings)) {
+          if (k in data.settings) { data.settings[k] = v; changed.push(`setting.${k}`); }
+        }
+      }
+      if (args.sounds && typeof args.sounds === 'object') {
+        for (const k of ['typing', 'selection', 'confirm']) {
+          if (args.sounds[k] !== undefined) { data.sounds[k] = String(args.sounds[k]); changed.push(`sound.${k}`); }
+        }
+      }
+      if (args.speaker !== undefined) { data.speaker = String(args.speaker); changed.push('speaker'); }
+      if (args.namespace !== undefined) { data.namespace = String(args.namespace); changed.push('namespace'); }
+      if (args.dialogue_id !== undefined) { data.id = String(args.dialogue_id); changed.push('id'); }
+      dlgStorage.updateProject(rec._id, data.id, data);
+      return { changed, projectId: rec._id };
+    }
+
+    case 'dlg_manage_page': {
+      markMutated('dlg');
+      const liveCtx = await resolveDlgLiveContext(args);
+      if (liveCtx) {
+        return await callLive('dlg.manage_page', {
+          action: args.action,
+          pageId: args.page_id,
+          newId: args.new_id,
+          index: args.index,
+          page: args.page,
+        });
+      }
+      const { rec, data } = loadDlgNormalized(args.project_id);
+      const act = String(args.action || '');
+      let result;
+      if (act === 'add') {
+        const src = args.page || {};
+        const id = String(src.id || args.page_id || `page_${data.pages.length + 1}`).trim().replace(/\s+/g, '_');
+        if (!id) throw new Error('page id is required');
+        if (data.pages.some((p) => p.id === id)) throw new Error(`Page id already exists: ${id}`);
+        const page = { id, speaker: '', lines: ['...'], goto: '', preActions: [], postActions: [], exitActions: [], answers: [] };
+        applyPageFields(page, src);
+        const at = Number.isInteger(args.index) ? Math.max(0, Math.min(data.pages.length, args.index)) : data.pages.length;
+        data.pages.splice(at, 0, page);
+        result = { added: id, index: at };
+      } else if (act === 'update') {
+        const page = findDlgPage(data, String(args.page_id || ''));
+        applyPageFields(page, args.page || {});
+        result = { updated: page.id };
+      } else if (act === 'delete') {
+        const id = String(args.page_id || '');
+        if (data.pages.length <= 1) throw new Error('A dialogue needs at least 1 page');
+        const idx = data.pages.findIndex((p) => p.id === id);
+        if (idx < 0) throw new Error(`Page not found: ${id}`);
+        data.pages.splice(idx, 1);
+        fixRenamedRefs(data, id, '');
+        result = { deleted: id };
+      } else if (act === 'rename') {
+        const page = findDlgPage(data, String(args.page_id || ''));
+        const newId = String(args.new_id || '').trim().replace(/\s+/g, '_');
+        if (!newId) throw new Error('new_id is required');
+        if (data.pages.some((p) => p !== page && p.id === newId)) throw new Error(`Page id already exists: ${newId}`);
+        const oldId = page.id;
+        page.id = newId;
+        fixRenamedRefs(data, oldId, newId);
+        result = { renamed: oldId, to: newId };
+      } else if (act === 'reorder') {
+        const id = String(args.page_id || '');
+        const from = data.pages.findIndex((p) => p.id === id);
+        if (from < 0) throw new Error(`Page not found: ${id}`);
+        const to = Math.max(0, Math.min(data.pages.length - 1, Number(args.index)));
+        const [pg] = data.pages.splice(from, 1);
+        data.pages.splice(to, 0, pg);
+        result = { moved: id, index: to };
+      } else {
+        throw new Error(`Unknown page action: ${act} (add/update/delete/rename/reorder)`);
+      }
+      dlgStorage.updateProject(rec._id, rec.name, data);
+      return { ...result, projectId: rec._id };
+    }
+
+    case 'dlg_manage_answer': {
+      markMutated('dlg');
+      const liveCtx = await resolveDlgLiveContext(args);
+      if (liveCtx) {
+        return await callLive('dlg.manage_answer', {
+          action: args.action,
+          pageId: args.page_id,
+          answerId: args.answer_id,
+          answerIndex: args.answer_index,
+          answer: args.answer,
+        });
+      }
+      const { rec, data } = loadDlgNormalized(args.project_id);
+      const page = findDlgPage(data, String(args.page_id || ''));
+      page.answers = Array.isArray(page.answers) ? page.answers : [];
+      page.goto = '';
+      const act = String(args.action || '');
+      const locate = () => {
+        if (args.answer_id != null) {
+          const i = page.answers.findIndex((a) => String(a.id) === String(args.answer_id));
+          if (i >= 0) return i;
+        }
+        if (Number.isInteger(args.answer_index)) {
+          if (args.answer_index >= 0 && args.answer_index < page.answers.length) return args.answer_index;
+        }
+        throw new Error('Answer not found (pass answer_id or answer_index)');
+      };
+      let result;
+      if (act === 'add') {
+        const a = normAnswer(args.answer || {}, page.answers.length);
+        page.answers.push(a);
+        result = { added: a.id, page: page.id, count: page.answers.length };
+      } else if (act === 'update') {
+        const i = locate();
+        const cur = page.answers[i];
+        const src = args.answer || {};
+        page.answers[i] = normAnswer({
+          ...cur, ...src,
+          reply: src.reply !== undefined ? src.reply : cur.reply,
+          actions: src.actions !== undefined ? src.actions : cur.actions,
+        }, i);
+        result = { updated: page.answers[i].id, page: page.id };
+      } else if (act === 'delete') {
+        const i = locate();
+        const [gone] = page.answers.splice(i, 1);
+        result = { deleted: gone.id, page: page.id, count: page.answers.length };
+      } else {
+        throw new Error(`Unknown answer action: ${act} (add/update/delete)`);
+      }
+      dlgStorage.updateProject(rec._id, rec.name, data);
+      return { ...result, projectId: rec._id };
+    }
+
+    case 'dlg_link_pages': {
+      markMutated('dlg');
+      const liveCtx = await resolveDlgLiveContext(args);
+      if (liveCtx) {
+        return await callLive('dlg.link_pages', {
+          from: args.from,
+          to: args.to,
+          mode: args.mode,
+          choiceIndex: args.choice_index,
+          choiceLabel: args.choice_label,
+        });
+      }
+      const { rec, data } = loadDlgNormalized(args.project_id);
+      const from = findDlgPage(data, String(args.from || ''));
+      findDlgPage(data, String(args.to || ''));
+      const to = String(args.to);
+      const mode = String(args.mode || 'goto');
+      let result;
+      if (mode === 'goto') {
+        from.answers = [];
+        from.goto = to;
+        result = { from: from.id, to, mode };
+      } else if (mode === 'choice') {
+        from.goto = '';
+        let idx = Number.isInteger(args.choice_index) ? args.choice_index : -1;
+        if (idx < 0 || idx >= from.answers.length) {
+          from.answers.push(normAnswer({ text: args.choice_label || to }, from.answers.length));
+          idx = from.answers.length - 1;
+        }
+        from.answers[idx].goto = to;
+        result = { from: from.id, to, mode, choiceIndex: idx };
+      } else {
+        throw new Error('mode must be goto or choice');
+      }
+      dlgStorage.updateProject(rec._id, rec.name, data);
+      return { ...result, projectId: rec._id };
+    }
+
+    case 'dlg_validate': {
+      const liveCtx = await resolveDlgLiveContext(args);
+      const data = liveCtx
+        ? normalizeDlgProject((await callLive('dlg.get_project', {})).data)
+        : loadDlgNormalized(args.project_id).data;
+      const report = validateDlgProject(data);
+      report.previewGate = previewGateStatus('dlg', !!liveCtx);
+      return report;
+    }
+
+    case 'dlg_export': {
+      const st = await getLiveStatus();
+      if (!st.live) throw new Error('dlg_export requires the running desktop app (Rust codegen) — open KaizerHUD Studio first');
+      const liveCtx = await resolveDlgLiveContext(args);
+      const data = liveCtx
+        ? normalizeDlgProject((await callLive('dlg.get_project', {})).data)
+        : loadDlgNormalized(args.project_id).data;
+      const report = validateDlgProject(data);
+      if (report.errors.length) {
+        throw new Error(`Fix these first: ${report.errors.join(' | ')}`);
+      }
+      const ns = data.namespace || 'kzdlg';
+      const payload = {
+        namespace: ns,
+        geyserPlatform: args.geyser_platform || data.geyserPlatform || 'spigot',
+        fileName: `KaizerDialogue_${data.id || 'dialogue'}.zip`,
+        packHost: args.pack_host || data.packHost || 'craftengine',
+        project: data,
+      };
+      const r = await callLive('rust.dlg_export_bundle', { payload, outputPath: args.output_path }, 60000);
+      return { ...r, dialogueId: data.id, namespace: ns, warnings: report.warnings };
     }
 
     default:
