@@ -260,6 +260,8 @@ pub fn run() {
             app.manage(AppState { storage: Mutex::new(storage) });
             // GUI Studio (gui.html) keeps its projects apart from HUD projects
             app.manage(guistudio::GuiState::new(data_dir.join("gui_projects")).map_err(|e| Box::<dyn std::error::Error>::from(e))?);
+            // Dialogue Studio (dialogue.html) projects — without this every dlg_* command fails with "state not managed"
+            app.manage(dialogue::DlgState::new(data_dir.join("dlg_projects")).map_err(|e| Box::<dyn std::error::Error>::from(e))?);
             app.manage(custom_assets::CustomAssetsState::new(data_dir.join("custom_assets")).map_err(|e| Box::<dyn std::error::Error>::from(e))?);
             app.manage(j2b::J2BState::default());
             let bridge = mcp_bridge::start_bridge(app.handle().clone(), data_dir).map_err(|e| Box::<dyn std::error::Error>::from(e))?;

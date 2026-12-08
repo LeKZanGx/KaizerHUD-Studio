@@ -250,7 +250,7 @@ const collapsedAnsKeys = new Set();
     document.body.classList.toggle('is-dirty', !!Doc.dirty);
     document.title = `${id}${Doc.dirty ? ' •' : ''} — Dialogue Studio`;
     const st = $('#dlg-save-state');
-    if (st) st.textContent = (Doc.dirty ? 'Unsaved changes' : (Doc.pid ? 'Saved' : 'Not saved yet')) + (autoSave ? ' · Auto Save' : '');
+    if (st) { st.classList.remove('err'); st.textContent = (Doc.dirty ? 'Unsaved changes' : (Doc.pid ? 'Saved' : 'Not saved yet')) + (autoSave ? ' · Auto Save' : ''); }
     const chk = $('#dlg-autosave-check');
     if (chk) chk.classList.toggle('on', autoSave);
   }
@@ -344,7 +344,13 @@ const collapsedAnsKeys = new Set();
       else if (tab.rev === rev) { tab.dirty = false; renderDlgTabs(); }
       return true;
     };
-    const fail = (e) => { setStatus(`Save failed: ${(e && e.message) || e}`); return false; };
+    const fail = (e) => {
+      const msg = `Save failed: ${(e && e.message) || e}`;
+      setStatus(msg);
+      const st = $('#dlg-save-state');
+      if (st) { st.textContent = msg; st.classList.add('err'); }
+      return false;
+    };
     if (Doc.pid) return Backend.update(Doc.pid, projectName(), data).then(done, fail);
     createPending = true;
     return Backend.create(projectName(), data)
@@ -361,7 +367,22 @@ const collapsedAnsKeys = new Set();
   /** File → Save (Ctrl+S) */
   async function saveProject() {
     finishInPlace();
-    if (!Doc.ready) return false;
+    if (!Doc.ready) { setStatus('Cannot save yet: the editor is still starting — try again in a moment.'); return false; }
+    if (!Doc.pid) {
+      // first save of a never-saved dialogue: confirm the id (like GUI Studio's Save As)
+      const ask = window.kzPrompt || ((m, d) => Promise.resolve(window.prompt(m, d)));
+      const n = await ask('Save dialogue — the dialogue id (used in game: /kcore dlg start <id>)', proj.id || 'dialogue');
+      if (n == null) return false;
+      const id = String(n).trim().replace(/\s+/g, '_');
+      if (!id) return false;
+      if (id !== proj.id) {
+        proj.id = id;
+        Doc.dirty = true;
+        Doc.rev = ++revCounter;
+        syncStyleInputs();
+      }
+      refreshDocUi();
+    }
     const ok = await flushBackendSave();
     if (ok) setStatus(`Saved "${projectName()}"`);
     return ok;

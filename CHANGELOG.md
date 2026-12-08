@@ -22,6 +22,7 @@
   - Closing a tab, the window or switching workspace with unsaved dialogues asks **Save / Don't Save / Cancel**.
   - **File → Auto Save** saves every change by itself. It is **off by default**.
 - **File → Auto Save in HUD and GUI Studio too** (off by default, remembered per studio). When on, a project that is already saved is saved again about 1 s after each change; a new project still waits for Save, which asks for its name.
+- **Fixed: Dialogue Studio never saved in the desktop app** — the backend project store (dlg_projects/) was never registered in the app, so every save silently failed (only the browser preview worked). The first Save of a new dialogue now asks for its id (like GUI Studio's Save As), and save errors stay visible in red in the status bar instead of disappearing silently.
 
 ### ภาษาไทย
 - **pack Bedrock ของ HUD + GUI + DLG ใช้บนเซิร์ฟเดียวกันได้แล้ว**: GUI Studio และ Dialogue Studio เขียนตัวจัดเส้นทางฟอร์มร่วมชุดเดียวกันใน `ui/server_form.json` (`src-tauri/src/kz_form_router.json`; branch `kz_gui_forms` / `kz_dlg_forms` และ stub ที่ไม่ลบของจริง) ก่อนหน้านี้ต่างคนต่างแทน `main_screen_content` เลยมีแค่ pack บนสุดที่หน้าตาถูก **ต้อง export pack ของ GUI และ DLG ใหม่ทั้งคู่** ถ้าทำจาก v1.1.8 หรือเก่ากว่า มี validator และ test คอยเช็คว่าสองฝั่งตรงกัน และ `hud_screen.json` ของ DLG แตะแค่ actionbar ไม่ยุ่งกับของ HUD
@@ -41,6 +42,7 @@
   - ถ้ายังไม่บันทึกแล้วปิดแท็บ ปิดหน้าต่าง หรือสลับ workspace จะถาม **Save / Don't Save / Cancel**
   - **File → Auto Save** บันทึกทุกการแก้ให้อัตโนมัติ **ค่าเริ่มต้นปิด**
 - **HUD และ GUI Studio ก็มี File → Auto Save แล้ว** (ค่าเริ่มต้นปิด แต่ละ studio จำค่าแยกกัน) ถ้าเปิดไว้ โปรเจกต์ที่เคยบันทึกแล้วจะบันทึกเองประมาณ 1 วินาทีหลังแก้ ส่วนโปรเจกต์ใหม่ยังต้องกด Save ครั้งแรกเพื่อตั้งชื่อก่อน
+- **แก้บั๊ก: Dialogue Studio เซฟในแอปไม่ได้เลย** — ตัวเก็บโปรเจกต์ฝั่ง backend (dlg_projects/) ไม่เคยถูกลงทะเบียนในแอป การเซฟทุกครั้งจึงพังเงียบ ๆ (เฉพาะ preview ในเบราว์เซอร์เท่านั้นที่เซฟได้) ตอนนี้การ Save ครั้งแรกของบทสนทนาใหม่จะถาม id ก่อน (เหมือน Save As ของ GUI Studio) และถ้าเซฟพลาดจะแสดงสีแดงค้างไว้ในแถบสถานะ ไม่หายไปเงียบ ๆ อีก
 
 ## v1.1.8 (2026-12-08)
 
