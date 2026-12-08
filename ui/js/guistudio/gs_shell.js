@@ -313,6 +313,7 @@
         'export': exportDialog,
         'to-hud': () => toWorkspace('index.html', 'the HUD editor'),
         'to-j2b': () => toWorkspace('j2b.html', 'J2B Pack Converter'),
+        'to-dlg': () => toWorkspace('dialogue.html', 'Dialogue Studio'),
         'exit': () => appWindow ? appWindow.close() : null,
         'undo': () => E.undo(),
         'redo': () => E.redo(),
@@ -399,6 +400,7 @@
             if (!b) return;
             if (b.dataset.ws === 'hud') toWorkspace('index.html', 'the HUD editor');
             else if (b.dataset.ws === 'j2b') toWorkspace('j2b.html', 'J2B Pack Converter');
+            else if (b.dataset.ws === 'dlg') toWorkspace('dialogue.html', 'Dialogue Studio');
         });
     }
 

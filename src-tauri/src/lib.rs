@@ -1,5 +1,6 @@
 mod codegen;
 mod custom_assets;
+mod dialogue;
 mod export;
 mod guistudio;
 mod j2b;
@@ -323,7 +324,10 @@ pub fn run() {
             j2b::j2b_sync_emoji_batch,
             j2b::j2b_export_zip,
             j2b::j2b_merge_bedrock_packs,
-            j2b::j2b_pack_bbmodels
+            j2b::j2b_pack_bbmodels,
+            dialogue::dialogue_list_themes,
+            dialogue::dialogue_import_lux,
+            dialogue::dialogue_export_bundle
         ])
         .build(tauri::generate_context!())
         .expect("error while building KaizerHUD Studio")

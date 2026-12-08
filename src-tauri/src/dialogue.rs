@@ -1,0 +1,1927 @@
+//! Dialogue Studio backend (`ui/dialogue.html`):
+//! - 5 original procedural RPG UI themes (`royal_kingdom`, `dark_fantasy`, `modern_glass`,
+//!   `cyber_scifi`, `warm_parchment`) rendered cleanly into crisp RGBA PNGs (100% original art).
+//! - LuxDialogues `.yml` importer (`dialogue_import_lux`) converting existing dialogues into
+//!   Dialogue Studio projects.
+//! - Dual Java + Bedrock Hybrid bundle exporter (`dialogue_export_bundle`):
+//!     * `plugins/KaizerCore/dialogues/<id>.yml`
+//!     * `<geyser_packs>/KaizerDialogue_<ns>.mcpack` (Bedrock Hybrid: `hud_screen.json` actionbar
+//!       typewriter RPG box + `server_form.json` transparent-backdrop clickable RPG bottom form)
+//!     * `KaizerDialogue_<ns>_java_pack.zip` (Java resource pack with negative-space font,
+//!       bitmap overlays, and shifted ASCII line fonts)
+
+use base64::Engine;
+use image::{ImageBuffer, Rgba, RgbaImage};
+use indexmap::IndexMap;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use std::io::Write;
+use std::path::PathBuf;
+use tauri_plugin_dialog::DialogExt;
+
+const BASE_ATLAS_PNG: &[u8] = include_bytes!("../assets/bedrockhex_atlas.png");
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThemeInfo {
+    pub id: String,
+    pub name: String,
+    pub accent: String,
+    pub text_color: String,
+    pub name_color: String,
+    pub bg_preview: String,
+    pub portrait_preview: String,
+    pub answer_preview: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DialogueExportPayload {
+    pub namespace: Option<String>,
+    pub geyser_platform: Option<String>,
+    pub file_name: Option<String>,
+    pub project: Value,
+}
+
+pub const BUILTIN_THEMES: &[&str] = &[
+    "royal_kingdom",
+    "dark_fantasy",
+    "modern_glass",
+    "cyber_scifi",
+    "warm_parchment",
+];
+
+struct ThemePalette {
+    id: &'static str,
+    name: &'static str,
+    accent: &'static str,
+    text_color: &'static str,
+    name_color: &'static str,
+    fill_top: [u8; 4],
+    fill_bot: [u8; 4],
+    border_outer: [u8; 4],
+    border_mid: [u8; 4],
+    border_inner: [u8; 4],
+    ornament: [u8; 4],
+    ans_top: [u8; 4],
+    ans_bot: [u8; 4],
+    ans_hover_top: [u8; 4],
+    ans_hover_bot: [u8; 4],
+    chamfer: bool,
+    crown: bool,
+}
+
+fn palette_for(id: &str) -> ThemePalette {
+    match id {
+        "dark_fantasy" => ThemePalette {
+            id: "dark_fantasy",
+            name: "Dark Fantasy",
+            accent: "#a855f7",
+            text_color: "#e9d5ff",
+            name_color: "#f5d0fe",
+            fill_top: [28, 22, 42, 238],
+            fill_bot: [16, 12, 26, 244],
+            border_outer: [12, 8, 20, 255],
+            border_mid: [152, 108, 220, 255],
+            border_inner: [76, 48, 122, 255],
+            ornament: [242, 198, 92, 255],
+            ans_top: [36, 28, 54, 238],
+            ans_bot: [22, 16, 36, 244],
+            ans_hover_top: [74, 48, 118, 246],
+            ans_hover_bot: [48, 30, 82, 250],
+            chamfer: false,
+            crown: false,
+        },
+        "modern_glass" => ThemePalette {
+            id: "modern_glass",
+            name: "Modern Glass",
+            accent: "#38bdf8",
+            text_color: "#f1f5f9",
+            name_color: "#7dd3fc",
+            fill_top: [18, 28, 44, 214],
+            fill_bot: [11, 18, 30, 226],
+            border_outer: [8, 14, 24, 210],
+            border_mid: [56, 189, 248, 235],
+            border_inner: [148, 226, 255, 110],
+            ornament: [125, 211, 252, 255],
+            ans_top: [22, 34, 52, 218],
+            ans_bot: [14, 24, 38, 230],
+            ans_hover_top: [30, 68, 98, 238],
+            ans_hover_bot: [20, 48, 76, 244],
+            chamfer: false,
+            crown: false,
+        },
+        "cyber_scifi" => ThemePalette {
+            id: "cyber_scifi",
+            name: "Cyber Sci-Fi",
+            accent: "#06f7d6",
+            text_color: "#d9fff9",
+            name_color: "#06f7d6",
+            fill_top: [10, 18, 34, 236],
+            fill_bot: [6, 10, 22, 244],
+            border_outer: [4, 8, 16, 255],
+            border_mid: [6, 247, 214, 255],
+            border_inner: [244, 63, 142, 220],
+            ornament: [244, 63, 142, 255],
+            ans_top: [14, 24, 44, 238],
+            ans_bot: [8, 14, 28, 245],
+            ans_hover_top: [16, 74, 88, 246],
+            ans_hover_bot: [12, 46, 62, 250],
+            chamfer: true,
+            crown: false,
+        },
+        "warm_parchment" => ThemePalette {
+            id: "warm_parchment",
+            name: "Warm Parchment",
+            accent: "#d97706",
+            text_color: "#3f2e1d",
+            name_color: "#fef3c7",
+            fill_top: [242, 229, 198, 246],
+            fill_bot: [226, 206, 168, 250],
+            border_outer: [58, 36, 18, 255],
+            border_mid: [138, 88, 42, 255],
+            border_inner: [196, 154, 96, 255],
+            ornament: [184, 52, 42, 255],
+            ans_top: [238, 223, 189, 244],
+            ans_bot: [220, 198, 158, 248],
+            ans_hover_top: [252, 238, 196, 252],
+            ans_hover_bot: [236, 214, 158, 255],
+            chamfer: false,
+            crown: false,
+        },
+        _ => ThemePalette {
+            id: "royal_kingdom",
+            name: "Royal Kingdom",
+            accent: "#f5c542",
+            text_color: "#fff5d6",
+            name_color: "#ffea9f",
+            fill_top: [194, 72, 58, 244],
+            fill_bot: [148, 44, 38, 248],
+            border_outer: [42, 16, 14, 255],
+            border_mid: [236, 186, 78, 255],
+            border_inner: [166, 98, 36, 255],
+            ornament: [255, 228, 128, 255],
+            ans_top: [168, 56, 46, 242],
+            ans_bot: [128, 36, 32, 248],
+            ans_hover_top: [212, 88, 62, 250],
+            ans_hover_bot: [168, 56, 42, 255],
+            chamfer: false,
+            crown: true,
+        },
+    }
+}
+
+fn lerp_u8(a: u8, b: u8, t: f32) -> u8 {
+    (a as f32 + (b as f32 - a as f32) * t)
+        .round()
+        .clamp(0.0, 255.0) as u8
+}
+
+fn encode_png(img: &RgbaImage) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    let enc = image::codecs::png::PngEncoder::new(&mut out);
+    image::ImageEncoder::write_image(
+        enc,
+        img.as_raw(),
+        img.width(),
+        img.height(),
+        image::ExtendedColorType::Rgba8,
+    )
+    .map_err(|e| format!("PNG encode failed: {}", e))?;
+    Ok(out)
+}
+
+fn draw_panel(
+    w: u32,
+    h: u32,
+    pal: &ThemePalette,
+    top_col: [u8; 4],
+    bot_col: [u8; 4],
+    with_crown: bool,
+) -> RgbaImage {
+    let mut img = ImageBuffer::from_pixel(w, h, Rgba([0, 0, 0, 0]));
+    let top_pad: u32 = if with_crown { 5 } else { 0 };
+    let bh = h.saturating_sub(top_pad);
+
+    for y in 0..bh {
+        let py = y + top_pad;
+        let t = if bh <= 1 { 0.0 } else { y as f32 / (bh - 1) as f32 };
+        let fill = Rgba([
+            lerp_u8(top_col[0], bot_col[0], t),
+            lerp_u8(top_col[1], bot_col[1], t),
+            lerp_u8(top_col[2], bot_col[2], t),
+            lerp_u8(top_col[3], bot_col[3], t),
+        ]);
+        for x in 0..w {
+            let dx = x.min(w - 1 - x);
+            let dy = y.min(bh - 1 - y);
+            if pal.chamfer && (dx + dy) < 4 {
+                continue;
+            }
+            if !pal.chamfer && dx == 0 && dy == 0 {
+                continue;
+            }
+            let px = if (pal.chamfer && (dx + dy) == 4) || dx == 0 || dy == 0 {
+                Rgba(pal.border_outer)
+            } else if (pal.chamfer && (dx + dy) == 5) || dx == 1 || dy == 1 {
+                Rgba(pal.border_mid)
+            } else if (pal.chamfer && (dx + dy) == 6) || dx == 2 || dy == 2 {
+                Rgba(pal.border_inner)
+            } else {
+                fill
+            };
+            img.put_pixel(x, py, px);
+        }
+    }
+
+    // Corner rivets / pixel ornaments
+    if w >= 24 && bh >= 20 {
+        let orn = Rgba(pal.ornament);
+        let out = Rgba(pal.border_outer);
+        for &(cx, cy) in &[
+            (2u32, top_pad + 2),
+            (w - 3, top_pad + 2),
+            (2, h - 3),
+            (w - 3, h - 3),
+        ] {
+            if cx < w && cy < h {
+                img.put_pixel(cx, cy, orn);
+                if cx + 1 < w && !pal.chamfer {
+                    img.put_pixel(cx, cy, orn);
+                }
+            }
+        }
+        // Small diamond stud at center-top / crown ornament for Royal Kingdom
+        if with_crown && w >= 60 {
+            let mid = w / 2;
+            let crown_rows: &[(i32, i32, bool)] = &[
+                (0, 0, true),
+                (-4, 1, true), (0, 1, true), (4, 1, true),
+                (-5, 2, true), (-4, 2, true), (-2, 2, false), (0, 2, true), (2, 2, false), (4, 2, true), (5, 2, true),
+                (-5, 3, true), (-3, 3, true), (-1, 3, true), (0, 3, true), (1, 3, true), (3, 3, true), (5, 3, true),
+                (-6, 4, false), (-5, 4, true), (-4, 4, true), (-3, 4, true), (-2, 4, true), (-1, 4, true),
+                (0, 4, true), (1, 4, true), (2, 4, true), (3, 4, true), (4, 4, true), (5, 4, true), (6, 4, false),
+                (-6, 5, true), (-5, 5, true), (-4, 5, true), (-3, 5, true), (-2, 5, true), (-1, 5, true),
+                (0, 5, true), (1, 5, true), (2, 5, true), (3, 5, true), (4, 5, true), (5, 5, true), (6, 5, true),
+            ];
+            for &(ox, oy, gold) in crown_rows {
+                let x = (mid as i32 + ox) as u32;
+                let y = oy as u32;
+                if x < w && y < h {
+                    img.put_pixel(x, y, if gold { orn } else { out });
+                }
+            }
+            // Ruby center jewel
+            if mid < w && 4 < h {
+                img.put_pixel(mid, 4, Rgba([225, 48, 62, 255]));
+            }
+        }
+    }
+
+    img
+}
+
+fn draw_fog_png(w: u32, h: u32) -> RgbaImage {
+    ImageBuffer::from_fn(w, h, |_x, y| {
+        let t = (y as f32 / (h.saturating_sub(1).max(1) as f32)).powf(1.5);
+        let a = (t * 175.0).round().clamp(0.0, 210.0) as u8;
+        Rgba([8, 8, 12, a])
+    })
+}
+
+fn draw_arrow_png(pal: &ThemePalette) -> RgbaImage {
+    let mut img = ImageBuffer::from_pixel(10, 10, Rgba([0, 0, 0, 0]));
+    let out = Rgba(pal.border_outer);
+    let fill = Rgba(pal.ornament);
+    let pattern = [
+        "..#.......",
+        "..##......",
+        "..#*#.....",
+        "..#**#....",
+        "..#***#...",
+        "..#***#...",
+        "..#**#....",
+        "..#*#.....",
+        "..##......",
+        "..#.......",
+    ];
+    for (y, row) in pattern.iter().enumerate() {
+        for (x, ch) in row.chars().enumerate() {
+            if ch == '#' {
+                img.put_pixel(x as u32, y as u32, out);
+            } else if ch == '*' {
+                img.put_pixel(x as u32, y as u32, fill);
+            }
+        }
+    }
+    img
+}
+
+fn draw_default_avatar_png(pal: &ThemePalette) -> RgbaImage {
+    // Crisp 24x24 stylized RPG emblem/silhouette placeholder (user can upload any custom NPC portrait)
+    let mut img = ImageBuffer::from_pixel(24, 24, Rgba([0, 0, 0, 0]));
+    let bg_top = pal.fill_top;
+    let bg_bot = pal.fill_bot;
+    for y in 0..24u32 {
+        let t = y as f32 / 23.0;
+        let bg = Rgba([
+            lerp_u8(bg_top[0], bg_bot[0], t),
+            lerp_u8(bg_top[1], bg_bot[1], t),
+            lerp_u8(bg_top[2], bg_bot[2], t),
+            220,
+        ]);
+        for x in 0..24u32 {
+            img.put_pixel(x, y, bg);
+        }
+    }
+    let gold = Rgba(pal.ornament);
+    let shade = Rgba(pal.border_mid);
+    let out = Rgba(pal.border_outer);
+    // Simple pixel bust silhouette (head + shoulders)
+    for y in 5..13u32 {
+        for x in 8..16u32 {
+            let edge = x == 8 || x == 15 || y == 5 || y == 12;
+            img.put_pixel(x, y, if edge { out } else { gold });
+        }
+    }
+    // Eyes
+    img.put_pixel(10, 9, out);
+    img.put_pixel(13, 9, out);
+    // Shoulders
+    for y in 14..22u32 {
+        for x in 5..19u32 {
+            if y == 14 && (x == 5 || x == 18) {
+                continue;
+            }
+            let edge = x == 5 || x == 18 || y == 14 || y == 21;
+            img.put_pixel(x, y, if edge { out } else { shade });
+        }
+    }
+    img
+}
+
+struct ThemeAssets {
+    dialogue_bg: Vec<u8>,
+    portrait_frame: Vec<u8>,
+    default_avatar: Vec<u8>,
+    nameplate: Vec<u8>,
+    answer_bg: Vec<u8>,
+    answer_hover: Vec<u8>,
+    arrow: Vec<u8>,
+    fog: Vec<u8>,
+}
+
+fn generate_theme_assets(theme_id: &str) -> Result<ThemeAssets, String> {
+    let pal = palette_for(theme_id);
+    Ok(ThemeAssets {
+        dialogue_bg: encode_png(&draw_panel(220, 68, &pal, pal.fill_top, pal.fill_bot, pal.crown))?,
+        portrait_frame: encode_png(&draw_panel(36, 36, &pal, pal.fill_top, pal.fill_bot, false))?,
+        default_avatar: encode_png(&draw_default_avatar_png(&pal))?,
+        nameplate: encode_png(&draw_panel(92, 16, &pal, pal.ans_top, pal.ans_bot, false))?,
+        answer_bg: encode_png(&draw_panel(144, 22, &pal, pal.ans_top, pal.ans_bot, false))?,
+        answer_hover: encode_png(&draw_panel(
+            144,
+            22,
+            &pal,
+            pal.ans_hover_top,
+            pal.ans_hover_bot,
+            false,
+        ))?,
+        arrow: encode_png(&draw_arrow_png(&pal))?,
+        fog: encode_png(&draw_fog_png(64, 64))?,
+    })
+}
+
+fn decode_data_url_png(raw: &str) -> Option<Vec<u8>> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    let b64 = s.strip_prefix("data:image/png;base64,").unwrap_or(s);
+    base64::engine::general_purpose::STANDARD.decode(b64).ok()
+}
+
+fn safe_id(s: &str, fallback: &str) -> String {
+    let out: String = s
+        .trim()
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let trimmed = out.trim_matches('_').to_string();
+    if trimmed.is_empty() {
+        fallback.to_string()
+    } else {
+        trimmed
+    }
+}
+
+fn geyser_pack_dir(platform: &str) -> &'static str {
+    match platform {
+        "velocity" => "plugins/geyser-velocity/packs",
+        "bungeecord" => "plugins/Geyser-BungeeCord/packs",
+        "standalone" => "packs",
+        "fabric" => "config/Geyser-Fabric/packs",
+        "neoforge" => "config/Geyser-NeoForge/packs",
+        "viaproxy" => "plugins/Geyser-ViaProxy/packs",
+        _ => "plugins/Geyser-Spigot/packs",
+    }
+}
+
+/// Extract clean 128x128 white ASCII sheet (`0x20..0x7E`) from bundled `bedrockhex_atlas.png`
+/// so Java dialogue text fonts (`name.json`, `line_0..3.json`) render crisp Minecraft pixels at exact ascents.
+fn build_java_ascii_sheet() -> Result<Vec<u8>, String> {
+    let atlas = image::load_from_memory(BASE_ATLAS_PNG)
+        .map_err(|e| format!("Failed to decode base font atlas: {}", e))?
+        .to_rgba8();
+    let mut sheet = ImageBuffer::from_pixel(128, 64, Rgba([0, 0, 0, 0]));
+    // 6 rows x 16 cols = 96 slots covering 0x20 (' ') .. 0x7F
+    for code in 0x21u32..=0x7Eu32 {
+        let src_idx = (code - 0x21) as u32;
+        let scol = (src_idx % 16) * 16;
+        let srow = (src_idx / 16) * 16;
+
+        let dst_idx = code - 0x20;
+        let dcol = (dst_idx % 16) * 8;
+        let drow = (dst_idx / 16) * 8;
+        for y in 0..8u32 {
+            for x in 0..8u32 {
+                let px = atlas.get_pixel(scol + x * 2, srow + y * 2);
+                if px[3] > 0 {
+                    sheet.put_pixel(dcol + x, drow + y, Rgba([255, 255, 255, 255]));
+                }
+            }
+        }
+    }
+    encode_png(&sheet)
+}
+
+fn build_java_space_provider() -> Value {
+    // Powers-of-two negative & positive advance spaces in PUA U+E100..U+E11F
+    let mut advances = Map::new();
+    let offsets: &[(u32, i32)] = &[
+        (0xE100, -1), (0xE101, -2), (0xE102, -4), (0xE103, -8),
+        (0xE104, -16), (0xE105, -32), (0xE106, -64), (0xE107, -128),
+        (0xE108, -256), (0xE109, -512),
+        (0xE110, 1), (0xE111, 2), (0xE112, 4), (0xE113, 8),
+        (0xE114, 16), (0xE115, 32), (0xE116, 64), (0xE117, 128),
+        (0xE118, 256), (0xE119, 512),
+    ];
+    for &(cp, adv) in offsets {
+        if let Some(ch) = char::from_u32(cp) {
+            advances.insert(ch.to_string(), json!(adv));
+        }
+    }
+    json!({
+        "type": "space",
+        "advances": advances
+    })
+}
+
+fn build_java_line_font_json(ns: &str, ascent: i32) -> Value {
+    let mut rows: Vec<String> = Vec::with_capacity(6);
+    for r in 0..6u32 {
+        let mut s = String::with_capacity(16);
+        for c in 0..16u32 {
+            let cp = 0x20 + r * 16 + c;
+            if cp == 0x20 || cp == 0x7F {
+                s.push('\u{0000}');
+            } else if let Some(ch) = char::from_u32(cp) {
+                s.push(ch);
+            }
+        }
+        rows.push(s);
+    }
+    json!({
+        "providers": [
+            build_java_space_provider(),
+            {
+                "type": "bitmap",
+                "file": format!("{}:dialogue/ascii.png", ns),
+                "ascent": ascent,
+                "height": 8,
+                "chars": rows
+            },
+            {
+                "type": "reference",
+                "id": "minecraft:default"
+            }
+        ]
+    })
+}
+
+fn build_bedrock_hud_screen_json(theme_ids: &[String], avatar_ids: &[String]) -> Value {
+    // Additive hook on `hud_actionbar_text`:
+    // - Normal actionbar renders untouched when `#actionbar_text` does NOT contain "kzdlg|"
+    // - When `#actionbar_text` starts with "kzdlg|", our bottom-center RPG Dialogue Box renders:
+    //     Marker format (fixed-byte header):
+    //       "kzdlg|<2-char themeIdx><1-char flags><2-char avatarIdx>|<24-byte padded speaker>|<body>"
+    //     flags: '1' = show fog + portrait, '2' = portrait only, '3' = fog only, '0' = neither
+    //     Body starts at byte 38 (after 38-byte header).
+
+    let mut bg_controls: Vec<Value> = Vec::new();
+    for (ti, tid) in theme_ids.iter().enumerate() {
+        let tag = format!("kzdlg|{:02}", ti);
+        bg_controls.push(json!({
+            format!("bg_{}@common.empty_panel", tid): {
+                "type": "image",
+                "texture": format!("textures/kzdlg/{}/dialogue_bg", tid),
+                "size": ["100%", "100%"],
+                "layer": 2,
+                "bindings": [
+                    { "binding_name": "#actionbar_text" },
+                    {
+                        "binding_type": "view",
+                        "source_property_name": format!("(not ((#actionbar_text - '{}') = #actionbar_text))", tag),
+                        "target_property_name": "#visible"
+                    }
+                ]
+            }
+        }));
+    }
+
+    let mut portrait_frame_controls: Vec<Value> = Vec::new();
+    for (ti, tid) in theme_ids.iter().enumerate() {
+        let tag = format!("kzdlg|{:02}", ti);
+        portrait_frame_controls.push(json!({
+            format!("pf_{}", tid): {
+                "type": "image",
+                "texture": format!("textures/kzdlg/{}/portrait_frame", tid),
+                "size": ["100%", "100%"],
+                "layer": 5,
+                "bindings": [
+                    { "binding_name": "#actionbar_text" },
+                    {
+                        "binding_type": "view",
+                        "source_property_name": format!("(not ((#actionbar_text - '{}') = #actionbar_text))", tag),
+                        "target_property_name": "#visible"
+                    }
+                ]
+            }
+        }));
+    }
+    for (ai, aid) in avatar_ids.iter().enumerate() {
+        let atag = format!("|a{:02}|", ai);
+        portrait_frame_controls.push(json!({
+            format!("av_{}", aid): {
+                "type": "image",
+                "texture": format!("textures/kzdlg/avatars/{}", aid),
+                "size": [26, 26],
+                "anchor_from": "center",
+                "anchor_to": "center",
+                "layer": 6,
+                "bindings": [
+                    { "binding_name": "#actionbar_text" },
+                    {
+                        "binding_type": "view",
+                        "source_property_name": format!("(not ((#actionbar_text - '{}') = #actionbar_text))", atag),
+                        "target_property_name": "#visible"
+                    }
+                ]
+            }
+        }));
+    }
+
+    let mut nameplate_controls: Vec<Value> = Vec::new();
+    for (ti, tid) in theme_ids.iter().enumerate() {
+        let tag = format!("kzdlg|{:02}", ti);
+        nameplate_controls.push(json!({
+            format!("np_{}", tid): {
+                "type": "image",
+                "texture": format!("textures/kzdlg/{}/nameplate", tid),
+                "size": ["100%", "100%"],
+                "layer": 6,
+                "bindings": [
+                    { "binding_name": "#actionbar_text" },
+                    {
+                        "binding_type": "view",
+                        "source_property_name": format!("(not ((#actionbar_text - '{}') = #actionbar_text))", tag),
+                        "target_property_name": "#visible"
+                    }
+                ]
+            }
+        }));
+    }
+    nameplate_controls.push(json!({
+        "speaker_label": {
+            "type": "label",
+            "anchor_from": "center",
+            "anchor_to": "center",
+            "offset": [0, 0],
+            "font_size": "normal",
+            "shadow": true,
+            "layer": 7,
+            "text": "#speaker",
+            "bindings": [
+                { "binding_name": "#actionbar_text" },
+                {
+                    "binding_type": "view",
+                    "source_property_name": "(('%.39s' * #actionbar_text) - ('%.15s' * #actionbar_text))",
+                    "target_property_name": "#speaker"
+                }
+            ]
+        }
+    }));
+
+    json!({
+        "namespace": "hud",
+        "hud_actionbar_text": {
+            "modifications": [
+                {
+                    "array_name": "bindings",
+                    "operation": "insert_back",
+                    "value": [
+                        { "binding_name": "#actionbar_text" },
+                        {
+                            "binding_type": "view",
+                            "source_property_name": "((#actionbar_text - 'kzdlg|') = #actionbar_text)",
+                            "target_property_name": "#visible"
+                        }
+                    ]
+                }
+            ]
+        },
+        "root_panel": {
+            "modifications": [
+                {
+                    "array_name": "controls",
+                    "operation": "insert_back",
+                    "value": [
+                        { "kz_dialogue_hud@hud.kz_dialogue_hud": {} }
+                    ]
+                }
+            ]
+        },
+        "kz_dialogue_hud": {
+            "type": "panel",
+            "size": ["100%", "100%"],
+            "layer": 40,
+            "bindings": [
+                { "binding_name": "#actionbar_text" },
+                {
+                    "binding_type": "view",
+                    "source_property_name": "(not ((#actionbar_text - 'kzdlg|') = #actionbar_text))",
+                    "target_property_name": "#visible"
+                }
+            ],
+            "controls": [
+                {
+                    "fog_vignette": {
+                        "type": "image",
+                        "texture": "textures/kzdlg/fog",
+                        "anchor_from": "bottom_middle",
+                        "anchor_to": "bottom_middle",
+                        "size": ["100%", "55%"],
+                        "layer": 1,
+                        "bindings": [
+                            { "binding_name": "#actionbar_text" },
+                            {
+                                "binding_type": "view",
+                                "source_property_name": "((not ((#actionbar_text - 'f1') = #actionbar_text)) or (not ((#actionbar_text - 'f3') = #actionbar_text)))",
+                                "target_property_name": "#visible"
+                            }
+                        ]
+                    }
+                },
+                {
+                    "box_root": {
+                        "type": "panel",
+                        "anchor_from": "bottom_middle",
+                        "anchor_to": "bottom_middle",
+                        "offset": [0, -34],
+                        "size": [236, 74],
+                        "layer": 2,
+                        "controls": [
+                            {
+                                "box_bg": {
+                                    "type": "panel",
+                                    "size": ["100%", "100%"],
+                                    "controls": bg_controls
+                                }
+                            },
+                            {
+                                "portrait_box": {
+                                    "type": "panel",
+                                    "anchor_from": "top_left",
+                                    "anchor_to": "top_left",
+                                    "offset": [-12, -10],
+                                    "size": [34, 34],
+                                    "layer": 5,
+                                    "bindings": [
+                                        { "binding_name": "#actionbar_text" },
+                                        {
+                                            "binding_type": "view",
+                                            "source_property_name": "((not ((#actionbar_text - 'f1') = #actionbar_text)) or (not ((#actionbar_text - 'f2') = #actionbar_text)))",
+                                            "target_property_name": "#visible"
+                                        }
+                                    ],
+                                    "controls": portrait_frame_controls
+                                }
+                            },
+                            {
+                                "nameplate_box": {
+                                    "type": "panel",
+                                    "anchor_from": "top_left",
+                                    "anchor_to": "top_left",
+                                    "offset": [26, -3],
+                                    "size": [96, 16],
+                                    "layer": 6,
+                                    "controls": nameplate_controls
+                                }
+                            },
+                            {
+                                "body_label": {
+                                    "type": "label",
+                                    "anchor_from": "top_left",
+                                    "anchor_to": "top_left",
+                                    "offset": [16, 18],
+                                    "size": [204, 46],
+                                    "font_size": "normal",
+                                    "shadow": true,
+                                    "layer": 7,
+                                    "text": "#body",
+                                    "bindings": [
+                                        { "binding_name": "#actionbar_text" },
+                                        {
+                                            "binding_type": "view",
+                                            "source_property_name": "(#actionbar_text - ('%.40s' * #actionbar_text))",
+                                            "target_property_name": "#body"
+                                        }
+                                    ]
+                                }
+                            }
+                        ]
+                    }
+                }
+            ]
+        }
+    })
+}
+
+fn build_bedrock_server_form_json(theme_ids: &[String]) -> Value {
+    // Hybrid Choice Screen (transparent backdrop RPG bottom form):
+    // Triggered when SimpleForm title starts with "kzdlg|" (e.g., "kzdlg|00|The King").
+    // Vanilla & GUI Studio forms without "kzdlg|" pass cleanly to `vanilla_long_form`!
+    let mut bg_controls: Vec<Value> = Vec::new();
+    for (ti, tid) in theme_ids.iter().enumerate() {
+        let tag = format!("kzdlg|{:02}|", ti);
+        bg_controls.push(json!({
+            format!("sf_bg_{}", tid): {
+                "type": "image",
+                "texture": format!("textures/kzdlg/{}/dialogue_bg", tid),
+                "size": ["100%", "100%"],
+                "layer": 2,
+                "bindings": [
+                    { "binding_name": "#title_text" },
+                    {
+                        "binding_type": "view",
+                        "source_property_name": format!("(not ((#title_text - '{}') = #title_text))", tag),
+                        "target_property_name": "#visible"
+                    }
+                ]
+            }
+        }));
+    }
+
+    let mut np_controls: Vec<Value> = Vec::new();
+    for (ti, tid) in theme_ids.iter().enumerate() {
+        let tag = format!("kzdlg|{:02}|", ti);
+        np_controls.push(json!({
+            format!("sf_np_{}", tid): {
+                "type": "image",
+                "texture": format!("textures/kzdlg/{}/nameplate", tid),
+                "size": ["100%", "100%"],
+                "layer": 6,
+                "bindings": [
+                    { "binding_name": "#title_text" },
+                    {
+                        "binding_type": "view",
+                        "source_property_name": format!("(not ((#title_text - '{}') = #title_text))", tag),
+                        "target_property_name": "#visible"
+                    }
+                ]
+            }
+        }));
+    }
+    np_controls.push(json!({
+        "sf_speaker_label": {
+            "type": "label",
+            "anchor_from": "center",
+            "anchor_to": "center",
+            "font_size": "normal",
+            "shadow": true,
+            "layer": 7,
+            "text": "#speaker",
+            "bindings": [
+                { "binding_name": "#title_text" },
+                {
+                    "binding_type": "view",
+                    "source_property_name": "(#title_text - ('%.9s' * #title_text))",
+                    "target_property_name": "#speaker"
+                }
+            ]
+        }
+    }));
+
+    let dialogue_box = json!({
+        "type": "panel",
+        "anchor_from": "bottom_left",
+        "anchor_to": "bottom_left",
+        "size": [216, 76],
+        "controls": [
+            { "bg_layer": { "type": "panel", "size": ["100%", "100%"], "controls": bg_controls } },
+            {
+                "nameplate_box": {
+                    "type": "panel",
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [12, -5],
+                    "size": [104, 16],
+                    "layer": 6,
+                    "controls": np_controls
+                }
+            },
+            {
+                "dialogue_text": {
+                    "type": "label",
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [14, 16],
+                    "size": [188, 52],
+                    "font_size": "normal",
+                    "shadow": true,
+                    "layer": 7,
+                    "text": "#form_text",
+                    "bindings": [{ "binding_name": "#form_text" }]
+                }
+            }
+        ]
+    });
+
+    let answers_panel = json!({
+        "type": "stack_panel",
+        "orientation": "vertical",
+        "anchor_from": "bottom_right",
+        "anchor_to": "bottom_right",
+        "offset": [0, -2],
+        "size": [120, "100%c"],
+        "layer": 8,
+        "factory": {
+            "name": "buttons",
+            "control_name": "server_form.kz_dlg_answer_button"
+        },
+        "collection_name": "form_buttons",
+        "bindings": [{
+            "binding_name": "#form_button_length",
+            "binding_name_override": "#collection_length"
+        }]
+    });
+
+    let kz_dialogue_form = json!({
+        "type": "panel",
+        "size": ["100%", "100%"],
+        "layer": 30,
+        "bindings": [
+            { "binding_name": "#title_text" },
+            {
+                "binding_type": "view",
+                "source_property_name": "(not ((#title_text - 'kzdlg|') = #title_text))",
+                "target_property_name": "#visible"
+            }
+        ],
+        "controls": [
+            {
+                "fog_vignette": {
+                    "type": "image",
+                    "texture": "textures/kzdlg/fog",
+                    "anchor_from": "bottom_middle",
+                    "anchor_to": "bottom_middle",
+                    "size": ["100%", "60%"],
+                    "layer": 1
+                }
+            },
+            {
+                "dlg_container": {
+                    "type": "panel",
+                    "anchor_from": "bottom_middle",
+                    "anchor_to": "bottom_middle",
+                    "offset": [0, -14],
+                    "size": [340, 118],
+                    "layer": 2,
+                    "controls": [
+                        { "dialogue_box": dialogue_box },
+                        { "answers_panel": answers_panel }
+                    ]
+                }
+            }
+        ]
+    });
+
+    let answer_btn = json!({
+        "type": "panel",
+        "size": ["100%", 24],
+        "controls": [{
+            "btn@common_buttons.light_text_button": {
+                "size": ["100%", 22],
+                "$pressed_button_name": "button.form_button_click",
+                "$button_text": "#form_button_text",
+                "$button_text_binding_type": "collection",
+                "$button_text_grid_collection_name": "form_buttons",
+                "$button_text_max_size": ["100% - 10px", 18],
+                "bindings": [{
+                    "binding_type": "collection_details",
+                    "binding_collection_name": "form_buttons"
+                }]
+            }
+        }]
+    });
+
+    json!({
+        "namespace": "server_form",
+        "long_form": {
+            "type": "panel",
+            "size": ["100%", "100%"],
+            "controls": [
+                {
+                    "vanilla_wrapper": {
+                        "type": "panel",
+                        "size": ["100%", "100%"],
+                        "bindings": [
+                            { "binding_name": "#title_text" },
+                            {
+                                "binding_type": "view",
+                                "source_property_name": "((#title_text - 'kzdlg|') = #title_text)",
+                                "target_property_name": "#visible"
+                            }
+                        ],
+                        "controls": [{
+                            "main@common_dialogs.main_panel_no_buttons": {
+                                "$title_panel": "common_dialogs.standard_title_label",
+                                "$title_size": ["100% - 14px", 10],
+                                "size": [225, 200],
+                                "$text_name": "#title_text",
+                                "$title_text_binding_type": "none",
+                                "$child_control": "server_form.long_form_panel",
+                                "layer": 2
+                            }
+                        }]
+                    }
+                },
+                { "kz_dialogue_form@server_form.kz_dialogue_form": {} }
+            ]
+        },
+        "kz_dialogue_form": kz_dialogue_form,
+        "kz_dlg_answer_button": answer_btn
+    })
+}
+
+fn yaml_quote(s: &str) -> String {
+    let escaped = s.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("\"{}\"", escaped)
+}
+
+fn dialogue_project_to_yml(project: &Value, ns: &str) -> String {
+    let id = safe_id(
+        project.get("id").and_then(|v| v.as_str()).unwrap_or("dialogue_1"),
+        "dialogue_1",
+    );
+    let theme = safe_id(
+        project.get("theme").and_then(|v| v.as_str()).unwrap_or("royal_kingdom"),
+        "royal_kingdom",
+    );
+    let theme_index = BUILTIN_THEMES.iter().position(|&t| t == theme).unwrap_or(0);
+    let speaker = project.get("speaker").and_then(|v| v.as_str()).unwrap_or("NPC");
+    let avatar_id = safe_id(
+        project.get("avatarId").and_then(|v| v.as_str()).unwrap_or(&theme),
+        &theme,
+    );
+
+    let settings = project.get("settings");
+    let typing_speed = settings
+        .and_then(|s| s.get("typingSpeed"))
+        .and_then(|v| v.as_u64())
+        .unwrap_or(1)
+        .max(1);
+    let range = settings
+        .and_then(|s| s.get("range"))
+        .and_then(|v| v.as_f64())
+        .unwrap_or(4.0);
+    let effect = settings
+        .and_then(|s| s.get("effect"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("slowness");
+    let answer_numbers = settings
+        .and_then(|s| s.get("answerNumbers"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    let prevent_exit = settings
+        .and_then(|s| s.get("preventExit"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let prevent_skip = settings
+        .and_then(|s| s.get("preventSkip"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let show_name = settings
+        .and_then(|s| s.get("showName"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    let show_portrait = settings
+        .and_then(|s| s.get("showPortrait"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    let background_fog = settings
+        .and_then(|s| s.get("backgroundFog"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    let bedrock_mode = settings
+        .and_then(|s| s.get("bedrockMode"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("hybrid");
+
+    let sounds = project.get("sounds");
+    let sound_typing = sounds
+        .and_then(|s| s.get("typing"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("block.note_block.hat;0.45;1.5");
+    let sound_select = sounds
+        .and_then(|s| s.get("selection"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("ui.button.click;0.6;1.3");
+    let sound_confirm = sounds
+        .and_then(|s| s.get("confirm"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("entity.experience_orb.pickup;0.7;1.2");
+
+    let colors = project.get("colors");
+    let pal = palette_for(&theme);
+    let col_name = colors
+        .and_then(|c| c.get("name"))
+        .and_then(|v| v.as_str())
+        .unwrap_or(pal.name_color);
+    let col_dialogue = colors
+        .and_then(|c| c.get("dialogue"))
+        .and_then(|v| v.as_str())
+        .unwrap_or(pal.text_color);
+    let col_answer = colors
+        .and_then(|c| c.get("answer"))
+        .and_then(|v| v.as_str())
+        .unwrap_or(pal.text_color);
+    let col_selected = colors
+        .and_then(|c| c.get("selected"))
+        .and_then(|v| v.as_str())
+        .unwrap_or(pal.accent);
+
+    let mut y = String::new();
+    y.push_str(&format!("# KaizerCore Dialogue — generated by KaizerHUD Studio\n"));
+    y.push_str(&format!("id: {}\n", yaml_quote(&id)));
+    y.push_str(&format!("namespace: {}\n", yaml_quote(ns)));
+    y.push_str(&format!("theme: {}\n", yaml_quote(&theme)));
+    y.push_str(&format!("theme-index: {}\n", theme_index));
+    y.push_str(&format!("speaker: {}\n", yaml_quote(speaker)));
+    y.push_str(&format!("avatar: {}\n", yaml_quote(&avatar_id)));
+    y.push_str("settings:\n");
+    y.push_str(&format!("  typing-speed: {}\n", typing_speed));
+    y.push_str(&format!("  range: {}\n", range));
+    y.push_str(&format!("  effect: {}\n", yaml_quote(effect)));
+    y.push_str(&format!("  answer-numbers: {}\n", answer_numbers));
+    y.push_str(&format!("  prevent-exit: {}\n", prevent_exit));
+    y.push_str(&format!("  prevent-skip: {}\n", prevent_skip));
+    y.push_str(&format!("  character-name: {}\n", show_name));
+    y.push_str(&format!("  character-image: {}\n", show_portrait));
+    y.push_str(&format!("  background-fog: {}\n", background_fog));
+    y.push_str(&format!("  bedrock-mode: {}\n", yaml_quote(bedrock_mode)));
+    y.push_str("sounds:\n");
+    y.push_str(&format!("  typing: {}\n", yaml_quote(sound_typing)));
+    y.push_str(&format!("  selection: {}\n", yaml_quote(sound_select)));
+    y.push_str(&format!("  confirm: {}\n", yaml_quote(sound_confirm)));
+    y.push_str("colors:\n");
+    y.push_str(&format!("  name: {}\n", yaml_quote(col_name)));
+    y.push_str(&format!("  dialogue: {}\n", yaml_quote(col_dialogue)));
+    y.push_str(&format!("  answer: {}\n", yaml_quote(col_answer)));
+    y.push_str(&format!("  selected: {}\n", yaml_quote(col_selected)));
+    y.push_str("pages:\n");
+
+    if let Some(pages) = project.get("pages").and_then(|v| v.as_array()) {
+        for (pi, page) in pages.iter().enumerate() {
+            let pid = page
+                .get("id")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.trim().to_string())
+                .unwrap_or_else(|| format!("page_{}", pi + 1));
+            y.push_str(&format!("  {}:\n", yaml_quote(&pid)));
+            if let Some(sp) = page.get("speaker").and_then(|v| v.as_str()) {
+                if !sp.trim().is_empty() {
+                    y.push_str(&format!("    speaker: {}\n", yaml_quote(sp)));
+                }
+            }
+            y.push_str("    lines:\n");
+            if let Some(lines) = page.get("lines").and_then(|v| v.as_array()) {
+                for l in lines {
+                    if let Some(ls) = l.as_str() {
+                        y.push_str(&format!("      - {}\n", yaml_quote(ls)));
+                    }
+                }
+            }
+            let goto = page.get("goto").and_then(|v| v.as_str()).unwrap_or("");
+            if !goto.is_empty() {
+                y.push_str(&format!("    goto: {}\n", yaml_quote(goto)));
+            }
+            for (json_key, yml_key) in [
+                ("preActions", "pre-actions"),
+                ("postActions", "post-actions"),
+                ("exitActions", "exit-actions"),
+            ] {
+                if let Some(arr) = page.get(json_key).and_then(|v| v.as_array()) {
+                    let clean: Vec<&str> = arr
+                        .iter()
+                        .filter_map(|v| v.as_str())
+                        .filter(|s| !s.trim().is_empty())
+                        .collect();
+                    if !clean.is_empty() {
+                        y.push_str(&format!("    {}:\n", yml_key));
+                        for act in clean {
+                            y.push_str(&format!("      - {}\n", yaml_quote(act)));
+                        }
+                    }
+                }
+            }
+            if let Some(answers) = page.get("answers").and_then(|v| v.as_array()) {
+                if !answers.is_empty() {
+                    y.push_str("    answers:\n");
+                    for (ai, ans) in answers.iter().enumerate() {
+                        let aid = ans
+                            .get("id")
+                            .and_then(|v| v.as_str())
+                            .filter(|s| !s.trim().is_empty())
+                            .map(|s| s.trim().to_string())
+                            .unwrap_or_else(|| format!("{}", ai + 1));
+                        let text = ans.get("text").and_then(|v| v.as_str()).unwrap_or("Continue");
+                        y.push_str(&format!("      {}:\n", yaml_quote(&aid)));
+                        y.push_str(&format!("        text: {}\n", yaml_quote(text)));
+                        let agoto = ans.get("goto").and_then(|v| v.as_str()).unwrap_or("");
+                        if !agoto.is_empty() {
+                            y.push_str(&format!("        goto: {}\n", yaml_quote(agoto)));
+                        }
+                        let cond = ans.get("condition").and_then(|v| v.as_str()).unwrap_or("");
+                        if !cond.is_empty() {
+                            y.push_str(&format!("        condition: {}\n", yaml_quote(cond)));
+                        }
+                        let asound = ans.get("sound").and_then(|v| v.as_str()).unwrap_or("");
+                        if !asound.is_empty() {
+                            y.push_str(&format!("        sound: {}\n", yaml_quote(asound)));
+                        }
+                        if let Some(reply) = ans.get("reply").and_then(|v| v.as_array()) {
+                            let clean: Vec<&str> = reply
+                                .iter()
+                                .filter_map(|v| v.as_str())
+                                .filter(|s| !s.trim().is_empty())
+                                .collect();
+                            if !clean.is_empty() {
+                                y.push_str("        reply:\n");
+                                for r in clean {
+                                    y.push_str(&format!("          - {}\n", yaml_quote(r)));
+                                }
+                            }
+                        }
+                        if let Some(acts) = ans.get("actions").and_then(|v| v.as_array()) {
+                            let clean: Vec<&str> = acts
+                                .iter()
+                                .filter_map(|v| v.as_str())
+                                .filter(|s| !s.trim().is_empty())
+                                .collect();
+                            if !clean.is_empty() {
+                                y.push_str("        actions:\n");
+                                for a in clean {
+                                    y.push_str(&format!("          - {}\n", yaml_quote(a)));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    y
+}
+
+fn zip_map(entries: &IndexMap<String, Vec<u8>>) -> Result<Vec<u8>, String> {
+    let mut buf = Vec::new();
+    {
+        let mut zw = zip::ZipWriter::new(std::io::Cursor::new(&mut buf));
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        for (name, data) in entries {
+            zw.start_file(name, opts)
+                .map_err(|e| format!("zip start {}: {}", name, e))?;
+            zw.write_all(data)
+                .map_err(|e| format!("zip write {}: {}", name, e))?;
+        }
+        zw.finish().map_err(|e| format!("zip finish: {}", e))?;
+    }
+    Ok(buf)
+}
+
+/// Build the complete Dual Java + Bedrock Dialogue bundle bytes in memory (used by Tauri export + unit tests).
+pub fn build_dialogue_bundle_zip(payload: &DialogueExportPayload) -> Result<Vec<u8>, String> {
+    let ns = safe_id(payload.namespace.as_deref().unwrap_or("kzdlg"), "kzdlg");
+    let platform = payload.geyser_platform.as_deref().unwrap_or("spigot");
+    let project = &payload.project;
+    let dlg_id = safe_id(
+        project.get("id").and_then(|v| v.as_str()).unwrap_or("dialogue_1"),
+        "dialogue_1",
+    );
+    let active_theme = safe_id(
+        project.get("theme").and_then(|v| v.as_str()).unwrap_or("royal_kingdom"),
+        "royal_kingdom",
+    );
+
+    let custom_textures = project.get("customTextures");
+    let custom_dialogue_bg = custom_textures
+        .and_then(|c| c.get("dialogueBg"))
+        .and_then(|v| v.as_str())
+        .and_then(decode_data_url_png);
+    let custom_portrait_frame = custom_textures
+        .and_then(|c| c.get("portraitFrame"))
+        .and_then(|v| v.as_str())
+        .and_then(decode_data_url_png);
+    let custom_avatar = custom_textures
+        .and_then(|c| c.get("avatar"))
+        .and_then(|v| v.as_str())
+        .and_then(decode_data_url_png);
+    let custom_nameplate = custom_textures
+        .and_then(|c| c.get("nameplate"))
+        .and_then(|v| v.as_str())
+        .and_then(decode_data_url_png);
+    let custom_answer_bg = custom_textures
+        .and_then(|c| c.get("answerBg"))
+        .and_then(|v| v.as_str())
+        .and_then(decode_data_url_png);
+    let custom_fog = custom_textures
+        .and_then(|c| c.get("fog"))
+        .and_then(|v| v.as_str())
+        .and_then(decode_data_url_png);
+
+    let theme_ids: Vec<String> = BUILTIN_THEMES.iter().map(|s| s.to_string()).collect();
+    let mut avatar_ids: Vec<String> = theme_ids.clone();
+    if custom_avatar.is_some() && !avatar_ids.contains(&dlg_id) {
+        avatar_ids.push(dlg_id.clone());
+    }
+
+    // 1. Build Bedrock `.mcpack`
+    let mut bed: IndexMap<String, Vec<u8>> = IndexMap::new();
+    let hdr_uuid = uuid::Uuid::new_v4();
+    let mod_uuid = uuid::Uuid::new_v4();
+    let manifest = json!({
+        "format_version": 2,
+        "header": {
+            "name": format!("KaizerDialogue ({})", ns),
+            "description": "Hybrid RPG Dialogue UI for KaizerCore (HUD Typewriter + Bottom Choice Form)",
+            "uuid": hdr_uuid.to_string(),
+            "version": [1, 0, 0],
+            "min_engine_version": [1, 20, 0]
+        },
+        "modules": [{
+            "type": "resources",
+            "uuid": mod_uuid.to_string(),
+            "version": [1, 0, 0]
+        }]
+    });
+    bed.insert(
+        "manifest.json".into(),
+        serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?,
+    );
+
+    let mut shared_fog: Option<Vec<u8>> = custom_fog.clone();
+    // Also build Java pack entries at the same time
+    let mut java_pack: IndexMap<String, Vec<u8>> = IndexMap::new();
+    java_pack.insert(
+        "pack.mcmeta".into(),
+        serde_json::to_vec_pretty(&json!({
+            "pack": {
+                "pack_format": 46,
+                "supported_formats": [34, 99],
+                "description": format!("KaizerDialogue ({}) — KaizerHUD Studio", ns)
+            }
+        }))
+        .map_err(|e| e.to_string())?,
+    );
+
+    let mut java_overlay_providers: Vec<Value> = vec![build_java_space_provider()];
+
+    for (ti, tid) in theme_ids.iter().enumerate() {
+        let mut assets = generate_theme_assets(tid)?;
+        if tid == &active_theme {
+            if let Some(ref b) = custom_dialogue_bg {
+                assets.dialogue_bg = b.clone();
+            }
+            if let Some(ref b) = custom_portrait_frame {
+                assets.portrait_frame = b.clone();
+            }
+            if let Some(ref b) = custom_nameplate {
+                assets.nameplate = b.clone();
+            }
+            if let Some(ref b) = custom_answer_bg {
+                assets.answer_bg = b.clone();
+            }
+        }
+        if shared_fog.is_none() {
+            shared_fog = Some(assets.fog.clone());
+        }
+        bed.insert(format!("textures/kzdlg/{}/dialogue_bg.png", tid), assets.dialogue_bg.clone());
+        bed.insert(format!("textures/kzdlg/{}/portrait_frame.png", tid), assets.portrait_frame.clone());
+        bed.insert(format!("textures/kzdlg/{}/nameplate.png", tid), assets.nameplate.clone());
+        bed.insert(format!("textures/kzdlg/{}/answer_bg.png", tid), assets.answer_bg.clone());
+        bed.insert(format!("textures/kzdlg/{}/answer_hover.png", tid), assets.answer_hover.clone());
+        bed.insert(format!("textures/kzdlg/{}/arrow.png", tid), assets.arrow.clone());
+        bed.insert(format!("textures/kzdlg/avatars/{}.png", tid), assets.default_avatar.clone());
+
+        // Java textures + bitmap glyphs in PUA block U+E200 + ti * 16
+        java_pack.insert(
+            format!("assets/{}/textures/dialogue/{}/dialogue_bg.png", ns, tid),
+            assets.dialogue_bg,
+        );
+        java_pack.insert(
+            format!("assets/{}/textures/dialogue/{}/portrait_frame.png", ns, tid),
+            assets.portrait_frame,
+        );
+        java_pack.insert(
+            format!("assets/{}/textures/dialogue/{}/avatar.png", ns, tid),
+            if tid == &active_theme {
+                custom_avatar.clone().unwrap_or(assets.default_avatar)
+            } else {
+                assets.default_avatar
+            },
+        );
+        java_pack.insert(
+            format!("assets/{}/textures/dialogue/{}/nameplate.png", ns, tid),
+            assets.nameplate,
+        );
+        java_pack.insert(
+            format!("assets/{}/textures/dialogue/{}/answer_bg.png", ns, tid),
+            assets.answer_bg,
+        );
+        java_pack.insert(
+            format!("assets/{}/textures/dialogue/{}/arrow.png", ns, tid),
+            assets.arrow,
+        );
+
+        let base_cp = 0xE200u32 + (ti as u32) * 16;
+        let glyphs: &[(u32, &str, i32, i32)] = &[
+            (0, "dialogue_bg", 44, 68),
+            (1, "portrait_frame", 58, 36),
+            (2, "avatar", 52, 26),
+            (3, "nameplate", 46, 16),
+            (4, "answer_bg", 76, 22),
+            (5, "arrow", 0, 10),
+        ];
+        for &(off, gname, ascent, height) in glyphs {
+            if let Some(ch) = char::from_u32(base_cp + off) {
+                java_overlay_providers.push(json!({
+                    "type": "bitmap",
+                    "file": format!("{}:dialogue/{}/{}.png", ns, tid, gname),
+                    "ascent": ascent,
+                    "height": height,
+                    "chars": [ch.to_string()]
+                }));
+            }
+        }
+    }
+
+    if let Some(ref fog_png) = shared_fog {
+        bed.insert("textures/kzdlg/fog.png".into(), fog_png.clone());
+        java_pack.insert(format!("assets/{}/textures/dialogue/fog.png", ns), fog_png.clone());
+        java_overlay_providers.push(json!({
+            "type": "bitmap",
+            "file": format!("{}:dialogue/fog.png", ns),
+            "ascent": 180,
+            "height": 256,
+            "chars": ["\u{E1F0}"]
+        }));
+    }
+    if let Some(ref av) = custom_avatar {
+        bed.insert(format!("textures/kzdlg/avatars/{}.png", dlg_id), av.clone());
+    }
+
+    bed.insert(
+        "ui/hud_screen.json".into(),
+        serde_json::to_vec_pretty(&build_bedrock_hud_screen_json(&theme_ids, &avatar_ids))
+            .map_err(|e| e.to_string())?,
+    );
+    bed.insert(
+        "ui/server_form.json".into(),
+        serde_json::to_vec_pretty(&build_bedrock_server_form_json(&theme_ids))
+            .map_err(|e| e.to_string())?,
+    );
+
+    // Java font sheets (overlay + shifted line_0..3 + name + answer_0..3)
+    java_pack.insert(
+        format!("assets/{}/textures/dialogue/ascii.png", ns),
+        build_java_ascii_sheet()?,
+    );
+    java_pack.insert(
+        format!("assets/{}/font/overlay.json", ns),
+        serde_json::to_vec_pretty(&json!({ "providers": java_overlay_providers }))
+            .map_err(|e| e.to_string())?,
+    );
+    java_pack.insert(
+        format!("assets/{}/font/name.json", ns),
+        serde_json::to_vec_pretty(&build_java_line_font_json(&ns, 41)).map_err(|e| e.to_string())?,
+    );
+    for (li, ascent) in [(0, 26), (1, 16), (2, 6), (3, -4)] {
+        java_pack.insert(
+            format!("assets/{}/font/line_{}.json", ns, li),
+            serde_json::to_vec_pretty(&build_java_line_font_json(&ns, ascent))
+                .map_err(|e| e.to_string())?,
+        );
+    }
+    for (ai, ascent) in [(0, 72), (1, 61), (2, 50), (3, 39)] {
+        java_pack.insert(
+            format!("assets/{}/font/answer_{}.json", ns, ai),
+            serde_json::to_vec_pretty(&build_java_line_font_json(&ns, ascent))
+                .map_err(|e| e.to_string())?,
+        );
+    }
+
+    let bedrock_mcpack_bytes = zip_map(&bed)?;
+    let java_pack_bytes = zip_map(&java_pack)?;
+    let dialogue_yml = dialogue_project_to_yml(project, &ns);
+
+    let readme = format!(
+        "KaizerCore — Dialogue Studio Export ({ns})\r\n\
+         =========================================\r\n\r\n\
+         Contents:\r\n\
+         1. plugins/KaizerCore/dialogues/{dlg_id}.yml\r\n\
+            -> Drop into plugins/KaizerCore/dialogues/ on your Paper / Purpur / Folia server.\r\n\
+         2. {gdir}/KaizerDialogue_{ns}.mcpack\r\n\
+            -> Drop into your Geyser packs folder (restart Geyser so Bedrock downloads the UI pack).\r\n\
+         3. KaizerDialogue_{ns}_java_pack.zip\r\n\
+            -> Merge into your Java Resource Pack (or host via server.properties / CraftEngine / ItemsAdder / Nexo).\r\n\r\n\
+         In-Game Commands:\r\n\
+           /kcore dialogue start {dlg_id} [page] [player]\r\n\
+           /kcore dialogue stop [player]\r\n\
+           /kcore dialogue list\r\n\
+           /kcore dialogue reload\r\n\r\n\
+         Controls:\r\n\
+           - Java: Scroll Hotbar to pick answer, Right-Click/Left-Click to skip or confirm, Sneak to exit.\r\n\
+           - Bedrock (Hybrid): Live RPG Typewriter box on HUD; Right-Click/Tap/Jump to advance, clickable RPG Bottom Form for choices!\r\n",
+        ns = ns,
+        dlg_id = dlg_id,
+        gdir = geyser_pack_dir(platform),
+    );
+
+    let mut bundle: IndexMap<String, Vec<u8>> = IndexMap::new();
+    bundle.insert(
+        format!("plugins/KaizerCore/dialogues/{}.yml", dlg_id),
+        dialogue_yml.into_bytes(),
+    );
+    bundle.insert(
+        format!("{}/KaizerDialogue_{}.mcpack", geyser_pack_dir(platform), ns),
+        bedrock_mcpack_bytes,
+    );
+    bundle.insert(
+        format!("KaizerDialogue_{}_java_pack.zip", ns),
+        java_pack_bytes,
+    );
+    bundle.insert("README_KaizerDialogue.txt".into(), readme.into_bytes());
+
+    zip_map(&bundle)
+}
+
+/// Convert a LuxDialogues action string (e.g. `msg %player_name% hi @console` or `say ok @delay.5`)
+/// into KaizerCore `Actions` syntax (`console:msg %player_name% hi` / `player:say ok`).
+fn convert_lux_action(raw: &str) -> String {
+    let mut s = raw.trim().to_string();
+    let mut is_console = false;
+    if let Some(pos) = s.find("@console") {
+        is_console = true;
+        s = format!("{}{}", &s[..pos], &s[pos + "@console".len()..]).trim().to_string();
+    }
+    // Strip trailing @delay.N tokens cleanly
+    if let Some(pos) = s.find("@delay.") {
+        s = s[..pos].trim().to_string();
+    }
+    if s.starts_with("console:") || s.starts_with("player:") || s.starts_with("message:") || s.starts_with("sound:") {
+        s
+    } else if is_console {
+        format!("console:{}", s)
+    } else {
+        format!("player:{}", s)
+    }
+}
+
+/// Parse a LuxDialogues YAML string into a Dialogue Studio JSON project.
+pub fn parse_lux_dialogue_yaml(yml_text: &str, file_stem: &str) -> Result<Value, String> {
+    let root: serde_yaml::Value =
+        serde_yaml::from_str(yml_text).map_err(|e| format!("Invalid YAML: {}", e))?;
+
+    fn get_map<'a>(parent: &'a serde_yaml::Value, k1: &str, k2: &str) -> Option<&'a serde_yaml::Mapping> {
+        parent
+            .get(k1)
+            .or_else(|| parent.get(k2))
+            .and_then(|v| v.as_mapping())
+    }
+
+    let settings = get_map(&root, "Settings", "settings");
+    let sounds = get_map(&root, "Sounds", "sounds");
+    let colors = get_map(&root, "Colors", "colors");
+    let images = get_map(&root, "Images", "images");
+    let character = get_map(&root, "Character", "character");
+    let pages_map = get_map(&root, "Pages", "pages");
+
+    let speaker = character
+        .and_then(|m| m.get(&serde_yaml::Value::String("name".into())))
+        .and_then(|v| v.as_str())
+        .or_else(|| root.get("speaker").and_then(|v| v.as_str()))
+        .unwrap_or("NPC")
+        .to_string();
+
+    // Auto-detect closest built-in theme from LuxDialogues image names
+    let bg_img = images
+        .and_then(|m| m.get(&serde_yaml::Value::String("dialogue-background".into())))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let theme = if bg_img.contains("kingdom") || file_stem.to_ascii_lowercase().contains("kingdom") {
+        "royal_kingdom"
+    } else if bg_img.contains("dark") || bg_img.contains("shadow") {
+        "dark_fantasy"
+    } else if bg_img.contains("cyber") || bg_img.contains("sci") {
+        "cyber_scifi"
+    } else if bg_img.contains("glass") || bg_img.contains("modern") {
+        "modern_glass"
+    } else {
+        "warm_parchment"
+    };
+
+    let get_bool = |m: Option<&serde_yaml::Mapping>, key: &str, def: bool| -> bool {
+        m.and_then(|mp| mp.get(&serde_yaml::Value::String(key.into())))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(def)
+    };
+    let get_u64 = |m: Option<&serde_yaml::Mapping>, key: &str, def: u64| -> u64 {
+        m.and_then(|mp| mp.get(&serde_yaml::Value::String(key.into())))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(def)
+    };
+    let get_str = |m: Option<&serde_yaml::Mapping>, key: &str, def: &str| -> String {
+        m.and_then(|mp| mp.get(&serde_yaml::Value::String(key.into())))
+            .and_then(|v| v.as_str())
+            .unwrap_or(def)
+            .to_string()
+    };
+
+    let pal = palette_for(theme);
+    let mut pages_out: Vec<Value> = Vec::new();
+    if let Some(pm) = pages_map {
+        for (pk, pv) in pm {
+            let pid = match pk {
+                serde_yaml::Value::String(s) => s.clone(),
+                serde_yaml::Value::Number(n) => n.to_string(),
+                _ => continue,
+            };
+            let Some(pobj) = pv.as_mapping() else { continue };
+            let read_str_list = |key: &str| -> Vec<String> {
+                pobj.get(&serde_yaml::Value::String(key.into()))
+                    .and_then(|v| v.as_sequence())
+                    .map(|seq| {
+                        seq.iter()
+                            .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            let lines = read_str_list("lines");
+            let goto = pobj
+                .get(&serde_yaml::Value::String("goto".into()))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let pre_actions: Vec<String> = read_str_list("pre-actions")
+                .into_iter()
+                .map(|a| convert_lux_action(&a))
+                .collect();
+            let post_actions: Vec<String> = read_str_list("post-actions")
+                .into_iter()
+                .map(|a| convert_lux_action(&a))
+                .collect();
+            let exit_actions: Vec<String> = read_str_list("exit-actions")
+                .into_iter()
+                .map(|a| convert_lux_action(&a))
+                .collect();
+
+            let mut answers_out: Vec<Value> = Vec::new();
+            if let Some(ans_map) = pobj
+                .get(&serde_yaml::Value::String("answers".into()))
+                .and_then(|v| v.as_mapping())
+            {
+                for (ak, av) in ans_map {
+                    let aid = match ak {
+                        serde_yaml::Value::String(s) => s.clone(),
+                        serde_yaml::Value::Number(n) => n.to_string(),
+                        _ => format!("{}", answers_out.len() + 1),
+                    };
+                    let Some(aobj) = av.as_mapping() else { continue };
+                    let text = aobj
+                        .get(&serde_yaml::Value::String("text".into()))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("Option")
+                        .to_string();
+                    let agoto = aobj
+                        .get(&serde_yaml::Value::String("goto".into()))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let cond = aobj
+                        .get(&serde_yaml::Value::String("condition".into()))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let reply: Vec<String> = aobj
+                        .get(&serde_yaml::Value::String("reply".into()))
+                        .and_then(|v| v.as_sequence())
+                        .map(|seq| {
+                            seq.iter()
+                                .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let actions: Vec<String> = aobj
+                        .get(&serde_yaml::Value::String("actions".into()))
+                        .and_then(|v| v.as_sequence())
+                        .map(|seq| {
+                            seq.iter()
+                                .filter_map(|x| x.as_str().map(convert_lux_action))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    answers_out.push(json!({
+                        "id": aid,
+                        "text": text,
+                        "goto": agoto,
+                        "condition": cond,
+                        "reply": reply,
+                        "sound": "entity.experience_orb.pickup;0.7;1.2",
+                        "actions": actions
+                    }));
+                }
+            }
+
+            pages_out.push(json!({
+                "id": pid,
+                "speaker": "",
+                "lines": lines,
+                "goto": goto,
+                "preActions": pre_actions,
+                "postActions": post_actions,
+                "exitActions": exit_actions,
+                "answers": answers_out
+            }));
+        }
+    }
+
+    let _ = sounds;
+    Ok(json!({
+        "id": safe_id(file_stem, "imported_dialogue"),
+        "theme": theme,
+        "speaker": speaker,
+        "avatarId": theme,
+        "settings": {
+            "typingSpeed": get_u64(settings, "typing-speed", 1).max(1),
+            "range": get_u64(settings, "range", 4),
+            "effect": get_str(settings, "effect", "slowness").to_ascii_lowercase(),
+            "answerNumbers": get_bool(settings, "answer-numbers", true),
+            "preventExit": get_bool(settings, "prevent-exit", false),
+            "preventSkip": get_bool(settings, "prevent-skip", false),
+            "showName": get_bool(settings, "character-name", true),
+            "showPortrait": get_bool(settings, "character-image", true),
+            "backgroundFog": get_bool(settings, "background-fog", true),
+            "bedrockMode": "hybrid"
+        },
+        "sounds": {
+            "typing": "block.note_block.hat;0.45;1.5",
+            "selection": "ui.button.click;0.6;1.3",
+            "confirm": "entity.experience_orb.pickup;0.7;1.2"
+        },
+        "colors": {
+            "name": get_str(colors, "name", pal.name_color),
+            "dialogue": get_str(colors, "dialogue", pal.text_color),
+            "answer": get_str(colors, "answer", pal.text_color),
+            "selected": get_str(colors, "selected", pal.accent)
+        },
+        "pages": pages_out
+    }))
+}
+
+#[tauri::command]
+pub fn dialogue_list_themes() -> Result<Vec<ThemeInfo>, String> {
+    let mut out = Vec::with_capacity(BUILTIN_THEMES.len());
+    for &tid in BUILTIN_THEMES {
+        let pal = palette_for(tid);
+        let assets = generate_theme_assets(tid)?;
+        let b64 = |bytes: &[u8]| {
+            format!(
+                "data:image/png;base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(bytes)
+            )
+        };
+        out.push(ThemeInfo {
+            id: pal.id.into(),
+            name: pal.name.into(),
+            accent: pal.accent.into(),
+            text_color: pal.text_color.into(),
+            name_color: pal.name_color.into(),
+            bg_preview: b64(&assets.dialogue_bg),
+            portrait_preview: b64(&assets.portrait_frame),
+            answer_preview: b64(&assets.answer_bg),
+        });
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub async fn dialogue_import_lux(app: tauri::AppHandle) -> Result<Option<Value>, String> {
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("Import LuxDialogues / KaizerCore Dialogue YAML")
+        .add_filter("Dialogue YAML", &["yml", "yaml"])
+        .blocking_pick_file();
+    let Some(fp) = picked else {
+        return Ok(None);
+    };
+    let path: PathBuf = fp
+        .into_path()
+        .map_err(|e| format!("Invalid file path: {}", e))?;
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("imported_dialogue")
+        .to_string();
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| format!("Failed to read {}: {}", path.display(), e))?;
+    let parsed = parse_lux_dialogue_yaml(&text, &stem)?;
+    Ok(Some(parsed))
+}
+
+#[tauri::command]
+pub async fn dialogue_export_bundle(
+    app: tauri::AppHandle,
+    payload: DialogueExportPayload,
+) -> Result<Option<String>, String> {
+    let ns = safe_id(payload.namespace.as_deref().unwrap_or("kzdlg"), "kzdlg");
+    let default_name = payload
+        .file_name
+        .as_deref()
+        .map(|s| {
+            if s.ends_with(".zip") {
+                s.to_string()
+            } else {
+                format!("{}.zip", s)
+            }
+        })
+        .unwrap_or_else(|| format!("KaizerDialogue_{}.zip", ns));
+
+    let save = app
+        .dialog()
+        .file()
+        .set_title("Export Dual Java + Bedrock Dialogue Bundle")
+        .set_file_name(&default_name)
+        .add_filter("ZIP Archive", &["zip"])
+        .blocking_save_file();
+    let Some(fp) = save else {
+        return Ok(None);
+    };
+    let path: PathBuf = fp
+        .into_path()
+        .map_err(|e| format!("Invalid save path: {}", e))?;
+    let bytes = build_dialogue_bundle_zip(&payload)?;
+    std::fs::write(&path, bytes).map_err(|e| format!("Failed to write {}: {}", path.display(), e))?;
+    Ok(Some(path.display().to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generates_all_5_builtin_themes_and_valid_dual_bundle() {
+        let themes = dialogue_list_themes().expect("themes should render");
+        assert_eq!(themes.len(), 5);
+        for t in &themes {
+            assert!(t.bg_preview.starts_with("data:image/png;base64,"));
+        }
+
+        let payload = DialogueExportPayload {
+            namespace: Some("kzdlg".into()),
+            geyser_platform: Some("spigot".into()),
+            file_name: None,
+            project: json!({
+                "id": "kingdom_demo",
+                "theme": "royal_kingdom",
+                "speaker": "The King",
+                "avatarId": "royal_kingdom",
+                "settings": {
+                    "typingSpeed": 1,
+                    "range": 5,
+                    "effect": "slowness",
+                    "answerNumbers": true,
+                    "showName": true,
+                    "showPortrait": true,
+                    "backgroundFog": true,
+                    "bedrockMode": "hybrid"
+                },
+                "pages": [{
+                    "id": "intro",
+                    "lines": ["Welcome to KaizerMC!", "Ready for your quest?"],
+                    "answers": [{
+                        "id": "1",
+                        "text": "Yes, I'm ready!",
+                        "goto": "",
+                        "reply": ["Splendid! Good luck, hero."],
+                        "actions": ["console:say %player_name% accepted the quest!"]
+                    }]
+                }]
+            }),
+        };
+
+        let zip_bytes = build_dialogue_bundle_zip(&payload).expect("bundle build failed");
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(zip_bytes)).unwrap();
+        let mut names = Vec::new();
+        for i in 0..z.len() {
+            names.push(z.by_index(i).unwrap().name().to_string());
+        }
+        assert!(names.contains(&"plugins/KaizerCore/dialogues/kingdom_demo.yml".to_string()));
+        assert!(names.contains(&"plugins/Geyser-Spigot/packs/KaizerDialogue_kzdlg.mcpack".to_string()));
+        assert!(names.contains(&"KaizerDialogue_kzdlg_java_pack.zip".to_string()));
+        assert!(names.contains(&"README_KaizerDialogue.txt".to_string()));
+
+        // Verify nested Bedrock .mcpack has valid JSON UI files
+        let mut mcpack_bytes = Vec::new();
+        std::io::Read::read_to_end(
+            &mut z.by_name("plugins/Geyser-Spigot/packs/KaizerDialogue_kzdlg.mcpack").unwrap(),
+            &mut mcpack_bytes,
+        )
+        .unwrap();
+        let mut mz = zip::ZipArchive::new(std::io::Cursor::new(mcpack_bytes)).unwrap();
+        let mut hud_raw = String::new();
+        std::io::Read::read_to_string(&mut mz.by_name("ui/hud_screen.json").unwrap(), &mut hud_raw).unwrap();
+        let hud_json: Value = serde_json::from_str(&hud_raw).unwrap();
+        assert_eq!(hud_json["namespace"], "hud");
+
+        let mut sf_raw = String::new();
+        std::io::Read::read_to_string(&mut mz.by_name("ui/server_form.json").unwrap(), &mut sf_raw).unwrap();
+        let sf_json: Value = serde_json::from_str(&sf_raw).unwrap();
+        assert_eq!(sf_json["namespace"], "server_form");
+    }
+
+    #[test]
+    fn imports_luxdialogues_yaml_cleanly() {
+        let sample = r#"
+Settings:
+  typing-speed: 2
+  range: 4
+  effect: Freeze
+  character-name: true
+  character-image: true
+  background-fog: true
+Character:
+  name: The King
+Images:
+  dialogue-background: kingdom-dialogue
+Colors:
+  name: '#f2e399'
+  dialogue: '#f2e399'
+Pages:
+  '1a':
+    lines:
+      - 'Hello adventurer!'
+    goto: ''
+    answers:
+      '1':
+        text: 'Accept Quest'
+        goto: ''
+        condition: '%player_level% >= 5'
+        reply:
+          - '#f2e399Good luck!'
+        actions:
+          - 'give %player_name% diamond 1 @console'
+"#;
+        let proj = parse_lux_dialogue_yaml(sample, "kingdom_example").unwrap();
+        assert_eq!(proj["theme"], "royal_kingdom");
+        assert_eq!(proj["speaker"], "The King");
+        assert_eq!(proj["settings"]["effect"], "freeze");
+        assert_eq!(proj["pages"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            proj["pages"][0]["answers"][0]["actions"][0],
+            "console:give %player_name% diamond 1"
+        );
+    }
+}

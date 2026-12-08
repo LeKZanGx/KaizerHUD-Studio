@@ -233,6 +233,70 @@ final class CoreCommand implements TabExecutor {
                             + "\n&7Commands: &f/" + label + " hex <test|status|mode|material|preview|reload>"));
                 }
             }
+            case "dialogue", "dlg" -> {
+                DialogueManager dm = plugin.dialogueManager();
+                if (dm == null) {
+                    sender.sendMessage(Texts.component("&cDialogue system is not initialized."));
+                    return true;
+                }
+                String op = args.length >= 2 ? args[1].toLowerCase(Locale.ROOT) : "list";
+                switch (op) {
+                    case "start", "open", "play" -> {
+                        if (args.length < 3) {
+                            sender.sendMessage(Texts.component("&7Usage: &f/" + label + " dlg start <id> [page] [player]"));
+                            return true;
+                        }
+                        DialogueDef def = dm.get(args[2]);
+                        if (def == null) {
+                            sender.sendMessage(Texts.component("&cDialogue not found: &f" + args[2] + " &7(check plugins/KaizerCore/dialogues/)"));
+                            return true;
+                        }
+                        String pageId = null;
+                        Player target;
+                        if (args.length >= 5) {
+                            pageId = args[3];
+                            target = target(sender, args, 4, admin);
+                        } else if (args.length == 4) {
+                            Player maybePlayer = Bukkit.getPlayerExact(args[3]);
+                            if (maybePlayer != null && def.page(args[3]) == null) {
+                                target = target(sender, args, 3, admin);
+                            } else {
+                                pageId = args[3];
+                                target = target(sender, args, 99, admin);
+                            }
+                        } else {
+                            target = target(sender, args, 99, admin);
+                        }
+                        if (target == null) return true;
+                        if (target == sender && !sender.hasPermission("kaizerui.use")) {
+                            sender.sendMessage(plugin.msg("no-permission"));
+                            return true;
+                        }
+                        if (!dm.startDialogue(target, def.id, pageId)) {
+                            sender.sendMessage(Texts.component("&cCould not start dialogue &f" + def.id + (pageId == null ? "" : " &7(page: &f" + pageId + "&7)")));
+                        }
+                    }
+                    case "stop", "close" -> {
+                        Player target = target(sender, args, 2, admin);
+                        if (target != null) dm.stop(target, true);
+                    }
+                    case "list" -> {
+                        StringBuilder sb = new StringBuilder("&bDialogues &7(" + dm.all().size() + "): ");
+                        for (DialogueDef d : dm.all()) {
+                            sb.append("&f").append(d.id).append(" &8[").append(d.theme).append(", ").append(d.pages.size()).append("p]&7, ");
+                        }
+                        sender.sendMessage(Texts.component(dm.all().isEmpty()
+                                ? "&7No dialogues loaded in &fplugins/KaizerCore/dialogues/&7."
+                                : sb.substring(0, sb.length() - 4)));
+                    }
+                    case "reload" -> {
+                        if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
+                        int count = dm.reload();
+                        sender.sendMessage(Texts.component("&aReloaded &f" + count + "&a dialogue(s) from &fplugins/KaizerCore/dialogues/&a."));
+                    }
+                    default -> sender.sendMessage(Texts.component("&b/" + label + " dlg start <id> [page] [player] &8| &bstop [player] &8| &blist &8| &breload"));
+                }
+            }
             default -> usage(sender, label);
         }
         return true;
@@ -300,6 +364,7 @@ final class CoreCommand implements TabExecutor {
                 + "&b/" + label + " hud [toggle|reload|status] &7— the Bedrock HUD (also /kzbos)\n"
                 + "&b/" + label + " minimap [on|off|status] &7— the map on the Bedrock HUD\n"
                 + "&b/" + label + " hex [test|status|mode|material|preview|reload] &7— Bedrock Hex RGB gradients\n"
+                + "&b/" + label + " dlg <start|stop|list|reload> &7— Interactive RPG Dialogues (Java + Bedrock)\n"
                 + "&b/" + label + " list &7| &b/" + label + " reload\n"
                 + "&b/" + label + " link &7| &b/" + label + " unlink &7| &b/" + label + " live &7— KaizerHUD Studio Live Sync"));
     }
@@ -308,7 +373,19 @@ final class CoreCommand implements TabExecutor {
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         List<String> out = new ArrayList<>();
         if (args.length == 1 && !command.getName().equalsIgnoreCase("kzbos")) {
-            for (String s : List.of("open", "close", "fov", "speed", "hud", "minimap", "trident", "hex", "list", "reload", "link", "unlink", "live")) if (s.startsWith(args[0].toLowerCase(Locale.ROOT))) out.add(s);
+            for (String s : List.of("open", "close", "dlg", "dialogue", "fov", "speed", "hud", "minimap", "trident", "hex", "list", "reload", "link", "unlink", "live")) if (s.startsWith(args[0].toLowerCase(Locale.ROOT))) out.add(s);
+        } else if (args.length == 2 && (args[0].equalsIgnoreCase("dlg") || args[0].equalsIgnoreCase("dialogue"))) {
+            for (String s : List.of("start", "stop", "list", "reload")) if (s.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(s);
+        } else if (args.length == 3 && (args[0].equalsIgnoreCase("dlg") || args[0].equalsIgnoreCase("dialogue")) && args[1].equalsIgnoreCase("start")) {
+            DialogueManager dm = plugin.dialogueManager();
+            if (dm != null) for (DialogueDef d : dm.all()) if (d.id.startsWith(args[2].toLowerCase(Locale.ROOT))) out.add(d.id);
+        } else if (args.length == 3 && (args[0].equalsIgnoreCase("dlg") || args[0].equalsIgnoreCase("dialogue")) && args[1].equalsIgnoreCase("stop")) {
+            if (sender.hasPermission("kaizerui.admin")) for (Player p : Bukkit.getOnlinePlayers()) out.add(p.getName());
+        } else if (args.length == 4 && (args[0].equalsIgnoreCase("dlg") || args[0].equalsIgnoreCase("dialogue")) && args[1].equalsIgnoreCase("start")) {
+            DialogueManager dm = plugin.dialogueManager();
+            DialogueDef d = dm == null ? null : dm.get(args[2]);
+            if (d != null) for (String pid : d.pages.keySet()) if (pid.toLowerCase(Locale.ROOT).startsWith(args[3].toLowerCase(Locale.ROOT))) out.add(pid);
+            if (sender.hasPermission("kaizerui.admin")) for (Player p : Bukkit.getOnlinePlayers()) if (p.getName().toLowerCase(Locale.ROOT).startsWith(args[3].toLowerCase(Locale.ROOT))) out.add(p.getName());
         } else if (args.length == 2 && args[0].equalsIgnoreCase("hex")) {
             for (String s : List.of("test", "status", "mode", "material", "preview", "reload")) if (s.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(s);
         } else if (args.length == 3 && args[0].equalsIgnoreCase("hex") && args[1].equalsIgnoreCase("mode")) {

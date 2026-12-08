@@ -544,6 +544,7 @@
             if (!b) return;
             if (b.dataset.ws === 'hud') window.location.href = 'index.html';
             else if (b.dataset.ws === 'gui') window.location.href = 'gui.html';
+            else if (b.dataset.ws === 'dlg') window.location.href = 'dialogue.html';
         });
 
         function switchMainTab(tab) {
@@ -566,6 +567,7 @@
             else if (cmd.startsWith('tab-')) switchMainTab(cmd.slice(4));
             else if (cmd === 'to-hud') window.location.href = 'index.html';
             else if (cmd === 'to-gui') window.location.href = 'gui.html';
+            else if (cmd === 'to-dlg') window.location.href = 'dialogue.html';
             else if (cmd === 'exit' && appWindow) appWindow.close();
         });
 

@@ -35,13 +35,14 @@
         sw.className = 'ws-switch';
         sw.id = 'ws-switch';
         sw.title = 'Workspace';
-        sw.innerHTML = '<button data-ws="hud" class="active" title="HUD editor">HUD</button><button data-ws="gui" title="GUI Studio — cursor menus for Java + Bedrock">GUI</button><button data-ws="j2b" title="J2B Pack Converter — Java to Bedrock resource packs & Geyser mappings">J2B</button>';
+        sw.innerHTML = '<button data-ws="hud" class="active" title="HUD editor">HUD</button><button data-ws="gui" title="GUI Studio — cursor menus for Java + Bedrock">GUI</button><button data-ws="j2b" title="J2B Pack Converter — Java to Bedrock resource packs & Geyser mappings">J2B</button><button data-ws="dlg" title="Dialogue Studio — Interactive RPG Dialogues for Java + Bedrock">DLG</button>';
         sw.addEventListener('mousedown', e => e.stopPropagation());
         sw.addEventListener('click', e => {
             const b = e.target.closest('[data-ws]');
             if (!b) return;
             if (b.dataset.ws === 'gui') goWorkspace('gui.html', 'GUI Studio');
             else if (b.dataset.ws === 'j2b') goWorkspace('j2b.html', 'J2B Pack Converter');
+            else if (b.dataset.ws === 'dlg') goWorkspace('dialogue.html', 'Dialogue Studio');
         });
         left.appendChild(sw);
 
@@ -65,6 +66,15 @@
                 goWorkspace('j2b.html', 'J2B Pack Converter');
             });
             exitBtn.parentNode.insertBefore(j2bItem, exitBtn);
+
+            const dlgItem = document.createElement('button');
+            dlgItem.setAttribute('data-ws-item-dlg', '');
+            dlgItem.innerHTML = '<span>Switch to Dialogue Studio</span><kbd></kbd>';
+            dlgItem.addEventListener('click', () => {
+                document.querySelectorAll('.menu.open').forEach(m => m.classList.remove('open'));
+                goWorkspace('dialogue.html', 'Dialogue Studio');
+            });
+            exitBtn.parentNode.insertBefore(dlgItem, exitBtn);
         }
     }
 

@@ -56,6 +56,11 @@ final class BedrockMenus {
         }
     }
 
+    /** Send any Cumulus form (used by DialogueManager Hybrid Choice Forms as well as GUI Studio). */
+    boolean sendForm(UUID id, Form form) {
+        return bridge != null && id != null && form != null && bridge.send(id, form);
+    }
+
     /** Sends the menu as a form. Any thread is fine; results come back on the player's thread. */
     void open(Player p, MenuDef menu) {
         if (!plugin.fireOpenEvent(p, menu, true)) return;

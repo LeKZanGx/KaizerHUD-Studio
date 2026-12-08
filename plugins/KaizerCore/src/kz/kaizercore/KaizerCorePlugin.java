@@ -54,6 +54,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     private MenuDef.Studio studio;
     private JavaMenus javaMenus;
     private BedrockMenus bedrock;
+    private DialogueManager dialogueManager;
     private BedrockTridentFix tridentFix;
     private BedrockMoreRows moreRows;
     private BedrockDisplayBridge displayBridge;
@@ -177,6 +178,8 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         }
         bedrockHex = new BedrockHex(this);
         bedrockHex.start();
+        dialogueManager = new DialogueManager(this);
+        dialogueManager.start();
         getServer().getMessenger().registerOutgoingPluginChannel(this, "BungeeCord");
 
         api = new ApiImpl();
@@ -216,6 +219,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
                 + ". Bedrock: " + (bedrock != null && bedrock.available() ? "on" : "off (no Floodgate / Geyser)")
                 + ". BedrockHex: " + (bedrockHex != null && bedrockHex.enabled() ? bedrockHex.engine().getMode().name() : "off")
                 + ". HUD: " + (hud.enabled() ? "on" : "off (" + hud.offReason() + ")")
+                + ". Dialogues: " + (dialogueManager != null ? dialogueManager.all().size() : 0)
                 + ". Minimap: " + (!hudMap.running() ? "off" : hudMap.inHud() ? "on (the HUD's Minimap element)" : "on (own pack, top-right)"));
     }
 
@@ -235,6 +239,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         KaizerCore.Holder.set(null);
         api = null;
         if (javaMenus != null) javaMenus.closeAll();
+        if (dialogueManager != null) { dialogueManager.stop(); dialogueManager = null; }
         if (tridentFix != null) { tridentFix.stop(); tridentFix = null; }
         if (moreRows != null) { moreRows.stop(); moreRows = null; }
         if (displayBridge != null) { displayBridge.stop(); displayBridge = null; }
@@ -313,6 +318,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         packId = url.isBlank() ? null : UUID.nameUUIDFromBytes(("kaizerui:" + url).getBytes(StandardCharsets.UTF_8));
         if (tridentFix != null) tridentFix.refreshAll();
         if (bedrockHex != null) bedrockHex.reload();
+        if (dialogueManager != null) dialogueManager.reload();
         return menus.size();
     }
 
@@ -337,6 +343,8 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     JavaMenus java() { return javaMenus; }
 
     BedrockMenus bedrock() { return bedrock; }
+
+    DialogueManager dialogueManager() { return dialogueManager; }
 
     BedrockHex bedrockHex() { return bedrockHex; }
 
