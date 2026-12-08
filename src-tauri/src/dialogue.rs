@@ -761,13 +761,7 @@ fn build_bedrock_hud_screen_json(theme_ids: &[String], avatar_ids: &[String]) ->
                 {
                     "binding_type": "view",
                     "binding_condition": "always",
-                    "source_property_name": "('kzdlg|' + ((#kzdlg_raw - '\u{00a7}rkzdlg|') - 'kzdlg|'))",
-                    "target_property_name": "#kzdlg_clean"
-                },
-                {
-                    "binding_type": "view",
-                    "binding_condition": "always",
-                    "source_property_name": "(('%.35s' * #kzdlg_clean) - ('%.15s' * #kzdlg_clean))",
+                    "source_property_name": "(('%.38s' * #kzdlg_raw) - ('%.18s' * #kzdlg_raw))",
                     "target_property_name": "#speaker"
                 }
             ]
@@ -870,13 +864,7 @@ fn build_bedrock_hud_screen_json(theme_ids: &[String], avatar_ids: &[String]) ->
                         {
                             "binding_type": "view",
                             "binding_condition": "always",
-                            "source_property_name": "('kzdlg|' + ((#kzdlg_raw - '\u{00a7}rkzdlg|') - 'kzdlg|'))",
-                            "target_property_name": "#kzdlg_clean"
-                        },
-                        {
-                            "binding_type": "view",
-                            "binding_condition": "always",
-                            "source_property_name": "(#kzdlg_clean - ('%.36s' * #kzdlg_clean))",
+                            "source_property_name": "(#kzdlg_raw - ('%.39s' * #kzdlg_raw))",
                             "target_property_name": "#body"
                         }
                     ]
@@ -1010,7 +998,14 @@ fn build_bedrock_server_form_json(theme_ids: &[String], avatar_ids: &[String]) -
                 "anchor_to": "left_middle",
                 "offset": [-19, 0],
                 "layer": 14,
-                "bindings": vis_bind
+                "bindings": [
+                    { "binding_name": "#title_text", "binding_type": "global" },
+                    {
+                        "binding_type": "view",
+                        "source_property_name": format!("(not ((#title_text - '{}') = #title_text))", tag),
+                        "target_property_name": "#visible"
+                    }
+                ]
             }
         }));
     }
@@ -1112,8 +1107,7 @@ fn build_bedrock_server_form_json(theme_ids: &[String], avatar_ids: &[String]) -
         "anchor_from": "bottom_right",
         "anchor_to": "bottom_right",
         "offset": [0, -64],
-        "size": [172, "100%c + 12px"],
-        "min_size": [172, 46],
+        "size": [172, 62],
         "layer": 10,
         "controls": [
             { "ans_box_bg": { "type": "panel", "size": ["100%", "100%"], "controls": ans_box_bg } },
@@ -1124,7 +1118,7 @@ fn build_bedrock_server_form_json(theme_ids: &[String], avatar_ids: &[String]) -
                     "anchor_from": "top_left",
                     "anchor_to": "top_left",
                     "offset": [10, 6],
-                    "size": ["100% - 16px", "100%c"],
+                    "size": ["100% - 16px", 50],
                     "layer": 4,
                     "factory": {
                         "name": "buttons",
@@ -2267,7 +2261,7 @@ mod tests {
             &mut mcpack_bytes,
         )
         .unwrap();
-        let mut mz = zip::ZipArchive::new(std::io::Cursor::new(mcpack_bytes)).unwrap();
+        let mut mz = zip::ZipArchive::new(std::io::Cursor::new(&mcpack_bytes)).unwrap();
         let mut hud_raw = String::new();
         std::io::Read::read_to_string(&mut mz.by_name("ui/hud_screen.json").unwrap(), &mut hud_raw).unwrap();
         assert!(hud_raw.contains("$actionbar_text"));

@@ -4,6 +4,7 @@ import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
+import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -140,7 +141,7 @@ final class DialogueManager implements Listener {
         boolean bedrock = plugin.isBedrock(p);
         Session s = new Session(p, bedrock, def, page);
         active.put(p.getUniqueId(), s);
-        applyEffect(p, def.effect);
+        applyEffect(p, def.effect, bedrock);
         enterPage(p, s, page, null);
 
         s.task = Sched.entityRepeat(plugin, p, 1, () -> tick(p, s));
@@ -155,7 +156,7 @@ final class DialogueManager implements Listener {
             try { s.task.cancel(); } catch (Throwable ignored) {}
             s.task = null;
         }
-        clearEffect(p, s.def.effect);
+        clearEffect(p, s.def.effect, s.bedrock);
         p.sendActionBar(Component.empty());
         if (runExitActions && s.page != null && !s.page.exitActions.isEmpty()) {
             Actions.runList(plugin, p, null, s.page.exitActions, s.bedrock);
@@ -260,8 +261,10 @@ final class DialogueManager implements Listener {
             if (s.typedChars >= s.totalVisibleChars && s.visibleAnswers.isEmpty()) {
                 body.append("\n§7§o").append(s.showingReply || s.page.gotoPage.isEmpty() ? "[Tap / Click to close]" : "[Tap / Click to continue ▶]");
             }
-            String payload = headerPrefix + paddedSpeaker + "|" + body; // byte 35 = '|', body starts at byte 36
-            p.sendActionBar(Component.text(payload));
+            String payload = headerPrefix + paddedSpeaker + "|" + body;
+            // NamedTextColor.WHITE ensures Geyser deterministically emits a 3-byte "§f" prefix:
+            // bytes 0..3 = "§f", 3..18 = "kzdlg|00f1|a00|", 18..38 = 20-byte speaker, 38 = '|', 39.. = body
+            p.sendActionBar(Component.text(payload, NamedTextColor.WHITE));
         } else {
             p.sendActionBar(buildJavaActionBar(p, s, speaker, sliced));
         }
@@ -573,7 +576,10 @@ final class DialogueManager implements Listener {
 
     /* ───────────── Effects & Text Helpers ───────────── */
 
-    private static void applyEffect(Player p, String effect) {
+    private static void applyEffect(Player p, String effect, boolean bedrock) {
+        // Bedrock applies extreme FOV zoom on SLOWNESS potion effects; on Bedrock we rely on
+        // server-side PlayerMoveEvent X/Y/Z locking so the camera FOV stays 100% normal!
+        if (bedrock) return;
         if ("slowness".equals(effect)) {
             p.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20 * 600, 10, false, false, false));
         } else if ("freeze".equals(effect)) {
@@ -582,7 +588,8 @@ final class DialogueManager implements Listener {
         }
     }
 
-    private static void clearEffect(Player p, String effect) {
+    private static void clearEffect(Player p, String effect, boolean bedrock) {
+        if (bedrock) return;
         if ("slowness".equals(effect) || "freeze".equals(effect)) {
             p.removePotionEffect(PotionEffectType.SLOWNESS);
             p.removePotionEffect(PotionEffectType.JUMP_BOOST);
