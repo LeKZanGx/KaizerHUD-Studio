@@ -510,6 +510,30 @@
 }
 .dlg-ans-body { padding: 8px; display: flex; flex-direction: column; gap: 7px; }
 
+.dlg-ans-head { cursor: pointer; user-select: none; }
+.dlg-ans-chev {
+  flex: 0 0 auto;
+  width: 16px; height: 16px;
+  color: var(--ink-dim);
+  transition: transform 0.15s ease;
+  pointer-events: none;
+}
+.dlg-ans-chev svg { width: 100%; height: 100%; }
+.dlg-ans-card.collapsed .dlg-ans-body { display: none; }
+.dlg-ans-card.collapsed .dlg-ans-chev { transform: rotate(-90deg); }
+.dlg-ans-card.collapsed .dlg-ans-head { border-bottom-color: transparent; }
+.dlg-ans-mode-tag {
+  flex: 0 0 auto;
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--s-5, rgba(255,255,255,0.07));
+  color: var(--ink-dim);
+  letter-spacing: 0.2px;
+  pointer-events: none;
+}
+
 /* Quick Action Chips */
 .dlg-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .dlg-chip {

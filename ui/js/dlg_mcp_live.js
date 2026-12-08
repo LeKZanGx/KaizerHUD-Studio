@@ -354,7 +354,7 @@
       }
       const base = (params.data && Array.isArray(params.data.pages) && params.data.pages.length)
         ? params.data
-        : S.defaultProject();
+        : S.blankProject();
       const data = JSON.parse(JSON.stringify(base));
       if (params.dialogueId) data.id = String(params.dialogueId);
       else if (params.name) data.id = String(params.name).trim().replace(/\s+/g, '_').toLowerCase() || data.id;

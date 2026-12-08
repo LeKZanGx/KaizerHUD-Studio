@@ -38,6 +38,7 @@
   let previewMode = 'java';
   let activePageIdx = 0;
   let selectedAnsIdx = 0;
+const collapsedAnsKeys = new Set();
   let typeTimer = null;
   let overrideReply = null;
   let modalPickedTheme = 'royal_kingdom';
@@ -46,6 +47,27 @@
   let idRenameFrom = null;
   let previewPart = 0;        // which 4-line part of a long page the preview shows
   let previewPartCount = 1;
+
+  function blankProject() {
+    const base = defaultProject();
+    return {
+      ...base,
+      id: 'new_dialogue',
+      speaker: 'NPC',
+      pages: [
+        {
+          id: 'intro',
+          speaker: '',
+          lines: ['Hello, adventurer!'],
+          goto: '',
+          preActions: [],
+          postActions: [],
+          exitActions: [],
+          answers: [],
+        },
+      ],
+    };
+  }
 
   function defaultProject() {
     return {
@@ -970,8 +992,10 @@
       card.className = 'dlg-ans-card';
       card.innerHTML = `
         <div class="dlg-ans-head">
+          <span class="dlg-ans-chev"><svg><use href="#d-chev"/></svg></span>
           <span class="dlg-page-num">${idx + 1}</span>
           <span class="dlg-ans-label"></span>
+          <span class="dlg-ans-mode-tag"></span>
           <button type="button" class="icon-btn small danger del-ans" title="Remove choice"><svg><use href="#d-trash"/></svg></button>
         </div>
         <div class="dlg-ans-body">
@@ -1021,6 +1045,14 @@
 
       const label = card.querySelector('.dlg-ans-label');
       label.textContent = stripColorTags(a.text) || `Choice ${idx + 1}`;
+      card.querySelector('.dlg-ans-mode-tag').textContent = actType === 'goto' ? 'goto' : actType;
+      const ansKey = `${p.id}#${idx}`;
+      if (collapsedAnsKeys.has(ansKey)) card.classList.add('collapsed');
+      card.querySelector('.dlg-ans-head').addEventListener('click', () => {
+        const collapsed = card.classList.toggle('collapsed');
+        if (collapsed) collapsedAnsKeys.add(ansKey);
+        else collapsedAnsKeys.delete(ansKey);
+      });
       makeRichEditor(card.querySelector('.a-text'), { multiline: false });
       makeRichEditor(card.querySelector('.a-reply'), { multiline: true });
       card.querySelector('.a-text').value = a.text || '';
@@ -1044,7 +1076,8 @@
         card.querySelector('.dlg-adv').open = true;
       }
 
-      card.querySelector('.del-ans').addEventListener('click', () => {
+      card.querySelector('.del-ans').addEventListener('click', (e) => {
+        e.stopPropagation();
         p.answers.splice(idx, 1);
         if (selectedAnsIdx >= p.answers.length) selectedAnsIdx = 0;
         renderPageList();
@@ -2452,7 +2485,7 @@
   function runCommand(cmd) {
     switch (cmd) {
       case 'new':
-        adoptProject(defaultProject());
+        adoptProject(blankProject());
         setStatus('Created a new dialogue project (the previous one stays in the Open list).');
         break;
       case 'open-project': openProjectDialog(); break;
@@ -2818,6 +2851,7 @@
       return { name: ex.name, pages: next.pages.length };
     },
     defaultProject,
+    blankProject,
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
