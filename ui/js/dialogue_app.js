@@ -140,8 +140,11 @@
 
   function saveLocal() {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(proj)); } catch {}
-    $('#dlg-title-name').textContent = proj.id || 'dialogue';
-    $('#dlg-cmd-preview').textContent = `/kcore dlg start ${proj.id || 'dialogue'}`;
+    const id = proj.id || 'dialogue';
+    $('#dlg-title-name').textContent = id;
+    const docName = $('#dlg-doc-name');
+    if (docName) docName.textContent = id;
+    $('#dlg-cmd-preview').textContent = `/kcore dlg start ${id}`;
   }
 
   function setStatus(msg) {
@@ -323,7 +326,10 @@
     $('#prev-avatar-img').style.display = avSrc ? 'block' : 'none';
     $('#prev-nameplate-img').src = npSrc;
 
-    $('#prev-portrait').style.display = (proj.settings.showPortrait && previewMode !== 'bedrock-form') ? 'flex' : 'none';
+    const showPortrait = !!(proj.settings.showPortrait && previewMode !== 'bedrock-form');
+    $('#prev-portrait').style.display = showPortrait ? 'flex' : 'none';
+    const boxWrap = $('#prev-box-wrap');
+    if (boxWrap) boxWrap.classList.toggle('has-portrait', showPortrait);
     $('#prev-nameplate').style.display = proj.settings.showName ? 'flex' : 'none';
     $('#prev-speaker-text').textContent = speaker;
     $('#prev-speaker-text').style.color = proj.colors.name || t.nameColor;
@@ -501,8 +507,41 @@
     function setPreviewMode(m) {
       previewMode = m;
       $$('#dlg-preview-modes button').forEach(b => b.classList.toggle('active', b.dataset.pmode === m));
+      const stage = $('#dlg-stage');
+      if (stage) stage.dataset.mode = m;
       overrideReply = null;
       renderPreview(m !== 'bedrock-form');
+    }
+
+    function setLeftTab(tab) {
+      $$('#dlg-left-tabs [data-ltab]').forEach(x => x.classList.toggle('active', x.dataset.ltab === tab));
+      $$('.dlg-ltab-pane').forEach(p => p.classList.toggle('active', p.dataset.lpane === tab));
+      $$('#toolstrip [data-left-tab]').forEach(x => x.classList.toggle('active', x.dataset.leftTab === tab));
+    }
+
+    const leftTabs = $('#dlg-left-tabs');
+    if (leftTabs) {
+      leftTabs.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-ltab]');
+        if (b) setLeftTab(b.dataset.ltab);
+      });
+    }
+
+    const toolstrip = $('#toolstrip');
+    if (toolstrip) {
+      toolstrip.addEventListener('click', (e) => {
+        const lt = e.target.closest('[data-left-tab]');
+        if (lt) { setLeftTab(lt.dataset.leftTab); return; }
+        const addBtn = e.target.closest('#tool-add-page');
+        if (addBtn) { $('#btn-add-page').click(); return; }
+        const cmdBtn = e.target.closest('[data-cmd]');
+        if (cmdBtn) {
+          const cmd = cmdBtn.dataset.cmd;
+          if (cmd === 'import-lux') doImportLux();
+          else if (cmd === 'replay') { overrideReply = null; renderPreview(true); }
+          else if (cmd === 'export') doExport();
+        }
+      });
     }
 
     $('#dlg-preview-modes').addEventListener('click', (e) => {

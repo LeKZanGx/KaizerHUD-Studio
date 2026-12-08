@@ -440,8 +440,8 @@ fn build_java_ascii_sheet() -> Result<Vec<u8>, String> {
     let atlas = image::load_from_memory(BASE_ATLAS_PNG)
         .map_err(|e| format!("Failed to decode base font atlas: {}", e))?
         .to_rgba8();
-    let mut sheet = ImageBuffer::from_pixel(128, 64, Rgba([0, 0, 0, 0]));
-    // 6 rows x 16 cols = 96 slots covering 0x20 (' ') .. 0x7F
+    let mut sheet = ImageBuffer::from_pixel(128, 48, Rgba([0, 0, 0, 0]));
+    // 6 rows x 16 cols = 96 slots covering 0x20 (' ') .. 0x7F (128x48 => 48 % 6 == 0 for MC Java!)
     for code in 0x21u32..=0x7Eu32 {
         let src_idx = (code - 0x21) as u32;
         let scol = (src_idx % 16) * 16;
@@ -517,28 +517,33 @@ fn build_java_line_font_json(ns: &str, ascent: i32) -> Value {
 }
 
 fn build_bedrock_hud_screen_json(theme_ids: &[String], avatar_ids: &[String]) -> Value {
-    // Additive hook on `hud_actionbar_text`:
-    // - Normal actionbar renders untouched when `#actionbar_text` does NOT contain "kzdlg|"
-    // - When `#actionbar_text` starts with "kzdlg|", our bottom-center RPG Dialogue Box renders:
-    //     Marker format (fixed-byte header):
-    //       "kzdlg|<2-char themeIdx><1-char flags><2-char avatarIdx>|<24-byte padded speaker>|<body>"
-    //     flags: '1' = show fog + portrait, '2' = portrait only, '3' = fog only, '0' = neither
-    //     Body starts at byte 38 (after 38-byte header).
+    // Hook inside `hud_actionbar_text` (created ONLY by `hud_actionbar_text_factory` when an ActionBar
+    // is active, with `$actionbar_text` bound into each control's `property_bag.#kzdlg_raw`):
+    // - When idle (no ActionBar), `hud_actionbar_text` does not exist => dialogue box is 100% invisible!
+    // - Normal ActionBar (no "kzdlg|") => `vanilla_actionbar` renders identically to vanilla.
+    // - Dialogue ActionBar ("kzdlg|...") => `vanilla_actionbar` hides and `kz_dialogue_hud` renders:
+    //     Marker format (exact 40-byte fixed header):
+    //       "kzdlg|<2-char themeIdx><2-char flags>|a<2-char avatarIdx>|<24-byte padded speaker>|<body>"
+    //       bytes 0..15  = prefix "kzdlg|00f1|a00|"
+    //       bytes 15..39 = speaker (24 UTF-8 bytes)
+    //       byte  39     = '|'
+    //       bytes 40..   = body
 
     let mut bg_controls: Vec<Value> = Vec::new();
     for (ti, tid) in theme_ids.iter().enumerate() {
         let tag = format!("kzdlg|{:02}", ti);
         bg_controls.push(json!({
-            format!("bg_{}@common.empty_panel", tid): {
+            format!("bg_{}", tid): {
                 "type": "image",
                 "texture": format!("textures/kzdlg/{}/dialogue_bg", tid),
                 "size": ["100%", "100%"],
                 "layer": 2,
+                "property_bag": { "#kzdlg_raw": "$actionbar_text" },
                 "bindings": [
-                    { "binding_name": "#actionbar_text" },
                     {
                         "binding_type": "view",
-                        "source_property_name": format!("(not ((#actionbar_text - '{}') = #actionbar_text))", tag),
+                        "binding_condition": "always",
+                        "source_property_name": format!("(not ((#kzdlg_raw - '{}') = #kzdlg_raw))", tag),
                         "target_property_name": "#visible"
                     }
                 ]
@@ -555,11 +560,12 @@ fn build_bedrock_hud_screen_json(theme_ids: &[String], avatar_ids: &[String]) ->
                 "texture": format!("textures/kzdlg/{}/portrait_frame", tid),
                 "size": ["100%", "100%"],
                 "layer": 5,
+                "property_bag": { "#kzdlg_raw": "$actionbar_text" },
                 "bindings": [
-                    { "binding_name": "#actionbar_text" },
                     {
                         "binding_type": "view",
-                        "source_property_name": format!("(not ((#actionbar_text - '{}') = #actionbar_text))", tag),
+                        "binding_condition": "always",
+                        "source_property_name": format!("(not ((#kzdlg_raw - '{}') = #kzdlg_raw))", tag),
                         "target_property_name": "#visible"
                     }
                 ]
@@ -576,11 +582,12 @@ fn build_bedrock_hud_screen_json(theme_ids: &[String], avatar_ids: &[String]) ->
                 "anchor_from": "center",
                 "anchor_to": "center",
                 "layer": 6,
+                "property_bag": { "#kzdlg_raw": "$actionbar_text" },
                 "bindings": [
-                    { "binding_name": "#actionbar_text" },
                     {
                         "binding_type": "view",
-                        "source_property_name": format!("(not ((#actionbar_text - '{}') = #actionbar_text))", atag),
+                        "binding_condition": "always",
+                        "source_property_name": format!("(not ((#kzdlg_raw - '{}') = #kzdlg_raw))", atag),
                         "target_property_name": "#visible"
                     }
                 ]
@@ -597,11 +604,12 @@ fn build_bedrock_hud_screen_json(theme_ids: &[String], avatar_ids: &[String]) ->
                 "texture": format!("textures/kzdlg/{}/nameplate", tid),
                 "size": ["100%", "100%"],
                 "layer": 6,
+                "property_bag": { "#kzdlg_raw": "$actionbar_text" },
                 "bindings": [
-                    { "binding_name": "#actionbar_text" },
                     {
                         "binding_type": "view",
-                        "source_property_name": format!("(not ((#actionbar_text - '{}') = #actionbar_text))", tag),
+                        "binding_condition": "always",
+                        "source_property_name": format!("(not ((#kzdlg_raw - '{}') = #kzdlg_raw))", tag),
                         "target_property_name": "#visible"
                     }
                 ]
@@ -616,151 +624,181 @@ fn build_bedrock_hud_screen_json(theme_ids: &[String], avatar_ids: &[String]) ->
             "offset": [0, 0],
             "font_size": "normal",
             "shadow": true,
+            "localize": false,
             "layer": 7,
             "text": "#speaker",
+            "property_bag": { "#kzdlg_raw": "$actionbar_text" },
             "bindings": [
-                { "binding_name": "#actionbar_text" },
                 {
                     "binding_type": "view",
-                    "source_property_name": "(('%.39s' * #actionbar_text) - ('%.15s' * #actionbar_text))",
+                    "binding_condition": "always",
+                    "source_property_name": "(('%.39s' * #kzdlg_raw) - ('%.15s' * #kzdlg_raw))",
                     "target_property_name": "#speaker"
                 }
             ]
         }
     }));
 
-    json!({
-        "namespace": "hud",
-        "hud_actionbar_text": {
-            "modifications": [
-                {
-                    "array_name": "bindings",
-                    "operation": "insert_back",
-                    "value": [
-                        { "binding_name": "#actionbar_text" },
+    let vanilla_actionbar = json!({
+        "type": "image",
+        "size": ["100%c + 12px", "100%c + 5px"],
+        "anchor_from": "bottom_middle",
+        "anchor_to": "bottom_middle",
+        "offset": [0, -68],
+        "texture": "textures/ui/hud_tip_text_background",
+        "alpha": "@hud.anim_actionbar_text_background_alpha_out",
+        "property_bag": { "#kzdlg_raw": "$actionbar_text" },
+        "bindings": [
+            {
+                "binding_type": "view",
+                "binding_condition": "always",
+                "source_property_name": "((#kzdlg_raw - 'kzdlg|') = #kzdlg_raw)",
+                "target_property_name": "#visible"
+            }
+        ],
+        "controls": [
+            {
+                "actionbar_message": {
+                    "type": "label",
+                    "anchor_from": "center",
+                    "anchor_to": "center",
+                    "color": "$tool_tip_text",
+                    "layer": 31,
+                    "text": "$actionbar_text",
+                    "localize": false,
+                    "alpha": "@hud.anim_actionbar_text_alpha_out"
+                }
+            }
+        ]
+    });
+
+    let box_root = json!({
+        "type": "panel",
+        "anchor_from": "bottom_middle",
+        "anchor_to": "bottom_middle",
+        "offset": [0, -34],
+        "size": [236, 74],
+        "layer": 2,
+        "controls": [
+            {
+                "box_bg": {
+                    "type": "panel",
+                    "size": ["100%", "100%"],
+                    "controls": bg_controls
+                }
+            },
+            {
+                "portrait_box": {
+                    "type": "panel",
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [-12, -10],
+                    "size": [34, 34],
+                    "layer": 5,
+                    "property_bag": { "#kzdlg_raw": "$actionbar_text" },
+                    "bindings": [
                         {
                             "binding_type": "view",
-                            "source_property_name": "((#actionbar_text - 'kzdlg|') = #actionbar_text)",
+                            "binding_condition": "always",
+                            "source_property_name": "((not ((#kzdlg_raw - 'f1') = #kzdlg_raw)) or (not ((#kzdlg_raw - 'f2') = #kzdlg_raw)))",
+                            "target_property_name": "#visible"
+                        }
+                    ],
+                    "controls": portrait_frame_controls
+                }
+            },
+            {
+                "nameplate_box": {
+                    "type": "panel",
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [26, -3],
+                    "size": [96, 16],
+                    "layer": 6,
+                    "controls": nameplate_controls
+                }
+            },
+            {
+                "body_label": {
+                    "type": "label",
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "offset": [16, 18],
+                    "size": [204, 46],
+                    "font_size": "normal",
+                    "shadow": true,
+                    "localize": false,
+                    "layer": 7,
+                    "text": "#body",
+                    "property_bag": { "#kzdlg_raw": "$actionbar_text" },
+                    "bindings": [
+                        {
+                            "binding_type": "view",
+                            "binding_condition": "always",
+                            "source_property_name": "(#kzdlg_raw - ('%.40s' * #kzdlg_raw))",
+                            "target_property_name": "#body"
+                        }
+                    ]
+                }
+            }
+        ]
+    });
+
+    let kz_dialogue_hud = json!({
+        "type": "panel",
+        "size": ["100%", "100%"],
+        "layer": 40,
+        "property_bag": { "#kzdlg_raw": "$actionbar_text" },
+        "bindings": [
+            {
+                "binding_type": "view",
+                "binding_condition": "always",
+                "source_property_name": "(not ((#kzdlg_raw - 'kzdlg|') = #kzdlg_raw))",
+                "target_property_name": "#visible"
+            }
+        ],
+        "controls": [
+            {
+                "fog_vignette": {
+                    "type": "image",
+                    "texture": "textures/kzdlg/fog",
+                    "anchor_from": "bottom_middle",
+                    "anchor_to": "bottom_middle",
+                    "size": ["100%", "55%"],
+                    "layer": 1,
+                    "property_bag": { "#kzdlg_raw": "$actionbar_text" },
+                    "bindings": [
+                        {
+                            "binding_type": "view",
+                            "binding_condition": "always",
+                            "source_property_name": "((not ((#kzdlg_raw - 'f1') = #kzdlg_raw)) or (not ((#kzdlg_raw - 'f3') = #kzdlg_raw)))",
                             "target_property_name": "#visible"
                         }
                     ]
                 }
-            ]
+            },
+            { "box_root": box_root }
+        ]
+    });
+
+    json!({
+        "namespace": "hud",
+        "hud_actionbar_text_area": {
+            "size": ["100%", "100%"]
         },
-        "root_panel": {
-            "modifications": [
-                {
-                    "array_name": "controls",
-                    "operation": "insert_back",
-                    "value": [
-                        { "kz_dialogue_hud@hud.kz_dialogue_hud": {} }
-                    ]
-                }
-            ]
-        },
-        "kz_dialogue_hud": {
+        "hud_actionbar_text": {
             "type": "panel",
             "size": ["100%", "100%"],
-            "layer": 40,
-            "bindings": [
-                { "binding_name": "#actionbar_text" },
-                {
-                    "binding_type": "view",
-                    "source_property_name": "(not ((#actionbar_text - 'kzdlg|') = #actionbar_text))",
-                    "target_property_name": "#visible"
-                }
-            ],
+            "offset": [0, 0],
+            "anchor_from": "center",
+            "anchor_to": "center",
+            "alpha": 1.0,
             "controls": [
-                {
-                    "fog_vignette": {
-                        "type": "image",
-                        "texture": "textures/kzdlg/fog",
-                        "anchor_from": "bottom_middle",
-                        "anchor_to": "bottom_middle",
-                        "size": ["100%", "55%"],
-                        "layer": 1,
-                        "bindings": [
-                            { "binding_name": "#actionbar_text" },
-                            {
-                                "binding_type": "view",
-                                "source_property_name": "((not ((#actionbar_text - 'f1') = #actionbar_text)) or (not ((#actionbar_text - 'f3') = #actionbar_text)))",
-                                "target_property_name": "#visible"
-                            }
-                        ]
-                    }
-                },
-                {
-                    "box_root": {
-                        "type": "panel",
-                        "anchor_from": "bottom_middle",
-                        "anchor_to": "bottom_middle",
-                        "offset": [0, -34],
-                        "size": [236, 74],
-                        "layer": 2,
-                        "controls": [
-                            {
-                                "box_bg": {
-                                    "type": "panel",
-                                    "size": ["100%", "100%"],
-                                    "controls": bg_controls
-                                }
-                            },
-                            {
-                                "portrait_box": {
-                                    "type": "panel",
-                                    "anchor_from": "top_left",
-                                    "anchor_to": "top_left",
-                                    "offset": [-12, -10],
-                                    "size": [34, 34],
-                                    "layer": 5,
-                                    "bindings": [
-                                        { "binding_name": "#actionbar_text" },
-                                        {
-                                            "binding_type": "view",
-                                            "source_property_name": "((not ((#actionbar_text - 'f1') = #actionbar_text)) or (not ((#actionbar_text - 'f2') = #actionbar_text)))",
-                                            "target_property_name": "#visible"
-                                        }
-                                    ],
-                                    "controls": portrait_frame_controls
-                                }
-                            },
-                            {
-                                "nameplate_box": {
-                                    "type": "panel",
-                                    "anchor_from": "top_left",
-                                    "anchor_to": "top_left",
-                                    "offset": [26, -3],
-                                    "size": [96, 16],
-                                    "layer": 6,
-                                    "controls": nameplate_controls
-                                }
-                            },
-                            {
-                                "body_label": {
-                                    "type": "label",
-                                    "anchor_from": "top_left",
-                                    "anchor_to": "top_left",
-                                    "offset": [16, 18],
-                                    "size": [204, 46],
-                                    "font_size": "normal",
-                                    "shadow": true,
-                                    "layer": 7,
-                                    "text": "#body",
-                                    "bindings": [
-                                        { "binding_name": "#actionbar_text" },
-                                        {
-                                            "binding_type": "view",
-                                            "source_property_name": "(#actionbar_text - ('%.40s' * #actionbar_text))",
-                                            "target_property_name": "#body"
-                                        }
-                                    ]
-                                }
-                            }
-                        ]
-                    }
-                }
+                { "vanilla_actionbar": vanilla_actionbar },
+                { "kz_dialogue_hud@hud.kz_dialogue_hud": {} }
             ]
-        }
+        },
+        "kz_dialogue_hud": kz_dialogue_hud
     })
 }
 
@@ -1916,6 +1954,17 @@ mod tests {
             }
         }
 
+        // Verify ascii.png dimensions (128x48 => 48 % 6 == 0)
+        let mut ascii_bytes = Vec::new();
+        std::io::Read::read_to_end(
+            &mut jz.by_name("assets/kzdlg/textures/dialogue/ascii.png").unwrap(),
+            &mut ascii_bytes,
+        )
+        .unwrap();
+        let ascii_img = image::load_from_memory(&ascii_bytes).unwrap();
+        assert_eq!(ascii_img.width(), 128);
+        assert_eq!(ascii_img.height(), 48);
+
         // Verify nested Bedrock .mcpack has valid JSON UI files
         let mut mcpack_bytes = Vec::new();
         std::io::Read::read_to_end(
@@ -1926,6 +1975,8 @@ mod tests {
         let mut mz = zip::ZipArchive::new(std::io::Cursor::new(mcpack_bytes)).unwrap();
         let mut hud_raw = String::new();
         std::io::Read::read_to_string(&mut mz.by_name("ui/hud_screen.json").unwrap(), &mut hud_raw).unwrap();
+        assert!(hud_raw.contains("$actionbar_text"));
+        assert!(!hud_raw.contains("#actionbar_text"));
         let hud_json: Value = serde_json::from_str(&hud_raw).unwrap();
         assert_eq!(hud_json["namespace"], "hud");
 
