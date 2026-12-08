@@ -327,7 +327,13 @@ pub fn run() {
             j2b::j2b_pack_bbmodels,
             dialogue::dialogue_list_themes,
             dialogue::dialogue_import_lux,
-            dialogue::dialogue_export_bundle
+            dialogue::dialogue_export_bundle,
+            dialogue::dlg_list_projects,
+            dialogue::dlg_get_project,
+            dialogue::dlg_create_project,
+            dialogue::dlg_update_project,
+            dialogue::dlg_delete_project,
+            dialogue::dlg_open_projects_folder
         ])
         .build(tauri::generate_context!())
         .expect("error while building KaizerHUD Studio")

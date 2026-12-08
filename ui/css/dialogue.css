@@ -1122,3 +1122,13 @@
 .dlg-muted { color: var(--ink-dim); }
 .dlg-muted.small { font-size: 11px; }
 .dlg-muted code { font-family: Consolas, monospace; background: var(--s-1); padding: 0 3px; border-radius: 3px; color: #cfe3fb; }
+
+/* Open Dialogue Project list */
+.dlg-open-list { list-style: none; margin: 4px 0 8px; padding: 0; max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.dlg-open-list li { display: flex; align-items: center; gap: 6px; background: var(--s-2); border: 1px solid var(--line-soft); border-radius: 5px; padding: 7px 8px 7px 10px; cursor: pointer; }
+.dlg-open-list li:hover { border-color: var(--blue, #3a8ee6); background: var(--s-1); }
+.dlg-open-list li.current { border-color: var(--blue, #3a8ee6); }
+.dlg-open-list li span { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.dlg-open-list li b { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dlg-open-list li em { font-style: normal; font-size: 10.5px; color: var(--ink-faint); }
+.dlg-open-list li .icon-btn.danger:hover { color: var(--bad, #e5534b); border-color: rgba(229, 83, 75, .5); }

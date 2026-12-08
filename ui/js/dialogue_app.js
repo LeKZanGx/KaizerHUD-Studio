@@ -209,6 +209,200 @@
     $('#dlg-sb-ns').textContent = ns;
     $('#dlg-sb-theme').textContent = t.name;
     $('#dlg-sb-page').textContent = `Page ${activePageIdx + 1} / ${proj.pages.length}`;
+    scheduleBackendSave();
+  }
+
+  /* ─────── Multi-project storage (Rust dlg_* commands, browser fallback for dev) ─────── */
+
+  const PROJECTS_KEY = 'kz_dlg_projects_dev';
+  const CUR_KEY = 'kz_dlg_current_project';
+
+  function tauriInvoke(cmd, args) {
+    if (!invoke) return Promise.reject(new Error('Desktop backend is not available'));
+    return invoke(cmd, args || {}).catch(err => {
+      throw new Error(typeof err === 'string' ? err : (err && err.message) || 'Unknown error');
+    });
+  }
+
+  const devStore = {
+    all() { try { return JSON.parse(localStorage.getItem(PROJECTS_KEY) || '{}'); } catch { return {}; } },
+    put(all) { try { localStorage.setItem(PROJECTS_KEY, JSON.stringify(all)); } catch {} },
+  };
+
+  const Backend = {
+    native: () => !!invoke,
+    list() {
+      if (invoke) return tauriInvoke('dlg_list_projects');
+      return Promise.resolve(Object.values(devStore.all()).map(p => ({ _id: p._id, name: p.name, updatedAt: p.updatedAt, createdAt: p.createdAt }))
+        .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))));
+    },
+    get(id) {
+      if (invoke) return tauriInvoke('dlg_get_project', { id });
+      const p = devStore.all()[id];
+      return p ? Promise.resolve(p) : Promise.reject(new Error('Project not found'));
+    },
+    create(name, data) {
+      if (invoke) return tauriInvoke('dlg_create_project', { name, data });
+      const all = devStore.all();
+      const id = 'dev' + Date.now().toString(36);
+      const now = new Date().toISOString();
+      all[id] = { _id: id, name, data, createdAt: now, updatedAt: now };
+      devStore.put(all);
+      return Promise.resolve({ projectId: id });
+    },
+    update(id, name, data) {
+      if (invoke) return tauriInvoke('dlg_update_project', { id, name, data });
+      const all = devStore.all();
+      if (!all[id]) return Promise.reject(new Error('Project not found'));
+      all[id] = { _id: id, name, data, createdAt: all[id].createdAt, updatedAt: new Date().toISOString() };
+      devStore.put(all);
+      return Promise.resolve({});
+    },
+    remove(id) {
+      if (invoke) return tauriInvoke('dlg_delete_project', { id });
+      const all = devStore.all();
+      delete all[id];
+      devStore.put(all);
+      return Promise.resolve({});
+    },
+    openFolder() { return tauriInvoke('dlg_open_projects_folder'); },
+  };
+
+  /** Current storage entry. pid=null means the next save creates a NEW project
+      (used by New / Import / Load Example so the previous project is never destroyed). */
+  const Doc = { pid: null, ready: false };
+  let backendTimer = null;
+  let createPending = false;
+
+  function projectName() { return (proj.id || 'dialogue').trim() || 'dialogue'; }
+
+  function setCurPid(pid) {
+    Doc.pid = pid;
+    try {
+      if (pid) localStorage.setItem(CUR_KEY, pid);
+      else localStorage.removeItem(CUR_KEY);
+    } catch {}
+  }
+
+  function flushBackendSave() {
+    clearTimeout(backendTimer);
+    backendTimer = null;
+    if (!Doc.ready) return;
+    if (createPending) { scheduleBackendSave(); return; }
+    const data = JSON.parse(JSON.stringify(proj));
+    if (Doc.pid) {
+      Backend.update(Doc.pid, projectName(), data).catch(() => {});
+    } else {
+      createPending = true;
+      Backend.create(projectName(), data)
+        .then(r => { if (r && r.projectId) setCurPid(r.projectId); })
+        .catch(() => {})
+        .finally(() => { createPending = false; });
+    }
+  }
+
+  function scheduleBackendSave() {
+    if (!Doc.ready) return;
+    clearTimeout(backendTimer);
+    backendTimer = setTimeout(flushBackendSave, 800);
+  }
+
+  /** Replace the whole project and park it in a NEW storage entry so the
+      previous project stays untouched in the Open list. */
+  function adoptProject(next) {
+    proj = next;
+    activePageIdx = 0;
+    selectedAnsIdx = 0;
+    overrideReply = null;
+    setCurPid(null);
+    renderAll();
+    saveLocal();
+  }
+
+  async function openProjectById(pid) {
+    try {
+      const p = await Backend.get(pid);
+      if (!p || !p.data || !Array.isArray(p.data.pages) || !p.data.pages.length) throw new Error('Project file is corrupted');
+      proj = p.data;
+      splitLiteralNewlines(proj);
+      if (!isBuiltinTheme(proj.theme)) proj.theme = 'royal_kingdom';
+      activePageIdx = 0;
+      selectedAnsIdx = 0;
+      overrideReply = null;
+      setCurPid(pid);
+      renderAll();
+      saveLocal();
+      setStatus(`Opened "${p.name || proj.id}" (${proj.pages.length} pages)`);
+      return true;
+    } catch (e) {
+      setStatus(`Could not open project: ${e.message || e}`);
+      return false;
+    }
+  }
+
+  async function openProjectDialog() {
+    finishInPlace();
+    let list = [];
+    try { list = await Backend.list(); } catch (e) { setStatus(`Could not list projects: ${e.message || e}`); return; }
+    const fmt = (d) => { try { return new Date(d).toLocaleString(); } catch { return d || ''; } };
+    const body = list.length
+      ? `<ul class="dlg-open-list">${list.map(p => `<li data-id="${escAttr(p._id)}"${p._id === Doc.pid ? ' class="current"' : ''}><span><b>${escAttr(p.name || 'dialogue')}${p._id === Doc.pid ? ' (current)' : ''}</b><em>${escAttr(fmt(p.updatedAt))}</em></span><button class="icon-btn small danger" data-del="${escAttr(p._id)}" title="Delete project"><svg><use href="#d-trash"/></svg></button></li>`).join('')}</ul>`
+      : '<p class="dlg-muted">No saved dialogue projects yet. Your work is saved automatically once you start editing.</p>';
+    const buttons = Backend.native()
+      ? [['folder', 'Open Projects Folder'], ['close', 'Close', 'primary']]
+      : [['close', 'Close', 'primary']];
+    const r = await dlgWindow('Open Dialogue Project', body, buttons, {
+      onOpen: (root) => {
+        root.addEventListener('click', async (e) => {
+          const del = e.target.closest('[data-del]');
+          if (del) {
+            e.stopPropagation();
+            const ask = window.kzConfirm || ((m) => Promise.resolve(window.confirm(m)));
+            if (!(await ask('Delete this dialogue project? This cannot be undone.'))) return;
+            try {
+              await Backend.remove(del.dataset.del);
+              if (Doc.pid === del.dataset.del) setCurPid(null);
+              del.closest('li').remove();
+              if (!root.querySelector('li[data-id]')) root.querySelector('.dlg-open-list').outerHTML = '<p class="dlg-muted">No saved dialogue projects yet.</p>';
+              setStatus('Project deleted.');
+            } catch (err) { setStatus(`Delete failed: ${err.message || err}`); }
+            return;
+          }
+          const li = e.target.closest('li[data-id]');
+          if (li) {
+            root.querySelector('[data-close]')?.click();
+            openProjectById(li.dataset.id);
+          }
+        });
+      },
+    });
+    if (r && r.button === 'folder') Backend.openFolder().catch(() => {});
+  }
+
+  /** Boot-time project resolution: reopen the last project, or migrate the
+      legacy single-slot project into multi-project storage. */
+  async function bootProject() {
+    let pid = null;
+    try { pid = localStorage.getItem(CUR_KEY); } catch {}
+    if (pid) {
+      try {
+        const p = await Backend.get(pid);
+        if (p && p.data && Array.isArray(p.data.pages) && p.data.pages.length) {
+          proj = p.data;
+          splitLiteralNewlines(proj);
+          if (!isBuiltinTheme(proj.theme)) proj.theme = 'royal_kingdom';
+          activePageIdx = 0;
+          selectedAnsIdx = 0;
+          overrideReply = null;
+          Doc.pid = pid;
+          Doc.ready = true;
+          return;
+        }
+      } catch {}
+      try { localStorage.removeItem(CUR_KEY); } catch {}
+    }
+    Doc.ready = true;
+    flushBackendSave();
   }
 
   function setStatus(msg) {
@@ -450,20 +644,16 @@
     if (!ex) return;
     const r = await dlgWindow(
       `Load "${ex.name}"?`,
-      `<p style="font-size:12px;color:var(--ink-dim);line-height:1.5">This replaces the current dialogue
-       <strong style="color:#fff">${escHtml(proj.id)}</strong> with the example project
-       (${ex.project.pages.length} pages). Your current work is not saved anywhere else.</p>`,
+      `<p style="font-size:12px;color:var(--ink-dim);line-height:1.5">This opens the example project
+       (${ex.project.pages.length} pages) for editing. Your current dialogue
+       <strong style="color:#fff">${escHtml(proj.id)}</strong> stays saved in File &rarr; Open Dialogue Projects.</p>`,
       [['cancel', 'Cancel'], ['load', 'Load Example', 'primary']]
     );
     if (!r || r.button !== 'load') return;
-    proj = JSON.parse(JSON.stringify(ex.project));
-    splitLiteralNewlines(proj);
-    activePageIdx = 0;
-    selectedAnsIdx = 0;
-    overrideReply = null;
+    const next = JSON.parse(JSON.stringify(ex.project));
+    splitLiteralNewlines(next);
     closeTemplateModal();
-    renderAll();
-    saveLocal();
+    adoptProject(next);
     setStatus(`Loaded example: ${ex.name}`);
   }
 
@@ -2088,21 +2278,17 @@
       setStatus('Opening LuxDialogues YAML…');
       const res = await invoke('dialogue_import_lux');
       if (!res) { setStatus('Ready'); return; }
-      proj = {
+      const next = {
         ...defaultProject(),
         ...res,
         namespace: proj.namespace || 'kzdlg',
         geyserPlatform: proj.geyserPlatform || 'spigot',
         customTextures: proj.customTextures || defaultProject().customTextures,
       };
-      if (!isBuiltinTheme(proj.theme)) proj.theme = 'royal_kingdom';
-      splitLiteralNewlines(proj);
-      activePageIdx = 0;
-      selectedAnsIdx = 0;
-      overrideReply = null;
-      renderAll();
-      saveLocal();
-      setStatus(`Imported "${proj.id}" (${proj.pages.length} pages)`);
+      if (!isBuiltinTheme(next.theme)) next.theme = 'royal_kingdom';
+      splitLiteralNewlines(next);
+      adoptProject(next);
+      setStatus(`Imported "${proj.id}" as a new project (${proj.pages.length} pages)`);
     } catch (e) { setStatus(`Import error: ${e}`); }
   }
 
@@ -2259,6 +2445,7 @@
   function closeWindow() {
     if (!appWindow) return;
     saveLocal();
+    flushBackendSave();
     appWindow.close().catch(() => {});
     setTimeout(() => { appWindow.destroy?.().catch(() => {}); }, 600);
   }
@@ -2266,9 +2453,10 @@
   function runCommand(cmd) {
     switch (cmd) {
       case 'new':
-        proj = defaultProject(); activePageIdx = 0; selectedAnsIdx = 0; overrideReply = null;
-        renderAll(); saveLocal(); setStatus('Created a new dialogue.');
+        adoptProject(defaultProject());
+        setStatus('Created a new dialogue project (the previous one stays in the Open list).');
         break;
+      case 'open-project': openProjectDialog(); break;
       case 'templates': openTemplateModal(); break;
       case 'tab-style': setInspTab('style'); break;
       case 'import-lux': importLux(); break;
@@ -2539,7 +2727,8 @@
         return;
       }
       if (e.ctrlKey && k === 'e') { e.preventDefault(); if (!$('.dlg-wmodal')) openExportDialog(); }
-      else if (e.ctrlKey && (k === 'i' || k === 'o')) { e.preventDefault(); importLux(); }
+      else if (e.ctrlKey && k === 'o') { e.preventDefault(); if (!$('.dlg-wmodal')) openProjectDialog(); }
+      else if (e.ctrlKey && k === 'i') { e.preventDefault(); importLux(); }
       else if (e.ctrlKey && k === 'n') { e.preventDefault(); runCommand('new'); }
       else if (e.ctrlKey && k === 'm') { e.preventDefault(); addPage(); }
       else if (!e.ctrlKey && !e.altKey && k === 'm' && !typing) { e.preventDefault(); openTemplateModal(); }
@@ -2572,6 +2761,7 @@
         if (Array.isArray(list) && list.length) themes = list;
       } catch (e) { setStatus(`Template load failed: ${e}`); }
     }
+    await bootProject();
     if (!themes.some(t => t.id === proj.theme)) proj.theme = themes[0].id;
     renderAll();
     saveLocal();

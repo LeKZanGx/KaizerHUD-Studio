@@ -18,7 +18,23 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::Mutex;
 use tauri_plugin_dialog::DialogExt;
+
+use crate::storage::Storage;
+
+/// Dialogue Studio projects live in their own folder `<app data>/dlg_projects/`
+/// (HUD projects stay in `projects/`, GUI projects in `gui_projects/`) so the MCP
+/// server can read and write them even while the Studio is closed.
+pub struct DlgState {
+    storage: Mutex<Storage>,
+}
+
+impl DlgState {
+    pub fn new(dir: PathBuf) -> Result<Self, String> {
+        Ok(Self { storage: Mutex::new(Storage::new(dir)?) })
+    }
+}
 
 const BASE_ATLAS_PNG: &[u8] = include_bytes!("../assets/bedrockhex_atlas.png");
 
@@ -2196,6 +2212,39 @@ pub fn dialogue_list_themes() -> Result<Vec<ThemeInfo>, String> {
         });
     }
     Ok(out)
+}
+
+// ── Dialogue project storage (multi-project, same pattern as GUI Studio) ──
+
+#[tauri::command]
+pub fn dlg_list_projects(state: tauri::State<DlgState>) -> Result<Vec<Value>, String> {
+    state.storage.lock().unwrap().list()
+}
+
+#[tauri::command]
+pub fn dlg_get_project(state: tauri::State<DlgState>, id: String) -> Result<Value, String> {
+    state.storage.lock().unwrap().get(&id)
+}
+
+#[tauri::command]
+pub fn dlg_create_project(state: tauri::State<DlgState>, name: String, data: Value) -> Result<Value, String> {
+    state.storage.lock().unwrap().create(&name, data)
+}
+
+#[tauri::command]
+pub fn dlg_update_project(state: tauri::State<DlgState>, id: String, name: Option<String>, data: Value) -> Result<Value, String> {
+    state.storage.lock().unwrap().update(&id, name.as_deref(), data)
+}
+
+#[tauri::command]
+pub fn dlg_delete_project(state: tauri::State<DlgState>, id: String) -> Result<Value, String> {
+    state.storage.lock().unwrap().delete(&id)
+}
+
+#[tauri::command]
+pub fn dlg_open_projects_folder(state: tauri::State<DlgState>) -> Result<(), String> {
+    let dir = state.storage.lock().unwrap().dir().to_path_buf();
+    crate::open_path_in_system(&dir)
 }
 
 #[tauri::command]
