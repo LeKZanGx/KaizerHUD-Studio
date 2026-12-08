@@ -125,8 +125,9 @@ All three Bedrock packs can be installed on the same Geyser server, in any order
 - Packs exported with **v1.1.8 or older** still replace the router on their own — **re-export both the GUI and the DLG pack** once with this version.
 - J2B only changes `chest_screen.json` / `ui_common.json`, so it never meets these files.
 
-### Several dialogues (tabs)
-- The **+** in the tab bar opens a new dialogue in its own tab (each tab is its own saved project; open tabs come back on the next start). Middle click or **×** closes a tab; the dialogue stays in File → Open.
+### Several dialogues (tabs) and saving
+- Save like any other program: **File → Save (Ctrl+S)**, **Save As (Ctrl+Shift+S)** (a copy under a new dialogue ID). ● on the title / tab = unsaved changes. Closing a tab or the window, or switching workspace, asks **Save / Don't Save / Cancel**. **File → Auto Save** (off by default) saves every change by itself.
+- The **+** in the tab bar opens a new dialogue in its own tab (each tab is its own project; saved tabs come back on the next start). Middle click or **×** closes a tab; a saved dialogue stays in File → Open.
 - **Export → "All open tabs together"** writes every open dialogue's `.yml`, **one** Bedrock pack (`KaizerDialogue_<ns>.mcpack`) and one Java pack for all of them, in the namespace of the active tab. **"Only this tab"** exports one dialogue.
 - **Own PNGs** (Style → custom PNGs) no longer replace the template's pictures. A dialogue with its own pictures gets:
   - **Bedrock:** its own picture slot (0–31; the box index sent is 60 + slot) with textures in `textures/kzdlg/skins/<id>/`. Every DLG pack lists all 32 slots (stubs for the ones it does not own), so dialogue packs installed side by side never swap pictures. Pick the slot in the Export window; open tabs never share one.
@@ -230,8 +231,9 @@ All three Bedrock packs can be installed on the same Geyser server, in any order
 - pack ที่ export จาก **v1.1.8 หรือเก่ากว่า** ยังแทนตัวจัดเส้นทางเองอยู่ — **export pack ของ GUI และ DLG ใหม่ทั้งคู่** หนึ่งครั้งด้วยเวอร์ชันนี้
 - J2B แก้แค่ `chest_screen.json` / `ui_common.json` ไม่ยุ่งกับสองไฟล์นี้
 
-### หลายบทสนทนา (แท็บ)
-- กด **+** ที่แถบแท็บเพื่อเปิดบทสนทนาใหม่ในแท็บของตัวเอง แต่ละแท็บเป็นโปรเจกต์ที่บันทึกแยกกัน เปิดโปรแกรมรอบหน้าแท็บเดิมจะกลับมาเอง ปิดแท็บด้วยคลิกกลางหรือ **×** ได้ บทสนทนายังอยู่ใน File → Open
+### หลายบทสนทนา (แท็บ) และการบันทึก
+- บันทึกแบบโปรแกรมทั่วไป: **File → Save (Ctrl+S)** และ **Save As (Ctrl+Shift+S)** (Save As คือสำเนาใหม่ที่ใช้ ID ใหม่) จุด ● ที่ชื่อเรื่องหรือแท็บแปลว่ายังไม่บันทึก ถ้าปิดแท็บ ปิดหน้าต่าง หรือสลับ workspace ตอนยังไม่บันทึก จะถาม **Save / Don't Save / Cancel** ส่วน **File → Auto Save** บันทึกทุกการแก้ให้อัตโนมัติ (ค่าเริ่มต้นปิด)
+- กด **+** ที่แถบแท็บเพื่อเปิดบทสนทนาใหม่ในแท็บของตัวเอง แต่ละแท็บเป็นโปรเจกต์แยกกัน แท็บที่บันทึกไว้จะกลับมาเองตอนเปิดโปรแกรมรอบหน้า ปิดแท็บด้วยคลิกกลางหรือ **×** ได้ บทที่บันทึกแล้วยังอยู่ใน File → Open
 - **Export → "ทุกแท็บที่เปิดอยู่รวมกัน"** เขียน `.yml` ของทุกบท ได้ pack Bedrock **ไฟล์เดียว** (`KaizerDialogue_<ns>.mcpack`) และ Java pack ชุดเดียวสำหรับทุกบท ใช้ namespace ของแท็บที่เปิดอยู่ ส่วน **"เฉพาะแท็บนี้"** export บทเดียว
 - **PNG ของตัวเอง** (Style → custom PNGs) จะไม่ไปแทนรูปของเทมเพลตอีกแล้ว บทที่มีรูปของตัวเองจะได้:
   - **Bedrock:** slot รูปของตัวเอง (0–31 ค่าที่ส่งคือ 60 + slot) รูปอยู่ที่ `textures/kzdlg/skins/<id>/` ทุก pack ของ DLG มีครบทั้ง 32 slot (slot ที่ไม่ใช่ของตัวเองเป็น stub) เลยลง pack หลายไฟล์พร้อมกันรูปก็ไม่สลับกัน เลือก slot ได้ในหน้า Export แท็บที่เปิดพร้อมกันจะไม่ได้ slot ซ้ำกัน

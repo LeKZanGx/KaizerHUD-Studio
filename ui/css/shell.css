@@ -518,6 +518,16 @@ body.kz-resizing-row * {
 .doc-tab #doc-tab-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-tabs-fill { flex: 1; }
 
+/* a check mark in a menu item (e.g. File → Auto Save) */
+.menu-check {
+    display: inline-block;
+    width: 14px;
+    margin-right: 6px;
+    text-align: center;
+    color: var(--blue);
+}
+.menu-check.on::before { content: '✓'; }
+
 /* several documents as tabs (GUI Studio sets, Dialogue Studio dialogues) */
 .kz-doc-tabs {
     display: flex;
@@ -541,8 +551,7 @@ body.kz-resizing-row * {
 .kz-doc-tabs .doc-tab.active { background: var(--s-0); border-top-color: var(--blue); color: var(--ink); }
 .kz-doc-tabs .doc-tab .kz-tab-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kz-doc-tabs .doc-tab .kz-tab-ns { color: var(--ink-faint); font-size: 10px; white-space: nowrap; }
-.kz-doc-tabs .doc-tab .kz-tab-dirty { color: var(--warn); font-size: 9px; visibility: hidden; }
-.kz-doc-tabs .doc-tab.dirty .kz-tab-dirty { visibility: visible; }
+.kz-doc-tabs .doc-tab .kz-tab-dirty { color: var(--warn); font-size: 9px; visibility: hidden; }.kz-doc-tabs .doc-tab.dirty .kz-tab-dirty { visibility: visible; }
 .kz-doc-tabs .doc-tab .kz-tab-close {
     width: 18px; height: 18px;
     display: inline-flex; align-items: center; justify-content: center;

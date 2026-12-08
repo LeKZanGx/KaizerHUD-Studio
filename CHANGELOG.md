@@ -16,6 +16,11 @@
   - **Dialogue Studio tabs** work the same way: **+** opens a new dialogue, and the Export window offers all open tabs together or only this tab.
   - **Dialogues with their own PNGs** get their own Bedrock picture slot (32 in all) and their own Java font `<ns>:skin_<id>`. Before, they replaced the theme's pictures, so two dialogues overwrote each other. This also fixes an uploaded NPC avatar never showing on Bedrock.
   - **Re-export** GUI and DLG packs, and update KaizerCore to 1.0.9.
+- **Dialogue Studio saves like other programs**:
+  - **File → Save (Ctrl+S)** and **Save As (Ctrl+Shift+S)**, plus a Save button.
+  - An unsaved mark (●) on the title and the tab, and the save state in the status bar.
+  - Closing a tab, the window or switching workspace with unsaved dialogues asks **Save / Don't Save / Cancel**.
+  - **File → Auto Save** saves every change by itself. It is **off by default**.
 
 ### ภาษาไทย
 - **pack Bedrock ของ HUD + GUI + DLG ใช้บนเซิร์ฟเดียวกันได้แล้ว**: GUI Studio และ Dialogue Studio เขียนตัวจัดเส้นทางฟอร์มร่วมชุดเดียวกันใน `ui/server_form.json` (`src-tauri/src/kz_form_router.json`; branch `kz_gui_forms` / `kz_dlg_forms` และ stub ที่ไม่ลบของจริง) ก่อนหน้านี้ต่างคนต่างแทน `main_screen_content` เลยมีแค่ pack บนสุดที่หน้าตาถูก **ต้อง export pack ของ GUI และ DLG ใหม่ทั้งคู่** ถ้าทำจาก v1.1.8 หรือเก่ากว่า มี validator และ test คอยเช็คว่าสองฝั่งตรงกัน และ `hud_screen.json` ของ DLG แตะแค่ actionbar ไม่ยุ่งกับของ HUD
@@ -29,6 +34,11 @@
   - **แท็บใน Dialogue Studio** ใช้แบบเดียวกัน: กด **+** เพื่อเพิ่มบทสนทนาใหม่ หน้า Export เลือกได้ว่ารวมทุกแท็บหรือเฉพาะแท็บนี้
   - **บทสนทนาที่ใช้ PNG ของตัวเอง** ได้ slot รูป Bedrock ของตัวเอง (มี 32 ช่อง) และ font Java ของตัวเอง `<ns>:skin_<id>` ก่อนหน้านี้รูปพวกนี้ไปแทนรูปของธีม สองบทเลยทับกัน แก้พร้อมกันไปด้วยว่ารูป NPC ที่อัปโหลดเองไม่ขึ้นบน Bedrock
   - **ต้อง export** pack GUI และ DLG ใหม่ และอัปเดต KaizerCore เป็น 1.0.9
+- **Dialogue Studio บันทึกแบบโปรแกรมทั่วไป**:
+  - **File → Save (Ctrl+S)** และ **Save As (Ctrl+Shift+S)** มีปุ่ม Save บนแถบด้วย
+  - มีจุด ● บอกว่ายังไม่บันทึกที่ชื่อเรื่องและที่แท็บ และแถบสถานะด้านล่างบอกสถานะการบันทึก
+  - ถ้ายังไม่บันทึกแล้วปิดแท็บ ปิดหน้าต่าง หรือสลับ workspace จะถาม **Save / Don't Save / Cancel**
+  - **File → Auto Save** บันทึกทุกการแก้ให้อัตโนมัติ **ค่าเริ่มต้นปิด**
 
 ## v1.1.8 (2026-12-08)
 

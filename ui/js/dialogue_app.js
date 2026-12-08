@@ -218,8 +218,24 @@ const collapsedAnsKeys = new Set();
     return proj.pages[activePageIdx];
   }
 
+  /* ─────── Save model: like other programs, edits wait for File → Save (Ctrl+S).
+     File → Auto Save (off by default) saves every change by itself. ─────── */
+  const AUTOSAVE_KEY = 'kz_dlg_autosave';
+  let autoSave = false;
+  try { autoSave = localStorage.getItem(AUTOSAVE_KEY) === '1'; } catch {}
+  let revCounter = 0;
+
+  /** Called after every edit: marks the dialogue unsaved (and saves it when Auto Save is on) */
   function saveLocal() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(proj)); } catch {}
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(proj)); } catch {}   // crash-recovery copy only
+    Doc.dirty = true;
+    Doc.rev = ++revCounter;
+    refreshDocUi();
+    if (autoSave) scheduleBackendSave();
+  }
+
+  /** Title, tabs, status bar — no change to the saved state */
+  function refreshDocUi() {
     const id = proj.id || 'dialogue';
     const ns = proj.namespace || 'kzdlg';
     const t = activeThemeObj();
@@ -231,7 +247,12 @@ const collapsedAnsKeys = new Set();
     $('#dlg-sb-ns').textContent = ns;
     $('#dlg-sb-theme').textContent = t.name;
     $('#dlg-sb-page').textContent = `Page ${activePageIdx + 1} / ${proj.pages.length}`;
-    scheduleBackendSave();
+    document.body.classList.toggle('is-dirty', !!Doc.dirty);
+    document.title = `${id}${Doc.dirty ? ' •' : ''} — Dialogue Studio`;
+    const st = $('#dlg-save-state');
+    if (st) st.textContent = (Doc.dirty ? 'Unsaved changes' : (Doc.pid ? 'Saved' : 'Not saved yet')) + (autoSave ? ' · Auto Save' : '');
+    const chk = $('#dlg-autosave-check');
+    if (chk) chk.classList.toggle('on', autoSave);
   }
 
   /* ─────── Multi-project storage (Rust dlg_* commands, browser fallback for dev) ─────── */
@@ -290,9 +311,10 @@ const collapsedAnsKeys = new Set();
     openFolder() { return tauriInvoke('dlg_open_projects_folder'); },
   };
 
-  /** Current storage entry. pid=null means the next save creates a NEW project
-      (used by New / Import / Load Example so the previous project is never destroyed). */
-  const Doc = { pid: null, ready: false };
+  /** Active storage entry. pid=null means the next save creates a NEW project
+      (used by New / Import / Load Example so the previous project is never destroyed).
+      dirty = edits not saved yet; rev = number of the last edit (a save clears dirty only if no edit came after). */
+  const Doc = { pid: null, ready: false, dirty: false, rev: 0 };
   let backendTimer = null;
   let createPending = false;
 
@@ -306,41 +328,86 @@ const collapsedAnsKeys = new Set();
     } catch {}
   }
 
+  /** Writes the active dialogue to its project file. Resolves true when saved. */
   function flushBackendSave() {
     clearTimeout(backendTimer);
     backendTimer = null;
-    if (!Doc.ready) return Promise.resolve();
-    if (createPending) { scheduleBackendSave(); return Promise.resolve(); }
+    if (!Doc.ready) return Promise.resolve(false);
+    if (createPending) { if (autoSave) scheduleBackendSave(); return Promise.resolve(false); }
     const data = JSON.parse(JSON.stringify(proj));
-    if (Doc.pid) {
-      return Backend.update(Doc.pid, projectName(), data).catch(() => {});
-    }
-    createPending = true;
-    // the tab may be switched before the backend answers: the new id belongs to the tab that was saved
+    // the tab may be switched before the backend answers: the result belongs to the tab that was saved
     const tab = DTabs.list[DTabs.active];
+    const rev = Doc.rev;
+    const isActive = () => !tab || DTabs.list[DTabs.active] === tab;
+    const done = () => {
+      if (isActive()) { if (Doc.rev === rev) Doc.dirty = false; refreshDocUi(); }
+      else if (tab.rev === rev) { tab.dirty = false; renderDlgTabs(); }
+      return true;
+    };
+    const fail = (e) => { setStatus(`Save failed: ${(e && e.message) || e}`); return false; };
+    if (Doc.pid) return Backend.update(Doc.pid, projectName(), data).then(done, fail);
+    createPending = true;
     return Backend.create(projectName(), data)
       .then(r => {
-        if (!r || !r.projectId) return;
-        if (!tab || DTabs.list[DTabs.active] === tab) setCurPid(r.projectId);
+        if (!r || !r.projectId) return false;
+        if (isActive()) setCurPid(r.projectId);
         else tab.pid = r.projectId;
         saveOpenDlgTabs();
-      })
-      .catch(() => {})
+        return done();
+      }, fail)
       .finally(() => { createPending = false; });
   }
 
-  /* ─────── Tabs: one dialogue per tab (auto-saved, so switching never loses work) ─────── */
+  /** File → Save (Ctrl+S) */
+  async function saveProject() {
+    finishInPlace();
+    if (!Doc.ready) return false;
+    const ok = await flushBackendSave();
+    if (ok) setStatus(`Saved "${projectName()}"`);
+    return ok;
+  }
+
+  /** File → Save As (Ctrl+Shift+S): the dialogue under a new id, as a new project (the old file stays as it was saved) */
+  async function saveProjectAs() {
+    finishInPlace();
+    const ask = window.kzPrompt || ((m, d) => Promise.resolve(window.prompt(m, d)));
+    const n = await ask('Save as — new dialogue ID', `${proj.id || 'dialogue'}_copy`);
+    if (n == null) return false;
+    const id = String(n).trim().replace(/\s+/g, '_');
+    if (!id) return false;
+    proj.id = id;
+    setCurPid(null);
+    Doc.dirty = true;
+    Doc.rev = ++revCounter;
+    syncStyleInputs();
+    refreshDocUi();
+    const ok = await flushBackendSave();
+    if (ok) setStatus(`Saved as "${id}" (a new project; the old one is unchanged)`);
+    return ok;
+  }
+
+  function setAutoSave(on) {
+    autoSave = !!on;
+    try { localStorage.setItem(AUTOSAVE_KEY, autoSave ? '1' : '0'); } catch {}
+    refreshDocUi();
+    if (autoSave && Doc.dirty) flushBackendSave();
+    setStatus(autoSave ? 'Auto Save on: every change is saved by itself.' : 'Auto Save off: save with Ctrl+S.');
+  }
+
+  /* ─────── Tabs: one dialogue per tab, each with its own unsaved state ─────── */
 
   const DTABS_KEY = 'kz_dlg_open_tabs';
   const DTabs = { list: [], active: 0 };
 
-  /** Copies the live dialogue + its storage id into the active tab */
+  /** Copies the live dialogue, its storage id and saved state into the active tab */
   function stashDlgTab() {
     const t = DTabs.list[DTabs.active];
     if (!t) return;
     t.proj = proj;
     t.pid = Doc.pid;
     t.page = activePageIdx;
+    t.dirty = Doc.dirty;
+    t.rev = Doc.rev;
   }
   /** Shows tab i (the previous tab must be stashed already) */
   function showDlgTab(i) {
@@ -354,14 +421,15 @@ const collapsedAnsKeys = new Set();
     overrideReply = null;
     previewPart = 0;
     setCurPid(t.pid || null);
+    Doc.dirty = !!t.dirty;
+    Doc.rev = t.rev || 0;
     renderAll();
     renderFlowIfOpen();
-    saveLocal();
+    refreshDocUi();
   }
   function switchDlgTab(i) {
     if (i === DTabs.active || !DTabs.list[i]) return;
-    saveLocal();
-    flushBackendSave();
+    if (autoSave && Doc.dirty) flushBackendSave();
     stashDlgTab();
     showDlgTab(i);
   }
@@ -391,16 +459,18 @@ const collapsedAnsKeys = new Set();
     for (let s = 0; s < SKIN_SLOTS; s++) if (!used.has(s)) return s;
     return 0;
   }
-  /** Opens a dialogue in a new tab (pid = its storage entry, null = saved as a new one) */
-  function addDlgTab(p, pid) {
-    if (DTabs.list.length) { saveLocal(); flushBackendSave(); stashDlgTab(); }
-    const t = { proj: p, pid: pid || null, page: 0 };
+  /** Opens a dialogue in a new tab (pid = its storage entry, null = not saved yet; dirty = has unsaved content) */
+  function addDlgTab(p, pid, dirty) {
+    if (DTabs.list.length) { if (autoSave && Doc.dirty) flushBackendSave(); stashDlgTab(); }
+    const t = { proj: p, pid: pid || null, page: 0, dirty: !!dirty, rev: dirty ? ++revCounter : 0 };
     DTabs.list.push(t);
     // two open dialogues with their own pictures must not share a Bedrock picture slot
     if (hasOwnPictures(p) && DTabs.list.some(o => o !== t && hasOwnPictures(o.proj) && skinSlotOf(o.proj) === skinSlotOf(p))) {
       p.bedrockSkinSlot = freeSkinSlot(t);
+      if (pid) { t.dirty = true; t.rev = ++revCounter; }
     }
     showDlgTab(DTabs.list.length - 1);
+    if (autoSave && t.dirty) flushBackendSave();
     return t;
   }
   function newDlgTab() {
@@ -408,18 +478,44 @@ const collapsedAnsKeys = new Set();
     const p = blankProject();
     p.id = uniqueDlgId('new_dialogue');
     p.namespace = proj && proj.namespace ? proj.namespace : p.namespace;
-    addDlgTab(p, null);
-    setStatus(`New dialogue "${p.id}" in a new tab — every tab is its own dialogue.`);
+    addDlgTab(p, null, false);
+    setStatus(`New dialogue "${p.id}" in a new tab — save it with Ctrl+S.`);
   }
-  function closeDlgTab(i) {
-    if (!DTabs.list[i]) return;
-    saveLocal();
-    flushBackendSave();
+
+  /** Asks Save / Don't Save / Cancel for unsaved dialogues; resolves true when it is fine to go on */
+  async function confirmUnsaved(tabs, what) {
     stashDlgTab();
+    const dirty = tabs.filter(t => t.dirty);
+    if (!dirty.length) return true;
+    const names = dirty.map(t => `"${escAttr((t.proj && t.proj.id) || 'dialogue')}"`).join(', ');
+    const r = await dlgWindow('Unsaved changes',
+      `<p>${names} ${dirty.length > 1 ? 'have' : 'has'} unsaved changes.</p><p class="dlg-muted">Save before you ${escAttr(what)}?</p>`,
+      [['cancel', 'Cancel'], ['discard', "Don't Save"], ['save', 'Save', 'primary']]);
+    if (!r || r.button === 'cancel') return false;
+    if (r.button === 'discard') { dirty.forEach(t => { t.dirty = false; }); if (dirty.includes(DTabs.list[DTabs.active])) Doc.dirty = false; return true; }
+    // save each one by showing it (saving always writes the active dialogue)
+    const back = DTabs.active;
+    for (const t of dirty) {
+      const i = DTabs.list.indexOf(t);
+      if (i < 0) continue;
+      if (i !== DTabs.active) { stashDlgTab(); showDlgTab(i); }
+      if (!(await flushBackendSave())) return false;
+      stashDlgTab();
+    }
+    if (DTabs.list[back] && back !== DTabs.active) { stashDlgTab(); showDlgTab(back); }
+    return true;
+  }
+
+  async function closeDlgTab(i) {
+    if (!DTabs.list[i]) return;
+    stashDlgTab();
+    if (!(await confirmUnsaved([DTabs.list[i]], 'close it'))) return;
+    stashDlgTab();
+    i = Math.min(i, DTabs.list.length - 1);
     DTabs.list.splice(i, 1);
     if (!DTabs.list.length) {
       const p = blankProject();
-      DTabs.list.push({ proj: p, pid: null, page: 0 });
+      DTabs.list.push({ proj: p, pid: null, page: 0, dirty: false, rev: 0 });
     }
     let next = DTabs.active;
     if (i < DTabs.active) next = DTabs.active - 1;
@@ -433,9 +529,11 @@ const collapsedAnsKeys = new Set();
       const on = i === DTabs.active;
       const p = on ? proj : t.proj;
       const id = (p && p.id) || 'dialogue';
-      return `<div class="doc-tab${on ? ' active' : ''}" data-dtab="${i}" title="${escAttr(id)} — /kcore dlg start ${escAttr(id)}">
+      const dirty = on ? Doc.dirty : t.dirty;
+      return `<div class="doc-tab${on ? ' active' : ''}${dirty ? ' dirty' : ''}" data-dtab="${i}" title="${escAttr(id)}${dirty ? ' (unsaved)' : ''} — /kcore dlg start ${escAttr(id)}">
           <img src="img/favicon.png" alt="" /><span class="kz-tab-name">${escAttr(id)}</span>
-          <button class="kz-tab-close" data-dtab-close="${i}" title="Close tab (the dialogue stays saved)">×</button></div>`;
+          <span class="kz-tab-dirty">●</span>
+          <button class="kz-tab-close" data-dtab-close="${i}" title="Close tab (asks to save unsaved changes)">×</button></div>`;
     }).join('');
     saveOpenDlgTabs();
   }
@@ -457,8 +555,8 @@ const collapsedAnsKeys = new Set();
   /** Replace the whole project and park it in a NEW storage entry so the
       previous project stays untouched in the Open list. */
   function adoptProject(next) {
-    // opens in a new tab; the dialogues already open stay where they are
-    addDlgTab(next, null);
+    // opens in a new tab (not saved yet); the dialogues already open stay where they are
+    addDlgTab(next, null, true);
   }
 
   async function openProjectById(pid) {
@@ -487,7 +585,7 @@ const collapsedAnsKeys = new Set();
     const fmt = (d) => { try { return new Date(d).toLocaleString(); } catch { return d || ''; } };
     const body = list.length
       ? `<ul class="dlg-open-list">${list.map(p => `<li data-id="${escAttr(p._id)}"${p._id === Doc.pid ? ' class="current"' : ''}><span><b>${escAttr(p.name || 'dialogue')}${p._id === Doc.pid ? ' (current)' : ''}</b><em>${escAttr(fmt(p.updatedAt))}</em></span><button class="icon-btn small danger" data-del="${escAttr(p._id)}" title="Delete project"><svg><use href="#d-trash"/></svg></button></li>`).join('')}</ul>`
-      : '<p class="dlg-muted">No saved dialogue projects yet. Your work is saved automatically once you start editing.</p>';
+      : '<p class="dlg-muted">No saved dialogue projects yet. Save your dialogue with File → Save (Ctrl+S), or tick File → Auto Save.</p>';
     const buttons = Backend.native()
       ? [['folder', 'Open Projects Folder'], ['close', 'Close', 'primary']]
       : [['close', 'Close', 'primary']];
@@ -556,10 +654,14 @@ const collapsedAnsKeys = new Set();
       return;
     }
     try { localStorage.removeItem(CUR_KEY); } catch {}
-    DTabs.list = [{ proj, pid: null, page: 0 }];
+    // nothing saved to reopen: the demo (not saved yet), or the crash-recovery copy of unsaved work
+    const recovered = !!loadLocal();
+    DTabs.list = [{ proj, pid: null, page: 0, dirty: recovered, rev: recovered ? ++revCounter : 0 }];
     DTabs.active = 0;
+    Doc.dirty = recovered;
+    Doc.rev = DTabs.list[0].rev;
     Doc.ready = true;
-    flushBackendSave();
+    if (autoSave) flushBackendSave();
   }
 
   function setStatus(msg) {
@@ -1001,7 +1103,7 @@ const collapsedAnsKeys = new Set();
     renderPageList();
     syncPageInputs();
     renderPreview(true);
-    saveLocal();
+    refreshDocUi();   // not an edit: the saved state stays
   }
 
   function openPageById(id) {
@@ -1470,7 +1572,7 @@ const collapsedAnsKeys = new Set();
         renderPageList();
         syncPageInputs();
         renderPreview(true);
-        saveLocal();
+        refreshDocUi();   // not an edit: the saved state stays
         setStatus(`Branched → page "${ans.goto}"`);
         return;
       }
@@ -2675,19 +2777,32 @@ const collapsedAnsKeys = new Set();
     renderPreview(true);
   }
 
-  /** Close the app window; if a stale close handler swallows the request, force it shut. */
-  function closeWindow() {
-    if (!appWindow) return;
-    saveLocal();
-    flushBackendSave();
+  /** Close the app window (asks about unsaved dialogues first); if a stale close handler swallows the
+      request, force it shut. */
+  let closing = false;
+  async function closeWindow() {
+    if (!appWindow || closing) return;
+    if (!(await confirmUnsaved(DTabs.list.slice(), 'close Dialogue Studio'))) return;
+    closing = true;
     appWindow.close().catch(() => {});
     setTimeout(() => { appWindow.destroy?.().catch(() => {}); }, 600);
+  }
+
+  /** Leave for another workspace page (asks about unsaved dialogues first) */
+  async function toWorkspace(href, label) {
+    if (!(await confirmUnsaved(DTabs.list.slice(), `switch to ${label}`))) return;
+    DTabs.list.forEach(t => { t.dirty = false; });
+    Doc.dirty = false;
+    window.location.href = href;
   }
 
   function runCommand(cmd) {
     switch (cmd) {
       case 'new': newDlgTab(); break;
       case 'open-project': openProjectDialog(); break;
+      case 'save': saveProject(); break;
+      case 'save-as': saveProjectAs(); break;
+      case 'toggle-autosave': setAutoSave(!autoSave); break;
       case 'templates': openTemplateModal(); break;
       case 'tab-style': setInspTab('style'); break;
       case 'import-lux': importLux(); break;
@@ -2706,9 +2821,9 @@ const collapsedAnsKeys = new Set();
       case 'mode-java': setPreviewMode('java'); break;
       case 'mode-bedrock-hud': setPreviewMode('bedrock-hud'); break;
       case 'mode-bedrock-form': setPreviewMode('bedrock-form'); break;
-      case 'to-hud': window.location.href = 'index.html'; break;
-      case 'to-gui': window.location.href = 'gui.html'; break;
-      case 'to-j2b': window.location.href = 'j2b.html'; break;
+      case 'to-hud': toWorkspace('index.html', 'the HUD editor'); break;
+      case 'to-gui': toWorkspace('gui.html', 'GUI Studio'); break;
+      case 'to-j2b': toWorkspace('j2b.html', 'J2B Pack Converter'); break;
       case 'exit': closeWindow(); break;
     }
   }
@@ -2773,9 +2888,15 @@ const collapsedAnsKeys = new Set();
       else if (b.dataset.wc === 'close') closeWindow();
     }));
     // HUD / GUI Studio register onCloseRequested. After switching to this page their handler is gone,
-    // but Tauri still waits for JS to finish the close, so X / Alt+F4 did nothing. Registering our own
-    // handler (nothing to confirm: the dialogue is auto-saved) lets the close go through again.
-    if (appWindow?.onCloseRequested) appWindow.onCloseRequested(() => {}).catch(() => {});
+    // but Tauri still waits for JS to finish the close, so X / Alt+F4 did nothing. Our own handler lets
+    // the close go through, and with unsaved dialogues stops it and asks Save / Don't Save / Cancel first.
+    if (appWindow?.onCloseRequested) appWindow.onCloseRequested((event) => {
+      if (closing) return;
+      stashDlgTab();
+      if (!DTabs.list.some(t => t.dirty)) return;
+      event.preventDefault();
+      closeWindow();
+    }).catch(() => {});
     $('#titlebar').addEventListener('mousedown', (e) => {
       if (!appWindow || e.button !== 0 || e.target.closest('.menubar, .tb-controls, .ws-switch, button, input')) return;
       if (e.detail === 2) { appWindow.toggleMaximize(); return; }
@@ -2799,9 +2920,9 @@ const collapsedAnsKeys = new Set();
     $('#ws-switch').addEventListener('click', (e) => {
       const b = e.target.closest('[data-ws]');
       if (!b) return;
-      if (b.dataset.ws === 'hud') window.location.href = 'index.html';
-      else if (b.dataset.ws === 'gui') window.location.href = 'gui.html';
-      else if (b.dataset.ws === 'j2b') window.location.href = 'j2b.html';
+      if (b.dataset.ws === 'hud') toWorkspace('index.html', 'the HUD editor');
+      else if (b.dataset.ws === 'gui') toWorkspace('gui.html', 'GUI Studio');
+      else if (b.dataset.ws === 'j2b') toWorkspace('j2b.html', 'J2B Pack Converter');
     });
 
     document.addEventListener('click', (e) => {
@@ -2984,6 +3105,7 @@ const collapsedAnsKeys = new Set();
         return;
       }
       if (e.ctrlKey && k === 'e') { e.preventDefault(); if (!$('.dlg-wmodal')) openExportDialog(); }
+      else if (e.ctrlKey && k === 's') { e.preventDefault(); if (!$('.dlg-wmodal')) runCommand(e.shiftKey ? 'save-as' : 'save'); }
       else if (e.ctrlKey && k === 'o') { e.preventDefault(); if (!$('.dlg-wmodal')) openProjectDialog(); }
       else if (e.ctrlKey && k === 'i') { e.preventDefault(); importLux(); }
       else if (e.ctrlKey && k === 'n') { e.preventDefault(); runCommand('new'); }
@@ -3021,7 +3143,7 @@ const collapsedAnsKeys = new Set();
     await bootProject();
     if (!themes.some(t => t.id === proj.theme)) proj.theme = themes[0].id;
     renderAll();
-    saveLocal();
+    refreshDocUi();   // not an edit: the saved state stays
     let view = 'preview';
     try { view = localStorage.getItem('kz_dlg_center_view') === 'flow' ? 'flow' : 'preview'; } catch {}
     setCenterView(view);
