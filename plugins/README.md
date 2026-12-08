@@ -30,7 +30,7 @@
    |---|---|
    | `plugins/KaizerCore/config.yml` | The plugin — your settings, Studio never overwrites it |
    | `plugins/KaizerCore/hud/hud.yml` | HUD Studio (`Ctrl+E` → `KaizerHUD_<namespace>.zip`) |
-   | `plugins/KaizerCore/gui/studio.yml`, `gui/menus/*.yml` | GUI Studio (`Ctrl+E` → menu export `.zip`) |
+   | `plugins/KaizerCore/gui/<namespace>/studio.yml` + `menus/*.yml` (one folder per GUI set; older `gui/studio.yml` + `gui/menus/` still read) | GUI Studio (`Ctrl+E` → menu export `.zip`) |
    | `plugins/KaizerCore/dialogues/<id>.yml` | Dialogue Studio (`Ctrl+E` → export window) |
    | `plugins/KaizerCore/bedrockhex.json` | J2B Pack Converter (BedrockHex V2 RGB manifest) |
    | `plugins/Geyser-Spigot/packs/*.mcpack` & `custom_mappings/*.json` *(or chosen Geyser folder)* | Bedrock packs & Geyser V2 mappings for HUD, GUI, and J2B |

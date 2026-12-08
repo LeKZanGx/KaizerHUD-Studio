@@ -37,9 +37,15 @@ final class CoreCommand implements TabExecutor {
             }
             case "list" -> {
                 if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
-                StringBuilder sb = new StringBuilder("&7Menus: ");
-                for (MenuDef m : plugin.menus()) sb.append("&f").append(m.id).append(m.command.isEmpty() ? "" : " &8(/" + m.command + ")").append("&7, ");
-                sender.sendMessage(Texts.component(sb.length() > 9 ? sb.substring(0, sb.length() - 4) : "&7No menus loaded."));
+                if (plugin.menus().isEmpty()) { sender.sendMessage(Texts.component("&7No menus loaded.")); return true; }
+                // one line per GUI set: "<namespace>: id (/cmd), id, ..."
+                java.util.Map<String, StringBuilder> bySet = new java.util.LinkedHashMap<>();
+                for (MenuDef m : plugin.menus()) {
+                    StringBuilder sb = bySet.computeIfAbsent(m.set(), k -> new StringBuilder());
+                    if (sb.length() > 0) sb.append("&7, ");
+                    sb.append("&f").append(m.id).append(m.command.isEmpty() ? "" : " &8(/" + m.command + ")");
+                }
+                for (var e : bySet.entrySet()) sender.sendMessage(Texts.component("&7Menus &b" + e.getKey() + "&7: " + e.getValue()));
             }
             case "reload" -> {
                 if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
@@ -131,7 +137,7 @@ final class CoreCommand implements TabExecutor {
                 sender.sendMessage(Texts.component("&bLive Sync: " + (on ? "&aon &7(listening on &f" + ls.listenAddress() + "&7, Studio uses &f" + ls.address() + "&7)" : "&coff")
                         + " &8· &7linked: &f" + (ls == null ? 0 : ls.linkedCount())
                         + " &8· &7drafts: &f" + (ls == null ? 0 : ls.draftCount())
-                        + " &8· &7pack signature: &f" + (plugin.studio() == null || plugin.studio().packSignature.isEmpty() ? "none (export once)" : plugin.studio().packSignature)));
+                        + " &8· &7pack signature: &f" + packSignatures()));
             }
             case "trident" -> {
                 if (!admin) { sender.sendMessage(plugin.msg("no-permission")); return true; }
@@ -401,10 +407,24 @@ final class CoreCommand implements TabExecutor {
         } else if (args.length == 2 && (args[0].equalsIgnoreCase("minimap") || args[0].equalsIgnoreCase("map"))) {
             for (String s : List.of("on", "off", "status")) if (s.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("open")) {
-            for (MenuDef m : plugin.menus()) if (m.id.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(m.id);
+            String a = args[1].toLowerCase(Locale.ROOT);
+            for (MenuDef m : plugin.menus()) {
+                if (m.id.startsWith(a) && !out.contains(m.id)) out.add(m.id);
+                if (m.key().startsWith(a) && plugin.studios().size() > 1) out.add(m.key());
+            }
         } else if ((args.length == 3 && args[0].equalsIgnoreCase("open")) || (args.length == 2 && args[0].equalsIgnoreCase("close"))) {
             if (sender.hasPermission("kaizerui.admin")) for (Player p : Bukkit.getOnlinePlayers()) out.add(p.getName());
         }
         return out;
+    }
+
+    /** "ns=signature, ..." for every GUI set */
+    private String packSignatures() {
+        StringBuilder sb = new StringBuilder();
+        for (MenuDef.Studio st : plugin.studios()) {
+            if (sb.length() > 0) sb.append(", ");
+            sb.append(st.namespace).append('=').append(st.packSignature.isEmpty() ? "none (export once)" : st.packSignature);
+        }
+        return sb.length() == 0 ? "none (export once)" : sb.toString();
     }
 }

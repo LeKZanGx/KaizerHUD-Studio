@@ -6,9 +6,29 @@
 
 ### English
 - **HUD + GUI + DLG Bedrock packs work together on one server**: GUI Studio and Dialogue Studio now write the same shared form router in `ui/server_form.json` (`src-tauri/src/kz_form_router.json`; branches `kz_gui_forms` / `kz_dlg_forms`, stubs that never hide the real branch). Before, each replaced `main_screen_content`, so only the top pack's forms were styled. **Re-export both the GUI and DLG packs** made with v1.1.8 or older. The GUI validator and tests check that both copies stay identical; DLG's `hud_screen.json` is checked to touch only the actionbar (never the HUD pack's elements).
+- **Several GUI sets and several dialogues on one server (KaizerCore 1.0.9)**:
+  - **GUI Studio tabs**: the **+** in the tab bar opens a new GUI set (its own menus, namespace and Bedrock form slot). Open tabs come back on the next start.
+  - **Export window**: "All open tabs together" makes one zip with ONE Bedrock pack for every set; "Only this tab" makes its own pack.
+  - **16 Bedrock form slots** (`kz_gui_forms`, `kz_gui_forms_1` … `_15`) in the shared router. Every GUI set fills only its own slot, so GUI packs installed side by side keep their look. The slot is picked in Export and saved with the project.
+  - **KaizerCore**: every GUI set has its own folder `gui/<namespace>/` with its own `studio.yml` (font, cursor, camera, sounds) and `menus/`, so a second set no longer overwrites the first one's settings. The old `gui/studio.yml` + `gui/menus/` are still read.
+    - `/kcore open <id>`, or `<namespace>:<id>` when two sets share an id. `open:` / back / next / prev look in the same set first. `/kcore list` shows each set on its own line.
+    - Live Sync publishes into the set's folder and moves an older export of the same namespace to the backup.
+  - **Dialogue Studio tabs** work the same way: **+** opens a new dialogue, and the Export window offers all open tabs together or only this tab.
+  - **Dialogues with their own PNGs** get their own Bedrock picture slot (32 in all) and their own Java font `<ns>:skin_<id>`. Before, they replaced the theme's pictures, so two dialogues overwrote each other. This also fixes an uploaded NPC avatar never showing on Bedrock.
+  - **Re-export** GUI and DLG packs, and update KaizerCore to 1.0.9.
 
 ### ภาษาไทย
 - **pack Bedrock ของ HUD + GUI + DLG ใช้บนเซิร์ฟเดียวกันได้แล้ว**: GUI Studio และ Dialogue Studio เขียนตัวจัดเส้นทางฟอร์มร่วมชุดเดียวกันใน `ui/server_form.json` (`src-tauri/src/kz_form_router.json`; branch `kz_gui_forms` / `kz_dlg_forms` และ stub ที่ไม่ลบของจริง) ก่อนหน้านี้ต่างคนต่างแทน `main_screen_content` เลยมีแค่ pack บนสุดที่หน้าตาถูก **ต้อง export pack ของ GUI และ DLG ใหม่ทั้งคู่** ถ้าทำจาก v1.1.8 หรือเก่ากว่า มี validator และ test คอยเช็คว่าสองฝั่งตรงกัน และ `hud_screen.json` ของ DLG แตะแค่ actionbar ไม่ยุ่งกับของ HUD
+- **ลง GUI หลายชุดและ DLG หลายบทบนเซิร์ฟเดียวกันได้ (KaizerCore 1.0.9)**:
+  - **แท็บใน GUI Studio**: กด **+** ที่แถบแท็บเพื่อเพิ่มชุด GUI ใหม่ แต่ละแท็บมีเมนู namespace และ slot ฟอร์ม Bedrock ของตัวเอง เปิดโปรแกรมรอบหน้าแท็บเดิมจะกลับมาเอง
+  - **หน้า Export**: เลือก "ทุกแท็บที่เปิดอยู่รวมกัน" ได้ zip เดียวและ pack Bedrock ไฟล์เดียวรวมทุกชุด หรือเลือก "เฉพาะแท็บนี้" ได้ pack แยก
+  - **slot ฟอร์ม Bedrock 16 ช่อง** (`kz_gui_forms`, `kz_gui_forms_1` … `_15`) ในตัวจัดเส้นทางร่วม แต่ละชุดใส่แค่ช่องของตัวเอง ลง pack GUI หลายไฟล์พร้อมกันหน้าตาก็ไม่หาย เลือก slot ได้ในหน้า Export และบันทึกไว้กับโปรเจกต์
+  - **KaizerCore**: แต่ละชุดมีโฟลเดอร์ `gui/<namespace>/` ของตัวเอง มี `studio.yml` (font, cursor, กล้อง, เสียง) และ `menus/` แยกกัน ชุดที่สองจึงไม่ทับการตั้งค่าของชุดแรกอีก ส่วน `gui/studio.yml` + `gui/menus/` แบบเก่ายังอ่านได้
+    - `/kcore open <id>` ใช้ได้เหมือนเดิม ถ้าชื่อซ้ำกันให้ใช้ `<namespace>:<id>` ปุ่ม `open:` / back / next / prev หาในชุดเดียวกันก่อน และ `/kcore list` แสดงทีละชุด
+    - Live Sync publish ลงโฟลเดอร์ของชุดนั้น และย้ายไฟล์ export เก่าที่ namespace เดียวกันไปไว้ใน backup
+  - **แท็บใน Dialogue Studio** ใช้แบบเดียวกัน: กด **+** เพื่อเพิ่มบทสนทนาใหม่ หน้า Export เลือกได้ว่ารวมทุกแท็บหรือเฉพาะแท็บนี้
+  - **บทสนทนาที่ใช้ PNG ของตัวเอง** ได้ slot รูป Bedrock ของตัวเอง (มี 32 ช่อง) และ font Java ของตัวเอง `<ns>:skin_<id>` ก่อนหน้านี้รูปพวกนี้ไปแทนรูปของธีม สองบทเลยทับกัน แก้พร้อมกันไปด้วยว่ารูป NPC ที่อัปโหลดเองไม่ขึ้นบน Bedrock
+  - **ต้อง export** pack GUI และ DLG ใหม่ และอัปเดต KaizerCore เป็น 1.0.9
 
 ## v1.1.8 (2026-12-08)
 

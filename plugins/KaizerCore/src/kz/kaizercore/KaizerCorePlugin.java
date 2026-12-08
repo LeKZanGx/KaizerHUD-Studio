@@ -22,6 +22,7 @@ import java.io.File;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
@@ -49,8 +50,14 @@ import java.util.regex.Pattern;
  */
 public final class KaizerCorePlugin extends JavaPlugin implements Listener {
 
+    /** Every page of every GUI set, by "set:id" */
     private final Map<String, MenuDef> menus = new LinkedHashMap<>();
+    /** Pages by their plain id (several when two sets use the same id) */
+    private final Map<String, List<MenuDef>> menusById = new LinkedHashMap<>();
+    /** GUI sets by namespace: each has its own studio.yml (font, cursor, camera, sounds) */
+    private final Map<String, MenuDef.Studio> studios = new LinkedHashMap<>();
     private final Map<String, String> commandAliases = new LinkedHashMap<>();
+    /** The first set's studio: used where no page is involved */
     private MenuDef.Studio studio;
     private JavaMenus javaMenus;
     private BedrockMenus bedrock;
@@ -114,7 +121,10 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
 
     /** HUD Studio's file (KaizerMultiBar called it config.yml), in its own folder so it never meets config.yml */
     static final String HUD_FILE = "hud/hud.yml";
-    /** GUI Studio's folder: studio.yml + menus/ */
+    /**
+     * GUI Studio's folder. Every GUI set has gui/&lt;namespace&gt;/studio.yml + gui/&lt;namespace&gt;/menus/;
+     * STUDIO_FILE / MENUS_DIR are the older single-set layout, still read.
+     */
     static final String GUI_DIR = "gui";
     static final String STUDIO_FILE = GUI_DIR + "/studio.yml";
     static final String MENUS_DIR = GUI_DIR + "/menus";
@@ -143,7 +153,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         fovKey = KaizerCorePlugin.key("fov");
         speedKey = KaizerCorePlugin.key("speed");
         hintKey = KaizerCorePlugin.key("fov_hint");
-        new File(getDataFolder(), MENUS_DIR).mkdirs();
+        new File(getDataFolder(), GUI_DIR).mkdirs();
         reloadAll();
         UpdateCheck.start(this);
 
@@ -294,25 +304,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         bedrockCache.clear();
         Texts.reset();
         Skins.clear();
-        File studioFile = new File(getDataFolder(), STUDIO_FILE);
-        studio = new MenuDef.Studio(YamlConfiguration.loadConfiguration(studioFile));
-        if (!studioFile.exists()) getLogger().warning("studio.yml is missing: export your menus from KaizerHUD Studio (GUI Studio) into plugins/KaizerCore/gui/");
-
-        menus.clear();
-        commandAliases.clear();
-        File[] files = new File(getDataFolder(), MENUS_DIR).listFiles((d, n) -> n.endsWith(".yml") || n.endsWith(".yaml"));
-        if (files != null) {
-            Arrays.sort(files);
-            for (File f : files) {
-                try {
-                    MenuDef m = MenuDef.load(f);
-                    menus.put(m.id.toLowerCase(Locale.ROOT), m);
-                    if (!m.command.isEmpty()) commandAliases.put(m.command.toLowerCase(Locale.ROOT), m.id);
-                } catch (Exception e) {
-                    getLogger().warning("Could not read " + f.getName() + ": " + e.getMessage());
-                }
-            }
-        }
+        loadGuiSets();
         UseLimits.index(menus.values());
         String url = getConfig().getString("resource-pack.url", "");
         packId = url.isBlank() ? null : UUID.nameUUIDFromBytes(("kaizerui:" + url).getBytes(StandardCharsets.UTF_8));
@@ -322,23 +314,127 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         return menus.size();
     }
 
+    /**
+     * GUI sets: every folder gui/&lt;namespace&gt;/ with a studio.yml is one set (its pages in gui/&lt;namespace&gt;/menus/).
+     * The older layout (gui/studio.yml + gui/menus/) is read as one more set, unless a folder set has the same namespace.
+     */
+    private void loadGuiSets() {
+        menus.clear();
+        menusById.clear();
+        studios.clear();
+        commandAliases.clear();
+        File gui = new File(getDataFolder(), GUI_DIR);
+        File[] dirs = gui.listFiles(f -> f.isDirectory() && !f.getName().equals("menus") && !f.getName().startsWith(".")
+                && new File(f, "studio.yml").isFile());
+        if (dirs != null) {
+            Arrays.sort(dirs);
+            for (File d : dirs) loadGuiSet(new File(d, "studio.yml"), new File(d, "menus"), GUI_DIR + "/" + d.getName() + "/");
+        }
+        File legacyStudio = new File(getDataFolder(), STUDIO_FILE);
+        File legacyMenus = new File(getDataFolder(), MENUS_DIR);
+        File[] legacyFiles = legacyMenus.listFiles((d, n) -> n.endsWith(".yml") || n.endsWith(".yaml"));
+        if (legacyStudio.isFile() || (legacyFiles != null && legacyFiles.length > 0)) {
+            MenuDef.Studio st = new MenuDef.Studio(YamlConfiguration.loadConfiguration(legacyStudio));
+            if (studios.containsKey(st.namespace)) {
+                getLogger().warning("gui/studio.yml + gui/menus/ are an older export of the GUI set '" + st.namespace
+                        + "', which is now in gui/" + st.namespace + "/ — the old files are ignored: delete them.");
+            } else {
+                if (!legacyStudio.isFile()) getLogger().warning("gui/studio.yml is missing: export your menus from KaizerHUD Studio (GUI Studio) again");
+                loadGuiSet(legacyStudio, legacyMenus, GUI_DIR + "/");
+            }
+        }
+        studio = studios.isEmpty() ? new MenuDef.Studio(new YamlConfiguration()) : studios.values().iterator().next();
+        if (studios.isEmpty()) getLogger().info("No GUI menus yet: export them from KaizerHUD Studio (GUI Studio) into plugins/KaizerCore/gui/");
+        for (Map.Entry<String, List<MenuDef>> e : menusById.entrySet()) {
+            if (e.getValue().size() < 2) continue;
+            List<String> keys = new ArrayList<>();
+            for (MenuDef m : e.getValue()) keys.add(m.key());
+            getLogger().warning("Menu id '" + e.getKey() + "' is in more than one GUI set " + keys
+                    + ": /kcore open " + e.getKey() + " opens " + keys.get(0) + " — use the full name (set:id) to pick one.");
+        }
+        if (studios.size() > 1) getLogger().info("GUI sets: " + String.join(", ", studios.keySet()));
+    }
+
+    private void loadGuiSet(File studioFile, File menusDir, String where) {
+        MenuDef.Studio st = new MenuDef.Studio(YamlConfiguration.loadConfiguration(studioFile));
+        if (studios.containsKey(st.namespace)) {
+            getLogger().warning(where + "studio.yml uses the namespace '" + st.namespace + "' of another GUI set: skipped. Give every set its own namespace in GUI Studio.");
+            return;
+        }
+        studios.put(st.namespace, st);
+        File[] files = menusDir.listFiles((d, n) -> n.endsWith(".yml") || n.endsWith(".yaml"));
+        if (files == null) return;
+        Arrays.sort(files);
+        for (File f : files) {
+            try {
+                MenuDef m = MenuDef.load(f);
+                m.set = st.namespace;
+                m.studio = st;
+                menus.put(m.key().toLowerCase(Locale.ROOT), m);
+                menusById.computeIfAbsent(m.id.toLowerCase(Locale.ROOT), k -> new ArrayList<>()).add(m);
+                if (!m.command.isEmpty()) {
+                    String cmd = m.command.toLowerCase(Locale.ROOT);
+                    if (commandAliases.containsKey(cmd)) {
+                        getLogger().warning("/" + cmd + " is the command of both " + commandAliases.get(cmd) + " and " + m.key() + ": the first one keeps it.");
+                    } else commandAliases.put(cmd, m.key());
+                }
+            } catch (Exception e) {
+                getLogger().warning("Could not read " + where + "menus/" + f.getName() + ": " + e.getMessage());
+            }
+        }
+    }
+
     /* ───────────── opening menus ───────────── */
 
-    MenuDef menu(String id) { return id == null ? null : menus.get(id.trim().toLowerCase(Locale.ROOT)); }
+    MenuDef menu(String id) { return menu(id, null); }
+
+    /**
+     * A page by "set:id" or plain id. A plain id that more than one set has gives the page of preferSet
+     * (the set of the page the player is on), else the first one.
+     */
+    MenuDef menu(String id, String preferSet) {
+        if (id == null) return null;
+        String k = id.trim().toLowerCase(Locale.ROOT);
+        MenuDef m = menus.get(k);
+        if (m != null) return m;
+        List<MenuDef> list = menusById.get(k);
+        if (list == null || list.isEmpty()) return null;
+        if (preferSet != null) for (MenuDef x : list) if (x.set.equals(preferSet)) return x;
+        return list.get(0);
+    }
 
     /** Live Sync testers (kaizerui.live) see the draft version of a menu when there is one */
-    MenuDef menuFor(Player p, String id) {
+    MenuDef menuFor(Player p, String id) { return menuFor(p, id, null); }
+
+    MenuDef menuFor(Player p, String id, String preferSet) {
         if (id == null) return null;
+        MenuDef m = menu(id, preferSet);
         if (p != null && liveSync != null && p.hasPermission("kaizerui.live")) {
-            MenuDef d = liveSync.draft(id.trim().toLowerCase(Locale.ROOT));
+            MenuDef d = liveSync.draft(m != null ? m.key() : id.trim().toLowerCase(Locale.ROOT), preferSet);
             if (d != null) return d;
         }
-        return menu(id);
+        return m;
     }
 
     Collection<MenuDef> menus() { return menus.values(); }
 
+    /** The first GUI set's studio.yml (use {@link #studioOf(MenuDef)} for a page) */
     MenuDef.Studio studio() { return studio; }
+
+    /** The studio.yml of the page's GUI set */
+    MenuDef.Studio studioOf(MenuDef m) {
+        if (m != null && m.studio != null) return m.studio;
+        if (m != null) {
+            MenuDef.Studio s = studios.get(m.set.isEmpty() ? m.titleNamespace() : m.set);
+            if (s != null) return s;
+        }
+        return studio;
+    }
+
+    /** The studio.yml of a set, or null */
+    MenuDef.Studio studioNamed(String namespace) { return namespace == null ? null : studios.get(namespace.toLowerCase(Locale.ROOT)); }
+
+    Collection<MenuDef.Studio> studios() { return studios.values(); }
 
     JavaMenus java() { return javaMenus; }
 

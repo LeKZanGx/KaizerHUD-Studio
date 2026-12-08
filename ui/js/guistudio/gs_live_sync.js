@@ -273,7 +273,9 @@
         let fields = 0, elements = 0;
         const unknown = [];
         E().checkpoint();
-        r.json.menus.forEach(({ id, yml }) => {
+        r.json.menus.forEach(({ id, yml, set }) => {
+            // KaizerCore 1.0.9+ says which GUI set (namespace) a file belongs to: only ours
+            if (set && set !== p.namespace) return;
             const m = p.menus.find(x => x.id === id);
             if (!m) { unknown.push(id); return; }
             const y = parseMenuYaml(yml);

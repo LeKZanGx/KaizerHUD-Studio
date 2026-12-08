@@ -23,21 +23,131 @@
         toastTimer = setTimeout(() => t.classList.remove('show'), kind === 'error' ? 5000 : 2600);
     };
 
-    /* ───────────── document state ───────────── */
+    /* ───────────── document state ─────────────
+       Doc is the ACTIVE tab. Every tab is one GUI set: its own project (menus, namespace, pictures),
+       undo history and selection. Switching tabs swaps them in and out of the editor. */
+    const TABS_KEY = 'kz_gui_open_tabs';
     const Doc = {
         id: null, name: 'Untitled GUI', dirty: false,
         markDirty() { if (!this.dirty) { this.dirty = true; refreshDoc(); } },
         markSaved(id, name) { this.id = id; if (name) this.name = name; this.dirty = false; refreshDoc(); }
     };
+    const Tabs = { list: [], active: 0 };
+
+    function newTab(project, id, name) {
+        return { id: id || null, name: name || 'Untitled GUI', dirty: false, project: M.normalize(project), history: new M.History(120), menuIndex: 0, selected: null };
+    }
+    /** Copies the editor + Doc state into the active tab */
+    function stashActive() {
+        const t = Tabs.list[Tabs.active];
+        if (!t) return;
+        t.id = Doc.id; t.name = Doc.name; t.dirty = Doc.dirty;
+        t.project = E.project; t.history = E.history; t.menuIndex = E.menuIndex; t.selected = E.selected;
+    }
+    /** Shows tab i (the previous one must be stashed already) */
+    function showTab(i) {
+        const t = Tabs.list[i];
+        if (!t) return;
+        Tabs.active = i;
+        if (E.previewMode) E.togglePreview();
+        E.project = t.project;
+        E.history = t.history;
+        E.menuIndex = Math.max(0, Math.min(t.menuIndex || 0, t.project.menus.length - 1));
+        E.selected = t.selected;
+        E.propsMode = null;
+        E.previewVars = {};
+        Doc.id = t.id; Doc.name = t.name; Doc.dirty = t.dirty;
+        E.renderAll();
+        E.zoomFit();
+        refreshDoc();
+    }
+    function switchTab(i) {
+        if (i === Tabs.active || !Tabs.list[i]) return;
+        stashActive();
+        showTab(i);
+    }
+    function openProjects() { stashActive(); return Tabs.list.map(t => t.project); }
+    /** A namespace no other open tab uses: base, base_2, base_3 … */
+    function uniqueNamespace(base, except) {
+        const used = new Set(Tabs.list.filter(t => t !== except).map(t => t.project.namespace));
+        if (!used.has(base)) return base;
+        let n = 2;
+        while (used.has(`${base}_${n}`)) n++;
+        return `${base}_${n}`;
+    }
+    /** The lowest Bedrock form slot no other open tab uses (16 slots; see gs_export.js) */
+    function freeSlot(except) {
+        const X = GS.Export;
+        const used = new Set(Tabs.list.filter(t => t !== except).map(t => X.formSlotOf(t.project)));
+        for (let s = 0; s < X.GUI_FORM_SLOTS; s++) if (!used.has(s)) return s;
+        return 0;
+    }
+    function freshProject() {
+        const p = M.newProject();
+        p.namespace = uniqueNamespace('kaizerui');
+        p.settings.bedrockFormSlot = freeSlot();
+        return p;
+    }
+    function addTab(project, id, name) {
+        stashActive();
+        const t = newTab(project, id, name);
+        Tabs.list.push(t);
+        // two open sets must not share a Bedrock form slot (their packs would hide each other)
+        const X = GS.Export;
+        if (Tabs.list.some(o => o !== t && X.formSlotOf(o.project) === X.formSlotOf(t.project))) {
+            t.project.settings.bedrockFormSlot = freeSlot(t);
+            if (id) { t.dirty = true; GS.toast(`"${t.name}" moved to Bedrock form slot ${t.project.settings.bedrockFormSlot} (another tab used its slot) — save it.`); }
+        }
+        showTab(Tabs.list.length - 1);
+        return t;
+    }
+    async function closeTab(i) {
+        stashActive();
+        const t = Tabs.list[i];
+        if (!t) return;
+        if (t.dirty && !(await window.kzConfirm(`"${t.name}" has unsaved changes.\n\nClose this tab anyway?`))) return;
+        Tabs.list.splice(i, 1);
+        if (!Tabs.list.length) Tabs.list.push(newTab(freshProject()));
+        let next = Tabs.active;
+        if (i < Tabs.active) next = Tabs.active - 1;
+        else if (i === Tabs.active) next = Math.min(i, Tabs.list.length - 1);
+        showTab(next);
+    }
+    function anyDirty() { stashActive(); return Tabs.list.some(t => t.dirty); }
+
+    function renderTabs() {
+        const host = $('#gs-tabs');
+        if (!host) return;
+        host.innerHTML = Tabs.list.map((t, i) => {
+            const on = i === Tabs.active;
+            const name = on ? Doc.name : t.name;
+            const dirty = on ? Doc.dirty : t.dirty;
+            const ns = (on ? E.project : t.project).namespace;
+            return `<div class="doc-tab${on ? ' active' : ''}${dirty ? ' dirty' : ''}" data-tab="${i}" title="${esc(name)} — namespace ${esc(ns)}">
+                <img src="img/favicon.png" alt="" /><span class="kz-tab-name">${esc(name)}</span><span class="kz-tab-ns">${esc(ns)}</span>
+                <span class="kz-tab-dirty">●</span>
+                <button class="kz-tab-close" data-tab-close="${i}" title="Close tab">×</button></div>`;
+        }).join('');
+        const act = host.querySelector('.doc-tab.active');
+        if (act && act.scrollIntoView) act.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    function saveOpenTabs() {
+        try {
+            const ids = Tabs.list.map((t, i) => (i === Tabs.active ? Doc.id : t.id)).filter(Boolean);
+            const activeId = Doc.id;
+            localStorage.setItem(TABS_KEY, JSON.stringify({ ids, active: activeId }));
+        } catch (e) { /* ignore */ }
+    }
     function refreshDoc() {
         $('#doc-title').textContent = Doc.name;
-        const tab = $('#doc-tab-name'); if (tab) tab.textContent = Doc.name;
         document.title = `${Doc.name}${Doc.dirty ? ' •' : ''} — GUI Studio`;
         document.body.classList.toggle('is-dirty', Doc.dirty);
         $('#gs-save-state').textContent = Doc.dirty ? 'Unsaved changes' : (Doc.id ? 'Saved' : 'Ready');
         try { if (Doc.id) localStorage.setItem(CUR_KEY, Doc.id); else localStorage.removeItem(CUR_KEY); } catch (e) { /* ignore */ }
+        renderTabs();
+        saveOpenTabs();
     }
-    E.onChange = () => Doc.markDirty();
+    E.onChange = () => { Doc.markDirty(); renderTabs(); };
 
     /* ───────────── modal helper ───────────── */
     function modal(title, bodyHtml, buttons, opts) {
@@ -94,22 +204,44 @@
     }
 
     async function confirmDiscard(what) {
-        if (!Doc.dirty) return true;
-        return window.kzConfirm(`You have unsaved changes in "${Doc.name}".\n\n${what} anyway?`);
+        if (!anyDirty()) return true;
+        const names = Tabs.list.filter(t => t.dirty).map(t => `"${t.name}"`).join(', ');
+        return window.kzConfirm(`You have unsaved changes in ${names}.\n\n${what} anyway?`);
     }
 
-    async function newProject() {
-        if (!(await confirmDiscard('Start a new GUI project'))) return;
-        E.load(M.newProject());
-        Doc.markSaved(null, 'Untitled GUI');
+    /** A new GUI set in a new tab (its own menus, a namespace and Bedrock slot no other tab uses) */
+    function newProject() {
+        addTab(freshProject());
+        GS.toast(`New GUI set "${E.project.namespace}" — each tab is its own set of menus`, 'ok');
+    }
+
+    /** The active tab is a blank, unsaved, untouched document (opening a project can reuse it) */
+    function activeIsBlank() {
+        return !Doc.id && !Doc.dirty && E.project.menus.length === 1 && !E.project.menus[0].elements.length;
     }
 
     async function loadById(id, quiet) {
+        stashActive();
+        const open = Tabs.list.findIndex(t => t.id === id);
+        if (open >= 0) { switchTab(open); return true; }
         try {
             const p = await B.get(id);
-            E.load(p.data);
-            Doc.markSaved(p._id, p.name);
-            if (!quiet) GS.toast(`Opened "${p.name}"`, 'ok');
+            if (activeIsBlank() && Tabs.list.length) {
+                // replace the empty tab instead of leaving it behind
+                const i = Tabs.active;
+                Tabs.list[i] = newTab(p.data, p._id, p.name);
+                showTab(i);
+                const X = GS.Export, t = Tabs.list[i];
+                if (Tabs.list.some(o => o !== t && X.formSlotOf(o.project) === X.formSlotOf(t.project))) {
+                    t.project.settings.bedrockFormSlot = freeSlot(t);
+                    Doc.markDirty();
+                }
+            } else {
+                addTab(p.data, p._id, p.name);
+            }
+            if (Tabs.list.some((t, i) => i !== Tabs.active && t.project.namespace === E.project.namespace)) {
+                GS.toast(`Another open tab also uses the namespace "${E.project.namespace}" — change one before exporting them together.`, 'error');
+            } else if (!quiet) GS.toast(`Opened "${p.name}"`, 'ok');
             return true;
         } catch (err) {
             if (!quiet) GS.toast('Could not open: ' + err.message, 'error');
@@ -118,7 +250,6 @@
     }
 
     async function openDialog() {
-        if (!(await confirmDiscard('Open another project'))) return;
         let list = [];
         try { list = await B.list(); } catch (err) { GS.toast(err.message, 'error'); return; }
         const fmt = (d) => { try { return new Date(d).toLocaleString(); } catch (e) { return d || ''; } };
@@ -134,7 +265,13 @@
                     if (del) {
                         e.stopPropagation();
                         if (!(await window.kzConfirm('Delete this GUI project? This cannot be undone.'))) return;
-                        try { await B.remove(del.dataset.del); del.closest('li').remove(); if (Doc.id === del.dataset.del) Doc.markSaved(null); } catch (err) { GS.toast(err.message, 'error'); }
+                        try {
+                            await B.remove(del.dataset.del);
+                            del.closest('li').remove();
+                            if (Doc.id === del.dataset.del) Doc.markSaved(null);
+                            Tabs.list.forEach(t => { if (t.id === del.dataset.del) { t.id = null; t.dirty = true; } });
+                            renderTabs();
+                        } catch (err) { GS.toast(err.message, 'error'); }
                         return;
                     }
                     const li = e.target.closest('li[data-id]');
@@ -145,8 +282,8 @@
     }
 
     /* ───────────── export ───────────── */
-    async function exportDialog() {
-        const p = E.project;
+    /** Errors / warnings of one project as the Export window lists them (model + Bedrock UI check) */
+    function exportCheck(p) {
         const problems = M.validate(p);
         let bedrockReport = null;
         if (!problems.some(x => x.level === 'error') && GS.Export && GS.Export.inspectBedrockUi) {
@@ -154,16 +291,66 @@
                 bedrockReport = { valid: false, errors: [{ level: 'error', msg: 'Bedrock server_form check failed: ' + e.message }], warnings: [], totalControls: 0 };
             }
         }
-        const errors = problems.filter(x => x.level === 'error').concat(bedrockReport ? bedrockReport.errors : []);
-        const warns = problems.filter(x => x.level !== 'error').concat(bedrockReport ? bedrockReport.warnings : []);
+        return {
+            bedrockReport,
+            errors: problems.filter(x => x.level === 'error').concat(bedrockReport ? bedrockReport.errors : []),
+            warns: problems.filter(x => x.level !== 'error').concat(bedrockReport ? bedrockReport.warnings : [])
+        };
+    }
+
+    async function exportDialog() {
+        const p = E.project;
+        stashActive();
+        const multi = Tabs.list.length > 1;
+        const X = GS.Export;
+        const one = exportCheck(p);
+        const { bedrockReport } = one;
+        // every open tab, for "all open tabs together"
+        const tabChecks = multi ? Tabs.list.map((t, i) => ({ t, i, c: i === Tabs.active ? one : exportCheck(t.project) })) : [];
+        const allIssues = () => {
+            const errors = [], warns = [];
+            tabChecks.forEach(({ t, c }) => {
+                c.errors.forEach(x => errors.push({ msg: `[${t.name}] ${x.msg}` }));
+                c.warns.forEach(x => warns.push({ msg: `[${t.name}] ${x.msg}` }));
+            });
+            Tabs.list.forEach(t => Object.defineProperty(t.project, '__tabName', { value: t.name, configurable: true, enumerable: false }));
+            X.bundleProblems(Tabs.list.map(t => t.project)).forEach(x => errors.push(x));
+            return { errors, warns };
+        };
+        let scope = multi ? 'all' : 'one';
+        const issuesOf = () => {
+            if (scope === 'all') return allIssues();
+            const owner = slotOwner(X.formSlotOf(p));
+            const errors = owner ? one.errors.concat({ msg: `Bedrock form slot ${X.formSlotOf(p)} is used by the open tab "${owner}": pick a free slot below.` }) : one.errors;
+            return { errors, warns: one.warns };
+        };
+        const issuesHtml = () => {
+            const { errors, warns } = issuesOf();
+            return (errors.length ? `<div class="gs-problems error"><b>Fix these first:</b><br>${errors.map(x => '• ' + esc(x.msg)).join('<br>')}</div>` : '')
+                + (warns.length ? `<div class="gs-problems"><b>Check:</b><br>${warns.map(x => '• ' + esc(x.msg)).join('<br>')}</div>` : '');
+        };
         const elCount = p.menus.reduce((n, m) => n + m.elements.length, 0);
         const gp = window.GeyserPlatforms;
         let geyserPlatform = gp ? gp.read() : (p.settings.geyserPlatform || 'spigot');
-        const bedrockDestOf = (plat) => gp ? gp.packPath(plat, `KaizerUI_${p.namespace}.mcpack`) : `plugins/Geyser-Spigot/packs/KaizerUI_${p.namespace}.mcpack`;
+        const packLabel = () => {
+            if (scope !== 'all') return p.namespace;
+            const nss = Tabs.list.map(t => t.project.namespace);
+            return nss.length <= 3 ? nss.join('+') : `${nss.slice(0, 2).join('+')}+${nss.length - 2}_more`;
+        };
+        const bedrockDestOf = (plat) => gp ? gp.packPath(plat, `KaizerUI_${packLabel()}.mcpack`) : `plugins/Geyser-Spigot/packs/KaizerUI_${packLabel()}.mcpack`;
         const geyserHintOf = (plat) => gp ? gp.get(plat).hint : "Drag this zip's plugins/ folder onto the server's plugins/ folder.";
         const bedrockCtrlLabel = bedrockReport
             ? `${bedrockReport.totalControls.toLocaleString()} ${bedrockReport.errors.length ? '✕' : bedrockReport.warnings.length ? '⚠' : '✓'}`
             : '—';
+        const mySlot = X.formSlotOf(p);
+        const slotOwner = (s) => { const o = Tabs.list.find((t, i) => i !== Tabs.active && X.formSlotOf(t.project) === s); return o ? o.name : ''; };
+        const slotOptions = () => Array.from({ length: X.GUI_FORM_SLOTS }, (_, s) => {
+            const owner = slotOwner(s);
+            return `<option value="${s}" ${s === mySlot ? 'selected' : ''}>Slot ${s}${owner ? ` — used by "${esc(owner)}"` : ''}</option>`;
+        }).join('');
+        const pluginLine = () => scope === 'all'
+            ? Tabs.list.map(t => `plugins/KaizerCore/gui/${t.project.namespace}/`).join('<br>')
+            : `plugins/KaizerCore/gui/${p.namespace}/`;
         const body = `
             <div class="gs-summary">
               <div><span>Menus</span><b>${p.menus.length}</b></div>
@@ -171,12 +358,25 @@
               <div><span>Bedrock UI</span><b title="Generated Bedrock server_form JSON UI controls">${esc(bedrockCtrlLabel)}</b></div>
               <div><span>Next pack version</span><b>${(M.int(p.packVersion, 0) || 0) + 1}</b></div>
             </div>
+            ${multi ? `<fieldset class="gs-fieldset">
+              <legend>What to export</legend>
+              <label class="gs-check"><input type="radio" name="gs-export-scope" value="all" checked> <span><b>All ${Tabs.list.length} open tabs together</b> <em>— one zip, ONE Bedrock pack with every GUI set (recommended: nothing to layer wrongly)</em></span></label>
+              <label class="gs-check"><input type="radio" name="gs-export-scope" value="one"> <span><b>Only this tab (${esc(Doc.name)})</b> <em>— its own Bedrock pack; it still works next to the other sets' packs</em></span></label>
+            </fieldset>` : ''}
             <p class="gs-muted" id="gs-geyser-hint">${esc(geyserHintOf(geyserPlatform))}</p>
             <ul class="gs-export-list">
-              <li><b>plugins/KaizerCore/gui/</b> menus/*.yml + studio.yml</li>
+              <li><b id="gs-plugin-dest">${pluginLine()}</b> menus/*.yml + studio.yml (needs KaizerCore 1.0.9+)</li>
               <li><b id="gs-bedrock-dest">${esc(bedrockDestOf(geyserPlatform))}</b> Bedrock players (server form)</li>
               <li><b id="gs-java-dest"></b> Java players (menu pictures)</li>
             </ul>
+            <fieldset class="gs-fieldset" style="min-width:0">
+              <legend>Bedrock form slot of this GUI set</legend>
+              <div style="display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;align-items:center">
+                <label class="gs-muted" for="gs-form-slot" style="white-space:nowrap">Slot</label>
+                <select id="gs-form-slot" style="width:100%;min-width:0;max-width:100%;box-sizing:border-box">${slotOptions()}</select>
+              </div>
+              <p class="gs-muted small" style="margin:6px 0 0">Every GUI set (namespace) needs its own slot (16 in all), so separately installed GUI packs never hide each other on Bedrock.</p>
+            </fieldset>
             <fieldset class="gs-fieldset" style="min-width:0">
               <legend>Geyser server (shared with HUD Studio)</legend>
               <div style="display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;align-items:center">
@@ -188,39 +388,65 @@
               <legend>Java resource pack goes into</legend>
               ${Object.entries(GS.Export.PACK_HOSTS).map(([k, h]) => `<label class="gs-check"><input type="radio" name="gs-pack-host" value="${k}" ${(p.settings.packHost || 'itemsadder') === k ? 'checked' : ''}> <span><b>${esc(h.label)}</b> <em>— ${esc(h.apply)}</em></span></label>`).join('')}
             </fieldset>
-            ${errors.length ? `<div class="gs-problems error"><b>Fix these first:</b><br>${errors.map(x => '• ' + esc(x.msg)).join('<br>')}</div>` : ''}
-            ${warns.length ? `<div class="gs-problems"><b>Check:</b><br>${warns.map(x => '• ' + esc(x.msg)).join('<br>')}</div>` : ''}
+            <div id="gs-export-issues">${issuesHtml()}</div>
             <p class="gs-muted small">The server also needs the KaizerCore plugin: <code>plugins/KaizerCore</code> (build with <code>mvn package</code> there, or get the jar from GitHub Releases).</p>`;
         const destOf = (host) => {
-            const h = GS.Export.PACK_HOSTS[host] || GS.Export.PACK_HOSTS.itemsadder;
-            return h.dir ? h.dir(p.namespace) : `KaizerUI_${p.namespace}_java_pack.zip`;
+            const h = X.PACK_HOSTS[host] || X.PACK_HOSTS.itemsadder;
+            const nss = scope === 'all' ? Tabs.list.map(t => t.project.namespace) : [p.namespace];
+            return h.dir ? Array.from(new Set(nss.map(ns => h.dir(ns)))).join(' · ') : `KaizerUI_${packLabel()}_java_pack.zip`;
         };
         let host = p.settings.packHost || 'itemsadder';
-        const r = await modal('Export GUI', body, errors.length ? [['cancel', 'Close']] : [['cancel', 'Cancel'], ['export', 'Export…', 'primary']], {
+        const r = await modal('Export GUI', body, [['cancel', 'Cancel'], ['export', 'Export…', 'primary']], {
             onOpen: (root) => {
-                root.querySelector('#gs-java-dest').textContent = destOf(host);
-                root.querySelectorAll('[name="gs-pack-host"]').forEach(x => x.addEventListener('change', () => {
-                    host = x.value;
+                const refresh = () => {
                     root.querySelector('#gs-java-dest').textContent = destOf(host);
-                }));
+                    root.querySelector('#gs-bedrock-dest').textContent = bedrockDestOf(geyserPlatform);
+                    root.querySelector('#gs-plugin-dest').innerHTML = pluginLine();
+                    root.querySelector('#gs-export-issues').innerHTML = issuesHtml();
+                    const btn = root.querySelector('[data-btn="export"]');
+                    if (btn) btn.disabled = issuesOf().errors.length > 0;
+                };
+                refresh();
+                root.querySelectorAll('[name="gs-pack-host"]').forEach(x => x.addEventListener('change', () => { host = x.value; refresh(); }));
+                root.querySelectorAll('[name="gs-export-scope"]').forEach(x => x.addEventListener('change', () => { scope = x.value; refresh(); }));
+                const slotSel = root.querySelector('#gs-form-slot');
+                if (slotSel) slotSel.addEventListener('change', () => {
+                    p.settings.bedrockFormSlot = parseInt(slotSel.value, 10) || 0;
+                    Doc.markDirty();
+                    refresh();
+                });
                 const gSel = root.querySelector('#gs-geyser-platform');
                 if (gSel) gSel.addEventListener('change', () => {
                     geyserPlatform = gSel.value;
-                    root.querySelector('#gs-bedrock-dest').textContent = bedrockDestOf(geyserPlatform);
                     root.querySelector('#gs-geyser-hint').textContent = geyserHintOf(geyserPlatform);
+                    refresh();
                 });
             }
         });
         if (!r || r.button !== 'export') return;
+        if (issuesOf().errors.length) return;
         if (gp) geyserPlatform = gp.write(geyserPlatform);
-        if (p.settings.packHost !== host) { p.settings.packHost = host; Doc.markDirty(); }
+        stashActive();
+        const targets = scope === 'all' ? Tabs.list.slice() : [Tabs.list[Tabs.active]];
+        // the slot is kept with the project, so the next export of this set uses the same one
+        targets.forEach(t => {
+            let changed = false;
+            if (t.project.settings.packHost !== host) { t.project.settings.packHost = host; changed = true; }
+            if (!Number.isInteger(t.project.settings.bedrockFormSlot)) { t.project.settings.bedrockFormSlot = X.formSlotOf(t.project); changed = true; }
+            if (changed) t.dirty = true;
+        });
+        Doc.dirty = Tabs.list[Tabs.active].dirty;
+        refreshDoc();
         let out;
-        const before = { packUuids: p.packUuids, packVersion: p.packVersion };
+        const before = targets.map(t => ({ p: t.project, packUuids: t.project.packUuids, packVersion: t.project.packVersion }));
+        const undo = () => before.forEach(b => Object.assign(b.p, { packUuids: b.packUuids, packVersion: b.packVersion }));
         try {
             GS.toast('Building export…');
-            out = await GS.Export.build(p, { geyserPlatform });
+            out = targets.length > 1
+                ? await X.buildBundle(targets.map(t => t.project), { geyserPlatform })
+                : await X.build(targets[0].project, { geyserPlatform });
         } catch (err) {
-            Object.assign(p, before);
+            undo();
             GS.toast(err.message, 'error');
             return;
         }
@@ -240,13 +466,19 @@
                 bedrockPack: out.bedrockPack,
                 bedrockPackPath: out.bedrockPackPath
             });
-            if (!path) { Object.assign(p, before); return; }
+            if (!path) { undo(); return; }
             GS.toast('Exported: ' + path, 'ok');
-            // pack version / UUIDs changed: keep them with the project
-            if (Doc.id) { try { await B.update(Doc.id, Doc.name, projectData()); Doc.markSaved(Doc.id); } catch (e) { Doc.markDirty(); } }
-            else Doc.markDirty();
+            // pack version / UUIDs changed: keep them with every exported project
+            stashActive();
+            for (const t of targets) {
+                if (t.id) {
+                    try { M.pruneImages(t.project); await B.update(t.id, t.name, t.project); t.dirty = false; } catch (e) { t.dirty = true; }
+                } else t.dirty = true;
+            }
+            Doc.dirty = Tabs.list[Tabs.active].dirty;
+            refreshDoc();
         } catch (err) {
-            Object.assign(p, before);
+            undo();
             GS.toast('Export failed: ' + err.message, 'error');
         }
     }
@@ -300,6 +532,7 @@
     async function toWorkspace(target, label) {
         if (!(await confirmDiscard(`Switch to ${label}`))) return;
         Doc.dirty = false; // already confirmed
+        Tabs.list.forEach(t => { t.dirty = false; });
         window.location.href = target;
     }
 
@@ -395,6 +628,28 @@
         document.addEventListener('mousedown', (e) => { if (menuOpen && !e.target.closest('.menu')) closeMenus(); });
         window.addEventListener('blur', closeMenus);
         $('#gs-zoom').addEventListener('click', () => E.zoomFit());
+        // GUI set tabs: click switches, × closes, middle click closes, + adds a new set
+        const tabsEl = $('#gs-tabs');
+        if (tabsEl) {
+            tabsEl.addEventListener('click', (e) => {
+                const c = e.target.closest('[data-tab-close]');
+                if (c) { e.stopPropagation(); closeTab(parseInt(c.dataset.tabClose, 10)); return; }
+                const t = e.target.closest('[data-tab]');
+                if (t) switchTab(parseInt(t.dataset.tab, 10));
+            });
+            // many tabs: the mouse wheel scrolls them sideways
+            tabsEl.addEventListener('wheel', (e) => {
+                if (tabsEl.scrollWidth <= tabsEl.clientWidth || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
+                e.preventDefault();
+                tabsEl.scrollLeft += e.deltaY;
+            }, { passive: false });
+            tabsEl.addEventListener('auxclick', (e) => {
+                const t = e.target.closest('[data-tab]');
+                if (t && e.button === 1) { e.preventDefault(); closeTab(parseInt(t.dataset.tab, 10)); }
+            });
+        }
+        const addBtn = $('#gs-tab-add');
+        if (addBtn) addBtn.addEventListener('click', () => newProject());
         $('#ws-switch').addEventListener('click', (e) => {
             const b = e.target.closest('[data-ws]');
             if (!b) return;
@@ -420,7 +675,7 @@
             appWindow.startDragging().catch(() => { });
         });
         appWindow.onCloseRequested(async (event) => {
-            if (!Doc.dirty) return;
+            if (!anyDirty()) return;
             const ok = await window.kzConfirm('You have unsaved changes in GUI Studio.\n\nClose anyway?');
             if (!ok) event.preventDefault();
         });
@@ -582,15 +837,27 @@
         setupKeys();
         setupTooltips();
         setupResizers();
-        // read the last project id before refreshDoc() clears it for the empty document
-        let last = null;
+        // read the open tabs (and the older single "last project") before refreshDoc() overwrites them
+        let saved = null, last = null;
+        try { saved = JSON.parse(localStorage.getItem(TABS_KEY) || 'null'); } catch (e) { /* ignore */ }
         try { last = localStorage.getItem(CUR_KEY); } catch (e) { /* ignore */ }
         E.init(M.newProject());
-        if (!(last && await loadById(last, true))) refreshDoc();
+        Tabs.list = [newTab(E.project)];
+        E.project = Tabs.list[0].project;
+        E.history = Tabs.list[0].history;
+        Tabs.active = 0;
+        const ids = saved && Array.isArray(saved.ids) && saved.ids.length ? saved.ids : (last ? [last] : []);
+        for (const id of ids) await loadById(id, true);
+        if (saved && saved.active) {
+            const i = Tabs.list.findIndex(t => t.id === saved.active);
+            if (i >= 0) switchTab(i);
+        }
+        refreshDoc();
         window.addEventListener('resize', () => E.applyZoom());
     }
 
     GS.Doc = Doc;
+    GS.Tabs = { list: () => { stashActive(); return Tabs.list; }, active: () => Tabs.active, switchTo: switchTab, add: () => newProject(), close: closeTab };
     GS.save = save;
     GS.loadById = loadById;
     GS.newProject = newProject;

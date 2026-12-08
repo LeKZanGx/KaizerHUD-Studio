@@ -33,6 +33,21 @@
         }
       },
       { "kz_gui_forms@server_form.kz_gui_forms": {} },
+      { "kz_gui_forms_1@server_form.kz_gui_forms_1": {} },
+      { "kz_gui_forms_2@server_form.kz_gui_forms_2": {} },
+      { "kz_gui_forms_3@server_form.kz_gui_forms_3": {} },
+      { "kz_gui_forms_4@server_form.kz_gui_forms_4": {} },
+      { "kz_gui_forms_5@server_form.kz_gui_forms_5": {} },
+      { "kz_gui_forms_6@server_form.kz_gui_forms_6": {} },
+      { "kz_gui_forms_7@server_form.kz_gui_forms_7": {} },
+      { "kz_gui_forms_8@server_form.kz_gui_forms_8": {} },
+      { "kz_gui_forms_9@server_form.kz_gui_forms_9": {} },
+      { "kz_gui_forms_10@server_form.kz_gui_forms_10": {} },
+      { "kz_gui_forms_11@server_form.kz_gui_forms_11": {} },
+      { "kz_gui_forms_12@server_form.kz_gui_forms_12": {} },
+      { "kz_gui_forms_13@server_form.kz_gui_forms_13": {} },
+      { "kz_gui_forms_14@server_form.kz_gui_forms_14": {} },
+      { "kz_gui_forms_15@server_form.kz_gui_forms_15": {} },
       { "kz_dlg_forms@server_form.kz_dlg_forms": {} }
     ]
   }

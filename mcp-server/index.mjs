@@ -818,7 +818,7 @@ const TOOLS = [
   },
   {
     name: 'export_plugin_yaml',
-    description: 'Generate KaizerCore plugin YAML files (gui/studio.yml and gui/menus/*.yml). Optionally write them to out_dir.',
+    description: 'Generate KaizerCore plugin YAML files (studio.yml and menus/*.yml of one GUI set). Optionally write them to out_dir — use plugins/KaizerCore/gui/<namespace>/ (KaizerCore 1.0.9+: every GUI set has its own folder).',
     inputSchema: {
       type: 'object',
       properties: {

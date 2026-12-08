@@ -280,6 +280,36 @@ for (const file of fs.readdirSync(SETS).filter((f) => f.endsWith('.json')).sort(
   }
 }
 
+/* Several GUI sets: each fills only its own router slot (kz_gui_forms, kz_gui_forms_1 …) and stubs the rest,
+   so separately installed GUI packs never hide each other; the bundle check catches shared namespace / slot */
+{
+  const X = GS.Export;
+  const mk = (ns, slot) => { const p = M.normalize(M.newProject()); p.namespace = ns; p.settings.bedrockFormSlot = slot; return p; };
+  const a = mk('set_a', 0), b = mk('set_b', 5);
+  const sf = (p) => JSON.parse(X.bedrockUiFiles(p, (id) => `textures/${p.namespace}_gui/${id}`, () => null, {}).serverFormJson);
+  const sa = sf(a), sb = sf(b);
+  const branches = Array.from({ length: X.GUI_FORM_SLOTS }, (_, i) => X.guiFormBranch(i));
+  checked++;
+  if (branches.some((k) => !sa[k] || !sb[k])) fail('every GUI pack must define all 16 router slots');
+  checked++;
+  if (!Array.isArray(sa.kz_gui_forms.controls) || sa.kz_gui_forms_5.controls) fail('set_a (slot 0) must fill only kz_gui_forms');
+  checked++;
+  if (!Array.isArray(sb.kz_gui_forms_5.controls) || sb.kz_gui_forms.controls) fail('set_b (slot 5) must fill only kz_gui_forms_5');
+  checked++;
+  if (JSON.stringify(sa.kz_form_router) !== JSON.stringify(sb.kz_form_router)) fail('the router must be identical in every GUI pack');
+  checked++;
+  if (X.bundleProblems([a, b]).length) fail('two sets with their own namespace + slot must bundle without problems');
+  checked++;
+  if (!X.bundleProblems([a, mk('set_a', 3)]).some((e) => e.msg.includes('namespace'))) fail('bundleProblems must catch a shared namespace');
+  checked++;
+  if (!X.bundleProblems([a, mk('set_c', 0)]).some((e) => e.msg.includes('slot'))) fail('bundleProblems must catch a shared form slot');
+  checked++;
+  const auto = M.normalize(M.newProject());
+  delete auto.settings.bedrockFormSlot;
+  const s = X.formSlotOf(auto);
+  if (!(Number.isInteger(s) && s >= 0 && s < X.GUI_FORM_SLOTS) || s !== X.formSlotOf(auto)) fail('formSlotOf must pick a stable slot from the namespace');
+}
+
 if (UPDATE) console.log(`\nwrote ${written} snapshot file(s)`);
 console.log(`\n${checked} checks, ${failures} failure(s)`);
 process.exit(failures ? 1 : 0);

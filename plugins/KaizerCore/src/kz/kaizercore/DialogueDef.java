@@ -27,6 +27,10 @@ final class DialogueDef {
     final int themeIndex;
     final String speaker;
     final String avatar;
+    /** Bedrock box / avatar index in the dialogue pack (built-in theme, or 60 + skin slot for own pictures) */
+    int bedrockThemeIndex, bedrockAvatarIndex;
+    /** Java font of the dialogue's own pictures ("ns:skin_&lt;id&gt;", glyphs from U+E200), or "" for the theme */
+    String javaSkinFont = "";
     final int typingSpeed;
     final double range;
     final String effect;          // slowness | freeze | none
@@ -180,6 +184,11 @@ final class DialogueDef {
                 sndTyping, sndSelection, sndConfirm,
                 cName, cDlg, cAns, cSel
         );
+        // packs from KaizerHUD Studio 1.1.9+ say which Bedrock box / avatar and Java font to use
+        def.bedrockThemeIndex = y.getInt("bedrock-theme-index", themeIdx);
+        int builtinAvatar = BUILTIN_THEMES.indexOf(avatar);
+        def.bedrockAvatarIndex = y.getInt("bedrock-avatar-index", builtinAvatar >= 0 ? builtinAvatar : themeIdx);
+        def.javaSkinFont = y.getString("java-skin-font", "").trim().toLowerCase(Locale.ROOT);
 
         ConfigurationSection pagesSec = sec(y, "pages", "Pages");
         if (pagesSec != null) {

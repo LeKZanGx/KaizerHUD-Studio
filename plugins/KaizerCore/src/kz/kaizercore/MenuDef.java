@@ -325,6 +325,24 @@ public final class MenuDef {
     /** Opening animation of the whole page (null = appears at once) */
     public final Motion.Clip open;
     public final List<Element> elements;
+    /**
+     * The GUI set this page belongs to (its namespace, e.g. "auraskills_ui") and that set's studio.yml.
+     * Set by KaizerCorePlugin when the page is loaded: every set has its own font, cursor and camera settings.
+     */
+    volatile String set = "";
+    volatile Studio studio;
+
+    /** "set:id" — unique across every GUI set (plain id when the page has no set) */
+    public String key() { return set.isEmpty() ? id : set + ":" + id; }
+
+    public String set() { return set; }
+
+    /** The namespace in the Bedrock title ("kz:&lt;ns&gt;:&lt;id&gt;|..."), or "" */
+    public String titleNamespace() {
+        if (bedrockTitle == null || !bedrockTitle.startsWith("kz:")) return "";
+        int end = bedrockTitle.indexOf(':', 3);
+        return end < 0 ? "" : bedrockTitle.substring(3, end).toLowerCase(java.util.Locale.ROOT);
+    }
 
     private MenuDef(YamlConfiguration y, String fallbackId) {
         this.id = y.getString("id", fallbackId);
@@ -407,6 +425,8 @@ public final class MenuDef {
 
     /** Settings GUI Studio writes to studio.yml */
     public static final class Studio {
+        /** The set's namespace (folder gui/&lt;namespace&gt;/, Java font namespace, Bedrock title marker) */
+        public final String namespace;
         public final String font;
         /** Font of Player Head / Model pixels (see {@link Skins}) */
         public final String skinFont;
@@ -423,6 +443,8 @@ public final class MenuDef {
 
         public Studio(YamlConfiguration y) {
             this.font = y.getString("font", y.getString("namespace", "kaizerui") + ":gui");
+            this.namespace = y.getString("namespace", font.contains(":") ? font.substring(0, font.indexOf(':')) : "kaizerui")
+                    .trim().toLowerCase(java.util.Locale.ROOT);
             this.skinFont = y.getString("skin-font", y.getString("namespace", "kaizerui") + ":kz_skin");
             this.mapFont = y.getString("map-font", "");
             ConfigurationSection c = y.getConfigurationSection("cursor");

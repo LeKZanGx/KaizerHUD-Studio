@@ -1,7 +1,7 @@
 # ─────────────────────────────────────────────────────────────
 #  KaizerCore — your settings.
-#  Menus come from KaizerHUD Studio (GUI Studio): put the exported
-#  plugins/KaizerCore/gui/menus/*.yml and gui/studio.yml here, then /kcore reload.
+#  Menus come from KaizerHUD Studio (GUI Studio): every GUI set is a folder
+#  plugins/KaizerCore/gui/<namespace>/ (studio.yml + menus/*.yml). Put the export here, then /kcore reload.
 #  The Bedrock HUD (HUD Studio) is in hud/hud.yml. Studio never writes this file.
 # ─────────────────────────────────────────────────────────────
 

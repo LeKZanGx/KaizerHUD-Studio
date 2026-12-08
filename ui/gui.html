@@ -241,11 +241,9 @@
 
     <main class="gs-center doc-area">
       <div class="doc-tabs">
-        <div class="doc-tab active">
-          <img src="img/favicon.png" alt="" />
-          <span id="doc-tab-name">Untitled GUI</span>
-          <span class="doc-tab-dirty" id="doc-tab-dirty">●</span>
-        </div>
+        <!-- one tab per GUI set (own menus + namespace); filled by gs_shell.js -->
+        <div class="kz-doc-tabs" id="gs-tabs"></div>
+        <button class="kz-tab-add" id="gs-tab-add" title="New GUI set in a new tab (its own menus and namespace)">+</button>
         <div class="doc-tabs-fill"></div>
         <div class="view-switch" id="gs-platform" role="tablist" title="Show the menu as each edition sees it">
           <button data-platform="java" class="active" title="Java: hologram + cursor">Java</button>

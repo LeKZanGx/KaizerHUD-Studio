@@ -163,10 +163,9 @@
     <!-- CENTER: Document tab + pasteboard + 16:9 GUI-style canvas -->
     <main class="doc-area dlg-center">
       <div class="doc-tabs">
-        <div class="doc-tab active">
-          <img src="img/favicon.png" alt="" />
-          <span id="dlg-doc-name">kingdom_demo</span>
-        </div>
+        <!-- one tab per dialogue; filled by dialogue_app.js -->
+        <div class="kz-doc-tabs" id="dlg-tabs"></div>
+        <button class="kz-tab-add" id="dlg-tab-add" title="New dialogue in a new tab">+</button>
         <div class="view-switch" id="dlg-center-view" role="tablist" title="Live preview or page link map">
           <button class="active" data-cview="preview">Canvas</button>
           <button data-cview="flow">Flow</button>

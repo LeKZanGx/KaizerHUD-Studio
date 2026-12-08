@@ -517,6 +517,52 @@ body.kz-resizing-row * {
 .doc-tab img { width: 14px; height: 14px; }
 .doc-tab #doc-tab-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-tabs-fill { flex: 1; }
+
+/* several documents as tabs (GUI Studio sets, Dialogue Studio dialogues) */
+.kz-doc-tabs {
+    display: flex;
+    align-items: stretch;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.kz-doc-tabs::-webkit-scrollbar { display: none; }
+.kz-doc-tabs .doc-tab {
+    flex-shrink: 0;
+    max-width: 190px;
+    padding: 0 6px 0 10px;
+    background: transparent;
+    border-top-color: transparent;
+    color: var(--ink-dim);
+    cursor: pointer;
+    user-select: none;
+}
+.kz-doc-tabs .doc-tab:hover { color: var(--ink); background: rgba(255, 255, 255, 0.03); }
+.kz-doc-tabs .doc-tab.active { background: var(--s-0); border-top-color: var(--blue); color: var(--ink); }
+.kz-doc-tabs .doc-tab .kz-tab-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kz-doc-tabs .doc-tab .kz-tab-ns { color: var(--ink-faint); font-size: 10px; white-space: nowrap; }
+.kz-doc-tabs .doc-tab .kz-tab-dirty { color: var(--warn); font-size: 9px; visibility: hidden; }
+.kz-doc-tabs .doc-tab.dirty .kz-tab-dirty { visibility: visible; }
+.kz-doc-tabs .doc-tab .kz-tab-close {
+    width: 18px; height: 18px;
+    display: inline-flex; align-items: center; justify-content: center;
+    border: 0; border-radius: 3px;
+    background: transparent; color: var(--ink-faint);
+    font-size: 14px; line-height: 1; cursor: pointer;
+}
+.kz-doc-tabs .doc-tab .kz-tab-close:hover { background: rgba(255, 255, 255, 0.08); color: var(--ink); }
+.kz-tab-add {
+    flex-shrink: 0;
+    width: 30px;
+    border: 0;
+    border-right: 1px solid var(--line);
+    background: transparent;
+    color: var(--ink-dim);
+    font-size: 17px;
+    line-height: 1;
+    cursor: pointer;
+}
+.kz-tab-add:hover { color: var(--ink); background: rgba(255, 255, 255, 0.05); }
 .doc-meta {
     display: flex;
     align-items: center;

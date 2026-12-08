@@ -125,6 +125,15 @@ All three Bedrock packs can be installed on the same Geyser server, in any order
 - Packs exported with **v1.1.8 or older** still replace the router on their own — **re-export both the GUI and the DLG pack** once with this version.
 - J2B only changes `chest_screen.json` / `ui_common.json`, so it never meets these files.
 
+### Several dialogues (tabs)
+- The **+** in the tab bar opens a new dialogue in its own tab (each tab is its own saved project; open tabs come back on the next start). Middle click or **×** closes a tab; the dialogue stays in File → Open.
+- **Export → "All open tabs together"** writes every open dialogue's `.yml`, **one** Bedrock pack (`KaizerDialogue_<ns>.mcpack`) and one Java pack for all of them, in the namespace of the active tab. **"Only this tab"** exports one dialogue.
+- **Own PNGs** (Style → custom PNGs) no longer replace the template's pictures. A dialogue with its own pictures gets:
+  - **Bedrock:** its own picture slot (0–31; the box index sent is 60 + slot) with textures in `textures/kzdlg/skins/<id>/`. Every DLG pack lists all 32 slots (stubs for the ones it does not own), so dialogue packs installed side by side never swap pictures. Pick the slot in the Export window; open tabs never share one.
+  - **Java:** its own font `<ns>:skin_<id>` (`assets/<ns>/textures/dialogue/skin_<id>/`).
+  - Exported alone, it gets a pack of its own: `KaizerDialogue_<ns>_<id>.mcpack`.
+- The `.yml` gets `bedrock-theme-index`, `bedrock-avatar-index` and `java-skin-font` (KaizerCore 1.0.9+). This also fixes an uploaded NPC avatar that never showed on Bedrock.
+
 ### Troubleshooting
 | Problem | Fix |
 |---|---|
@@ -220,6 +229,15 @@ All three Bedrock packs can be installed on the same Geyser server, in any order
 - **GUI** กับ **DLG** แก้ `server_form.json` ทั้งคู่ จึงเขียน **ตัวจัดเส้นทางฟอร์มร่วมชุดเดียวกัน** (`src-tauri/src/kz_form_router.json`): เมนู GUI (title `kz:<ns>:<menu>|`) ไป `kz_gui_forms`, หน้าต่าง choice ของ DLG (title `kzdlg|`) ไป `kz_dlg_forms`, ฟอร์มอื่นใช้หน้าตาปกติของเกม แต่ละ pack ใส่ branch ของอีกฝั่งเป็น stub เล็ก ๆ ที่ไม่ลบของจริง
 - pack ที่ export จาก **v1.1.8 หรือเก่ากว่า** ยังแทนตัวจัดเส้นทางเองอยู่ — **export pack ของ GUI และ DLG ใหม่ทั้งคู่** หนึ่งครั้งด้วยเวอร์ชันนี้
 - J2B แก้แค่ `chest_screen.json` / `ui_common.json` ไม่ยุ่งกับสองไฟล์นี้
+
+### หลายบทสนทนา (แท็บ)
+- กด **+** ที่แถบแท็บเพื่อเปิดบทสนทนาใหม่ในแท็บของตัวเอง แต่ละแท็บเป็นโปรเจกต์ที่บันทึกแยกกัน เปิดโปรแกรมรอบหน้าแท็บเดิมจะกลับมาเอง ปิดแท็บด้วยคลิกกลางหรือ **×** ได้ บทสนทนายังอยู่ใน File → Open
+- **Export → "ทุกแท็บที่เปิดอยู่รวมกัน"** เขียน `.yml` ของทุกบท ได้ pack Bedrock **ไฟล์เดียว** (`KaizerDialogue_<ns>.mcpack`) และ Java pack ชุดเดียวสำหรับทุกบท ใช้ namespace ของแท็บที่เปิดอยู่ ส่วน **"เฉพาะแท็บนี้"** export บทเดียว
+- **PNG ของตัวเอง** (Style → custom PNGs) จะไม่ไปแทนรูปของเทมเพลตอีกแล้ว บทที่มีรูปของตัวเองจะได้:
+  - **Bedrock:** slot รูปของตัวเอง (0–31 ค่าที่ส่งคือ 60 + slot) รูปอยู่ที่ `textures/kzdlg/skins/<id>/` ทุก pack ของ DLG มีครบทั้ง 32 slot (slot ที่ไม่ใช่ของตัวเองเป็น stub) เลยลง pack หลายไฟล์พร้อมกันรูปก็ไม่สลับกัน เลือก slot ได้ในหน้า Export แท็บที่เปิดพร้อมกันจะไม่ได้ slot ซ้ำกัน
+  - **Java:** font ของตัวเอง `<ns>:skin_<id>` (`assets/<ns>/textures/dialogue/skin_<id>/`)
+  - ถ้า export แยก จะได้ pack ของตัวเอง `KaizerDialogue_<ns>_<id>.mcpack`
+- ไฟล์ `.yml` มี `bedrock-theme-index`, `bedrock-avatar-index` และ `java-skin-font` เพิ่ม (ต้องใช้ KaizerCore 1.0.9+) แก้ปัญหารูป NPC ที่อัปโหลดเองไม่ขึ้นบน Bedrock ไปด้วย
 
 ### แก้ปัญหา
 | อาการ | วิธีแก้ |

@@ -12,7 +12,7 @@ The all-in-one server plugin for **KaizerHUD Studio** (Paper / Purpur / Folia `1
 |---|---|
 | `plugins/KaizerCore/config.yml` | The plugin (your settings; Studio never overwrites it) |
 | `plugins/KaizerCore/hud/hud.yml` | HUD Studio |
-| `plugins/KaizerCore/gui/studio.yml`, `gui/menus/*.yml` | GUI Studio |
+| `plugins/KaizerCore/gui/<namespace>/studio.yml` + `menus/*.yml` (one folder per GUI set; older `gui/studio.yml` + `gui/menus/` still read) | GUI Studio |
 | `plugins/KaizerCore/dialogues/<id>.yml` | Dialogue Studio ([guide](../../docs/DIALOGUE_STUDIO.md)) |
 | `plugins/KaizerCore/bedrockhex.json` | J2B Pack Converter (BedrockHex V2 manifest) |
 

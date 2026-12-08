@@ -1247,12 +1247,27 @@
        Every KaizerHUD Studio pack that changes ui/server_form.json writes these SAME elements, value for
        value (Rust twin: shared_form_router() in src-tauri/src/dialogue.rs). Bedrock layers packs element by
        element, so whichever pack is on top the router is the same and sends each form to its own branch:
-         kz_gui_forms — GUI Studio menus (title "kz:<ns>:<menu>|"): real in the GUI pack, a stub in the others
+         kz_gui_forms, kz_gui_forms_1 … kz_gui_forms_15 — 16 GUI slots. Every GUI set (namespace) uses its own
+                      slot (title "kz:<ns>:<menu>|"): real in that set's pack, a stub everywhere else, so several
+                      GUI packs installed side by side all keep their look.
          kz_dlg_forms — Dialogue Studio choice forms (title "kzdlg|"): real in the DLG pack, a stub in the others
        A stub sets only type + size (the same values as the real branch), so a stub on top never hides the
        real branch's controls. Forms with neither marker keep the game's own long_form.
        Before this router, GUI and DLG each replaced main_screen_content, so only the top pack's forms worked. */
     const KZ_FORM_BRANCH_STUB = Object.freeze({ type: 'panel', size: ['100%', '100%'] });
+    const GUI_FORM_SLOTS = 16;
+    /** The router branch of a GUI slot (slot 0 keeps the name packs had before slots) */
+    function guiFormBranch(slot) { return slot ? `kz_gui_forms_${slot}` : 'kz_gui_forms'; }
+    function guiFormBranches() { return Array.from({ length: GUI_FORM_SLOTS }, (_, i) => guiFormBranch(i)); }
+    /** The GUI slot of a project: its saved choice, else one picked from the namespace */
+    function formSlotOf(p) {
+        const s = p && p.settings ? p.settings.bedrockFormSlot : null;
+        if (Number.isInteger(s) && s >= 0 && s < GUI_FORM_SLOTS) return s;
+        const ns = String((p && p.namespace) || 'kaizerui');
+        let h = 0;
+        for (let i = 0; i < ns.length; i++) h = (h * 31 + ns.charCodeAt(i)) >>> 0;
+        return h % GUI_FORM_SLOTS;
+    }
     function sharedFormRouter() {
         return {
             main_screen_content: {
@@ -1281,7 +1296,7 @@
                             controls: [{ 'long_form@server_form.long_form': {} }]
                         }
                     },
-                    { 'kz_gui_forms@server_form.kz_gui_forms': {} },
+                    ...guiFormBranches().map(b => ({ [`${b}@server_form.${b}`]: {} })),
                     { 'kz_dlg_forms@server_form.kz_dlg_forms': {} }
                 ]
             }
@@ -2015,9 +2030,11 @@
         const commonDoc = buildCommonDoc(commonNs, flipBooks || {});
         files.unshift({ path: `ui/${ns}/common.json`, text: formatBedrockJson(commonDoc) + '\n' });
 
-        // shared router (same in the Dialogue Studio pack) + our real branch + a stub for the DLG branch
+        // shared router (same in the Dialogue Studio pack) + our real slot + stubs for the other slots and DLG
         Object.assign(root, sharedFormRouter());
-        root.kz_gui_forms = { type: 'panel', size: ['100%', '100%'], controls: wrapperControls };
+        const mySlot = guiFormBranch(formSlotOf(p));
+        guiFormBranches().forEach(b => { root[b] = Object.assign({}, KZ_FORM_BRANCH_STUB); });
+        root[mySlot] = { type: 'panel', size: ['100%', '100%'], controls: wrapperControls };
         root.kz_dlg_forms = Object.assign({}, KZ_FORM_BRANCH_STUB);
         return {
             defsJson: JSON.stringify({ ui_defs: uiDefs }, null, 2) + '\n',
@@ -2189,8 +2206,9 @@
                 || JSON.stringify(sfDoc.kz_form_router) !== JSON.stringify(shared.kz_form_router)) {
                 add('error', 'ui/server_form.json: main_screen_content / kz_form_router differ from the shared KaizerHUD form router (GUI + Dialogue Studio packs would conflict).');
             }
-            if (!sfDoc.kz_gui_forms || !sfDoc.kz_dlg_forms) {
-                add('error', 'ui/server_form.json must define both router branches kz_gui_forms and kz_dlg_forms.');
+            const missing = guiFormBranches().concat('kz_dlg_forms').filter(b => !sfDoc[b]);
+            if (missing.length) {
+                add('error', `ui/server_form.json must define every router branch (missing: ${missing.join(', ')}).`);
             }
         }
 
@@ -2601,7 +2619,8 @@
     }
 
     function readme(p, javaPackName, bedrockPackPath, geyserPlatform) {
-        const cmds = p.menus.map(m => `  /kcore open ${m.id}${m.command ? `   (or /${m.command})` : ''}`).join('\n');
+        const cmds = p.menus.map(m => `  /kcore open ${m.id}${m.command ? `   (or /${m.command})` : ''}`).join('\n')
+            + `\n  (when another GUI set has a page with the same id: /kcore open ${p.namespace}:<id>)`;
         const host = PACK_HOSTS[p.settings.packHost] || PACK_HOSTS.itemsadder;
         const geyser = geyserInfo(geyserPlatform);
         const pad = '\n                                   ';
@@ -2613,16 +2632,22 @@
 
 What is in this zip
 -------------------
-plugins/KaizerCore/gui/menus/*.yml your menus (one file per page)
-plugins/KaizerCore/gui/studio.yml  cursor + in-game settings from GUI Studio
+plugins/KaizerCore/gui/${p.namespace}/menus/*.yml
+                                   your menus (one file per page)
+plugins/KaizerCore/gui/${p.namespace}/studio.yml
+                                   cursor + in-game settings of this GUI set
                                    (the plugin's own settings stay in plugins/KaizerCore/config.yml)
 ${bedrockPackPath}
                                    Bedrock pack: Geyser sends it to Bedrock players
 ${javaLine}
 
+Every GUI set (namespace) has its own folder, so several sets can be installed side by side.
+An older export put this set in plugins/KaizerCore/gui/menus/ + gui/studio.yml: delete those
+when you install this one (KaizerCore warns about them on /kcore reload).
+
 Install
 -------
-1. Put KaizerCore-1.0.8.jar in plugins/ (from GitHub Releases, or plugins/KaizerCore/target).
+1. Put KaizerCore-1.0.9.jar (or newer) in plugins/ (from GitHub Releases, or plugins/KaizerCore/target).
    Needed: Paper / Purpur / Folia 1.21+.
    Recommended: PacketEvents (locks the camera so the mouse moves a cursor),
                 PlaceholderAPI (placeholders in texts and labels),
@@ -2834,9 +2859,10 @@ ${creditText}`;
         const files = pluginFiles(p);
         const { glyphs, cursorSrc } = files;
 
+        // every GUI set has its own folder (KaizerCore 1.0.9+): its own studio.yml (font, cursor, camera) next to its menus
         const root = [];
-        files.menus.forEach(m => root.push({ path: `plugins/KaizerCore/gui/menus/${m.id}.yml`, text: m.yml }));
-        root.push({ path: 'plugins/KaizerCore/gui/studio.yml', text: files.studio });
+        files.menus.forEach(m => root.push({ path: `plugins/KaizerCore/gui/${ns}/menus/${m.id}.yml`, text: m.yml }));
+        root.push({ path: `plugins/KaizerCore/gui/${ns}/studio.yml`, text: files.studio });
 
         /* Java pack */
         const host = PACK_HOSTS[p.settings.packHost] || PACK_HOSTS.itemsadder;
@@ -2997,9 +3023,151 @@ ${creditText}`;
             packHost: p.settings.packHost || 'itemsadder',
             warnings: problems.filter(x => x.level !== 'error').concat(bedrockReport.warnings),
             bedrockReport,
-            glyphCount: glyphs.all().length
+            glyphCount: glyphs.all().length,
+            namespace: ns,
+            formSlot: formSlotOf(p),
+            geyserPlatform
         };
     }
 
-    GS.Export = { PACK_HOSTS, buildLive, buildLivePack, bedrockScale, BEDROCK_MAX_W, BEDROCK_MAX_H, build, bedrockMarker, slotMarker, bedrockSlots, hexToRgb, defaultCursorPng, menuYaml, bedrockUiFiles, serverFormJson, sharedFormRouter, validateBedrockUi, inspectBedrockUi, bedrockMotion, mapTextures };
+    /** Problems that stop several GUI sets from being installed together (same namespace or same form slot) */
+    function bundleProblems(projects) {
+        const out = [];
+        const byNs = new Map(), bySlot = new Map();
+        projects.forEach((p, i) => {
+            const label = (p.__tabName || `Tab ${i + 1}`);
+            const ns = p.namespace, slot = formSlotOf(p);
+            if (byNs.has(ns)) out.push({ level: 'error', msg: `"${byNs.get(ns)}" and "${label}" both use the namespace "${ns}": give every GUI set its own namespace (Project settings).` });
+            else byNs.set(ns, label);
+            if (bySlot.has(slot)) out.push({ level: 'error', msg: `"${bySlot.get(slot)}" and "${label}" both use Bedrock form slot ${slot}: pick another slot in Export.` });
+            else bySlot.set(slot, label);
+        });
+        return out;
+    }
+
+    /**
+     * Several GUI sets (the open tabs) as ONE export: every set keeps its own plugin folder and Java pictures,
+     * and the Bedrock side is a single .mcpack that holds every set (each in its own router slot), so players
+     * download one pack and nothing can be layered wrongly. Each project gets its pack version bumped.
+     */
+    async function buildBundle(projects, opts) {
+        if (!Array.isArray(projects) || !projects.length) throw new Error('Nothing to export');
+        if (projects.length === 1) return build(projects[0], opts);
+        const clash = bundleProblems(projects);
+        if (clash.length) {
+            const err = new Error(clash.map(e => '• ' + e.msg).join('\n'));
+            err.problems = clash;
+            throw err;
+        }
+        const parts = [];
+        for (const p of projects) parts.push(await build(p, opts));
+        const nss = parts.map(x => x.namespace);
+        const geyserPlatform = parts[0].geyserPlatform;
+        const label = nss.length <= 3 ? nss.join('+') : `${nss.slice(0, 2).join('+')}+${nss.length - 2}_more`;
+        const bedrockPackPath = `${geyserInfo(geyserPlatform).dir}/KaizerUI_${label}.mcpack`;
+
+        /* plugin folders + Java pictures in pack-plugin folders: every set as it is */
+        const root = [];
+        parts.forEach(x => x.root.forEach(f => { if (f.path !== 'README_KaizerCore.txt') root.push(f); }));
+
+        /* Java pack for the "Separate .zip" host: one zip with every namespace's assets */
+        const seenJava = new Set();
+        const javaPack = [];
+        parts.forEach(x => x.javaPack.forEach(f => {
+            if (seenJava.has(f.path)) return;
+            seenJava.add(f.path);
+            javaPack.push(f.path === 'pack.mcmeta' ? { path: f.path, text: packMcmeta(`KaizerCore menus (${nss.join(', ')})`) } : f);
+        }));
+        const javaPackName = javaPack.length ? `KaizerUI_${label}_java_pack.zip` : null;
+        const javaStandalone = [];
+        const seenSa = new Set();
+        parts.forEach(x => x.javaStandalone.forEach(f => {
+            if (seenSa.has(f.path)) return;
+            seenSa.add(f.path);
+            javaStandalone.push(f);
+        }));
+
+        /* Bedrock: one pack, the routers merged (every set fills its own slot) */
+        const skip = new Set(['manifest.json', 'ui/_ui_defs.json', 'ui/server_form.json']);
+        const bedrockPack = [];
+        const seenBr = new Set();
+        let serverForm = null;
+        const defs = [];
+        for (const x of parts) {
+            for (const f of x.bedrockPack) {
+                if (f.path === 'ui/server_form.json') {
+                    const doc = JSON.parse(f.text);
+                    if (!serverForm) serverForm = doc;
+                    else Object.keys(doc).forEach(k => {
+                        if (doc[k] && Array.isArray(doc[k].controls) && !(serverForm[k] && Array.isArray(serverForm[k].controls))) serverForm[k] = doc[k];
+                    });
+                    continue;
+                }
+                if (f.path === 'ui/_ui_defs.json') {
+                    JSON.parse(f.text).ui_defs.forEach(d => { if (!defs.includes(d)) defs.push(d); });
+                    continue;
+                }
+                if (skip.has(f.path) || seenBr.has(f.path)) continue;
+                seenBr.add(f.path);
+                bedrockPack.push(f);
+            }
+        }
+        const version = Math.max(...projects.map(p => M().int(p.packVersion, 1) || 1));
+        const idSeed = 'kaizerui-gui-bundle:' + nss.slice().sort().join(',');
+        const uuidFrom = (s) => {
+            const h = cyrb53(s, 1) + cyrb53(s, 2);
+            return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+        };
+        bedrockPack.unshift({
+            path: 'manifest.json',
+            text: JSON.stringify({
+                format_version: 2,
+                header: {
+                    name: `KaizerCore menus (${nss.join(', ')})`,
+                    description: 'Cursor GUI menus — made with KaizerHUD Studio',
+                    uuid: uuidFrom(idSeed + ':header'),
+                    version: [1, 0, version],
+                    min_engine_version: [1, 20, 0]
+                },
+                modules: [{ type: 'resources', uuid: uuidFrom(idSeed + ':module'), version: [1, 0, version] }]
+            }, null, 2) + '\n'
+        });
+        const defsJson = JSON.stringify({ ui_defs: defs }, null, 2) + '\n';
+        const serverFormJson = JSON.stringify(serverForm, null, 2) + '\n';
+        bedrockPack.push({ path: 'ui/_ui_defs.json', text: defsJson });
+        bedrockPack.push({ path: 'ui/server_form.json', text: serverFormJson });
+        const uiFiles = bedrockPack.filter(f => f.path.startsWith('ui/') && f.path !== 'ui/_ui_defs.json' && f.path !== 'ui/server_form.json');
+        const bedrockReport = validateBedrockUi({ defsJson, serverFormJson, files: uiFiles }, { ns: nss[0], packPaths: new Set(bedrockPack.map(f => f.path)) });
+        if (bedrockReport.errors.length) {
+            const err = new Error('Bedrock server_form validation failed:\n' + bedrockReport.errors.map(e => '• ' + e.msg).join('\n'));
+            err.problems = bedrockReport.issues;
+            throw err;
+        }
+
+        const readmes = projects.map(p => readme(p, javaPackName, bedrockPackPath, geyserPlatform));
+        root.push({
+            path: 'README_KaizerCore.txt',
+            text: `KaizerCore — ${projects.length} GUI sets in one export (${nss.join(', ')})
+==============================================
+
+Every set has its own folder plugins/KaizerCore/gui/<namespace>/ and its own Java pictures.
+Bedrock players get ONE pack with every set: ${bedrockPackPath}
+If you installed one of these sets before as its own .mcpack (KaizerUI_<namespace>.mcpack),
+delete that file from the Geyser packs folder — this pack replaces it.
+
+` + readmes.join('\n\n==============================================\n\n')
+        });
+        return {
+            root, javaPack, bedrockPack, javaPackName, bedrockPackPath, javaStandalone,
+            fileName: `KaizerUI_${label}.zip`,
+            packHost: parts[0].packHost,
+            warnings: parts.reduce((a, x) => a.concat(x.warnings.map(w => Object.assign({}, w, { msg: `[${x.namespace}] ${w.msg}` }))), []).concat(bedrockReport.warnings),
+            bedrockReport,
+            glyphCount: parts.reduce((n, x) => n + x.glyphCount, 0),
+            namespaces: nss,
+            parts
+        };
+    }
+
+    GS.Export = { PACK_HOSTS, GUI_FORM_SLOTS, formSlotOf, guiFormBranch, bundleProblems, buildBundle, buildLive, buildLivePack, bedrockScale, BEDROCK_MAX_W, BEDROCK_MAX_H, build, bedrockMarker, slotMarker, bedrockSlots, hexToRgb, defaultCursorPng, menuYaml, bedrockUiFiles, serverFormJson, sharedFormRouter, validateBedrockUi, inspectBedrockUi, bedrockMotion, mapTextures };
 })();

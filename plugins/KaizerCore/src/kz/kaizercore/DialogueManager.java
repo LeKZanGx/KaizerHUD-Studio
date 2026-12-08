@@ -266,8 +266,7 @@ final class DialogueManager implements Listener {
         if (s.bedrock) {
             String flags = (s.def.backgroundFog && s.def.showPortrait) ? "f1"
                     : (s.def.showPortrait ? "f2" : (s.def.backgroundFog ? "f3" : "f0"));
-            int avatarIdx = Math.max(0, DialogueDef.BUILTIN_THEMES.indexOf(s.def.avatar));
-            String headerPrefix = String.format("kzdlg|%02d%s|a%02d|", s.def.themeIndex, flags, avatarIdx); // 15 bytes
+            String headerPrefix = String.format("kzdlg|%02d%s|a%02d|", s.def.bedrockThemeIndex, flags, s.def.bedrockAvatarIndex); // 15 bytes
             String paddedSpeaker = padUtf8(DialogueText.strip(speaker), 20); // 20 bytes (bytes 15..35)
             StringBuilder body = new StringBuilder();
             for (int i = 0; i < sliced.size(); i++) {
@@ -298,28 +297,31 @@ final class DialogueManager implements Listener {
         Key overlayFont = Key.key(ns, "overlay");
         TextComponent.Builder b = Component.text();
 
-        int themeBase = 0xE200 + s.def.themeIndex * 16;
+        // the dialogue's own pictures: its own font (glyphs from U+E200); else the theme's block in <ns>:overlay
+        boolean skin = !s.def.javaSkinFont.isEmpty() && s.def.javaSkinFont.indexOf(':') > 0;
+        Key boxFont = skin ? Key.key(s.def.javaSkinFont) : overlayFont;
+        int themeBase = skin ? 0xE200 : 0xE200 + s.def.themeIndex * 16;
         char chDlgBg = (char) (themeBase);
         char chPortrait = (char) (themeBase + 1);
         char chAvatar = (char) (themeBase + 2);
         char chNameplate = (char) (themeBase + 3);
 
         // 1. Dialogue box background (224px wide, advance = 225)
-        b.append(Component.text(String.valueOf(chDlgBg)).font(overlayFont));
+        b.append(Component.text(String.valueOf(chDlgBg)).font(boxFont));
 
         // 2. Portrait frame (36px, adv 37) + avatar (26px, adv 27) at top-left corner
         if (s.def.showPortrait) {
             b.append(space(overlayFont, -234));
-            b.append(Component.text(String.valueOf(chPortrait)).font(overlayFont));
+            b.append(Component.text(String.valueOf(chPortrait)).font(boxFont));
             b.append(space(overlayFont, -32));
-            b.append(Component.text(String.valueOf(chAvatar)).font(overlayFont));
+            b.append(Component.text(String.valueOf(chAvatar)).font(boxFont));
             b.append(space(overlayFont, 202));
         }
 
         // 3. Nameplate (92px, adv 93) + speaker text
         if (s.def.showName) {
             b.append(space(overlayFont, -194));
-            b.append(Component.text(String.valueOf(chNameplate)).font(overlayFont));
+            b.append(Component.text(String.valueOf(chNameplate)).font(boxFont));
             List<DialogueText.Glyph> name = DialogueText.trim(DialogueText.parse(speaker), 80);
             int nameW = (int) Math.round(DialogueText.width(name));
             b.append(space(overlayFont, -85));
@@ -349,11 +351,11 @@ final class DialogueManager implements Listener {
 
             // Position answer_box overlapping top-right of dialogue_bg (x = 128..294)
             b.append(space(overlayFont, -97));
-            b.append(Component.text(String.valueOf(chAnsBox)).font(overlayFont));
+            b.append(Component.text(String.valueOf(chAnsBox)).font(boxFont));
 
             // Golden pointing hand on the left edge of answer_box pointing at selected choice
             b.append(space(overlayFont, -178));
-            b.append(Component.text(String.valueOf(chHand)).font(overlayFont));
+            b.append(Component.text(String.valueOf(chHand)).font(boxFont));
             b.append(space(overlayFont, 161));
 
             // Render choices 1..count inside answer_box (y = -47, -36, -25, -14)
@@ -382,8 +384,7 @@ final class DialogueManager implements Listener {
 
         String speakerRaw = (s.page.speaker != null && !s.page.speaker.isBlank()) ? s.page.speaker : s.def.speaker;
         String speaker = DialogueText.strip(plugin.resolveText(p, speakerRaw));
-        int avatarIdx = Math.max(0, DialogueDef.BUILTIN_THEMES.indexOf(s.def.avatar));
-        String title = String.format("kzdlg|%02d|a%02d|%s", s.def.themeIndex, avatarIdx, speaker);
+        String title = String.format("kzdlg|%02d|a%02d|%s", s.def.bedrockThemeIndex, s.def.bedrockAvatarIndex, speaker);
 
         StringBuilder content = new StringBuilder();
         for (int i = 0; i < s.displayLines.size(); i++) {

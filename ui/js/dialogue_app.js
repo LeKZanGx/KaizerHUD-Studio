@@ -224,7 +224,7 @@ const collapsedAnsKeys = new Set();
     const ns = proj.namespace || 'kzdlg';
     const t = activeThemeObj();
     $('#dlg-title-name').textContent = id;
-    $('#dlg-doc-name').textContent = id;
+    renderDlgTabs();
     $('#dlg-cmd-preview').textContent = `/kcore dlg start ${id}`;
     const hintCmd = $('#dlg-hint-cmd');
     if (hintCmd) hintCmd.textContent = `/kcore dlg start ${id}`;
@@ -316,11 +316,137 @@ const collapsedAnsKeys = new Set();
       return Backend.update(Doc.pid, projectName(), data).catch(() => {});
     }
     createPending = true;
+    // the tab may be switched before the backend answers: the new id belongs to the tab that was saved
+    const tab = DTabs.list[DTabs.active];
     return Backend.create(projectName(), data)
-      .then(r => { if (r && r.projectId) setCurPid(r.projectId); })
+      .then(r => {
+        if (!r || !r.projectId) return;
+        if (!tab || DTabs.list[DTabs.active] === tab) setCurPid(r.projectId);
+        else tab.pid = r.projectId;
+        saveOpenDlgTabs();
+      })
       .catch(() => {})
       .finally(() => { createPending = false; });
   }
+
+  /* ─────── Tabs: one dialogue per tab (auto-saved, so switching never loses work) ─────── */
+
+  const DTABS_KEY = 'kz_dlg_open_tabs';
+  const DTabs = { list: [], active: 0 };
+
+  /** Copies the live dialogue + its storage id into the active tab */
+  function stashDlgTab() {
+    const t = DTabs.list[DTabs.active];
+    if (!t) return;
+    t.proj = proj;
+    t.pid = Doc.pid;
+    t.page = activePageIdx;
+  }
+  /** Shows tab i (the previous tab must be stashed already) */
+  function showDlgTab(i) {
+    const t = DTabs.list[i];
+    if (!t) return;
+    finishInPlace();
+    DTabs.active = i;
+    proj = t.proj;
+    activePageIdx = Math.max(0, Math.min(t.page || 0, (proj.pages || []).length - 1));
+    selectedAnsIdx = 0;
+    overrideReply = null;
+    previewPart = 0;
+    setCurPid(t.pid || null);
+    renderAll();
+    renderFlowIfOpen();
+    saveLocal();
+  }
+  function switchDlgTab(i) {
+    if (i === DTabs.active || !DTabs.list[i]) return;
+    saveLocal();
+    flushBackendSave();
+    stashDlgTab();
+    showDlgTab(i);
+  }
+  /** A dialogue id no other open tab uses: base, base_2, base_3 … */
+  function uniqueDlgId(base, except) {
+    const used = new Set(DTabs.list.filter(t => t !== except).map(t => (t === DTabs.list[DTabs.active] ? proj : t.proj).id));
+    if (!used.has(base)) return base;
+    let n = 2;
+    while (used.has(`${base}_${n}`)) n++;
+    return `${base}_${n}`;
+  }
+  /** Bedrock picture slot of a dialogue (same rule as dialogue.rs skin_slot_of) */
+  const SKIN_SLOTS = 32;
+  function skinSlotOf(p) {
+    const s = p && p.bedrockSkinSlot;
+    if (Number.isInteger(s) && s >= 0 && s < SKIN_SLOTS) return s;
+    // safe_id() in dialogue.rs: lower case, other characters → _, outer _ trimmed
+    const id = String((p && p.id) || 'dialogue_1').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_').replace(/^_+|_+$/g, '') || 'dialogue_1';
+    let h = 0;
+    for (let i = 0; i < id.length; i++) h = (Math.imul(h, 31) + id.charCodeAt(i)) >>> 0;
+    return h % SKIN_SLOTS;
+  }
+  const hasOwnPictures = (p) => !!(p && p.customTextures && Object.values(p.customTextures).some(v => typeof v === 'string' && v.startsWith('data:image/')));
+  function freeSkinSlot(except) {
+    stashDlgTab();
+    const used = new Set(DTabs.list.filter(t => t !== except && hasOwnPictures(t.proj)).map(t => skinSlotOf(t.proj)));
+    for (let s = 0; s < SKIN_SLOTS; s++) if (!used.has(s)) return s;
+    return 0;
+  }
+  /** Opens a dialogue in a new tab (pid = its storage entry, null = saved as a new one) */
+  function addDlgTab(p, pid) {
+    if (DTabs.list.length) { saveLocal(); flushBackendSave(); stashDlgTab(); }
+    const t = { proj: p, pid: pid || null, page: 0 };
+    DTabs.list.push(t);
+    // two open dialogues with their own pictures must not share a Bedrock picture slot
+    if (hasOwnPictures(p) && DTabs.list.some(o => o !== t && hasOwnPictures(o.proj) && skinSlotOf(o.proj) === skinSlotOf(p))) {
+      p.bedrockSkinSlot = freeSkinSlot(t);
+    }
+    showDlgTab(DTabs.list.length - 1);
+    return t;
+  }
+  function newDlgTab() {
+    stashDlgTab();
+    const p = blankProject();
+    p.id = uniqueDlgId('new_dialogue');
+    p.namespace = proj && proj.namespace ? proj.namespace : p.namespace;
+    addDlgTab(p, null);
+    setStatus(`New dialogue "${p.id}" in a new tab — every tab is its own dialogue.`);
+  }
+  function closeDlgTab(i) {
+    if (!DTabs.list[i]) return;
+    saveLocal();
+    flushBackendSave();
+    stashDlgTab();
+    DTabs.list.splice(i, 1);
+    if (!DTabs.list.length) {
+      const p = blankProject();
+      DTabs.list.push({ proj: p, pid: null, page: 0 });
+    }
+    let next = DTabs.active;
+    if (i < DTabs.active) next = DTabs.active - 1;
+    else if (i === DTabs.active) next = Math.min(i, DTabs.list.length - 1);
+    showDlgTab(next);
+  }
+  function renderDlgTabs() {
+    const host = $('#dlg-tabs');
+    if (!host) return;
+    host.innerHTML = DTabs.list.map((t, i) => {
+      const on = i === DTabs.active;
+      const p = on ? proj : t.proj;
+      const id = (p && p.id) || 'dialogue';
+      return `<div class="doc-tab${on ? ' active' : ''}" data-dtab="${i}" title="${escAttr(id)} — /kcore dlg start ${escAttr(id)}">
+          <img src="img/favicon.png" alt="" /><span class="kz-tab-name">${escAttr(id)}</span>
+          <button class="kz-tab-close" data-dtab-close="${i}" title="Close tab (the dialogue stays saved)">×</button></div>`;
+    }).join('');
+    saveOpenDlgTabs();
+  }
+  function saveOpenDlgTabs() {
+    try {
+      const pids = DTabs.list.map((t, i) => (i === DTabs.active ? Doc.pid : t.pid)).filter(Boolean);
+      localStorage.setItem(DTABS_KEY, JSON.stringify({ pids, active: Doc.pid || null }));
+    } catch {}
+  }
+  /** Every open dialogue (the live one included) */
+  function openDialogues() { stashDlgTab(); return DTabs.list.map(t => t.proj); }
 
   function scheduleBackendSave() {
     if (!Doc.ready) return;
@@ -331,29 +457,22 @@ const collapsedAnsKeys = new Set();
   /** Replace the whole project and park it in a NEW storage entry so the
       previous project stays untouched in the Open list. */
   function adoptProject(next) {
-    proj = next;
-    activePageIdx = 0;
-    selectedAnsIdx = 0;
-    overrideReply = null;
-    setCurPid(null);
-    renderAll();
-    saveLocal();
+    // opens in a new tab; the dialogues already open stay where they are
+    addDlgTab(next, null);
   }
 
   async function openProjectById(pid) {
     try {
+      stashDlgTab();
+      const open = DTabs.list.findIndex((t, i) => (i === DTabs.active ? Doc.pid : t.pid) === pid);
+      if (open >= 0) { switchDlgTab(open); return true; }
       const p = await Backend.get(pid);
       if (!p || !p.data || !Array.isArray(p.data.pages) || !p.data.pages.length) throw new Error('Project file is corrupted');
-      proj = p.data;
-      splitLiteralNewlines(proj);
-      if (!isBuiltinTheme(proj.theme)) proj.theme = 'royal_kingdom';
-      activePageIdx = 0;
-      selectedAnsIdx = 0;
-      overrideReply = null;
-      setCurPid(pid);
-      renderAll();
-      saveLocal();
-      setStatus(`Opened "${p.name || proj.id}" (${proj.pages.length} pages)`);
+      const next = p.data;
+      splitLiteralNewlines(next);
+      if (!isBuiltinTheme(next.theme)) next.theme = 'royal_kingdom';
+      addDlgTab(next, pid);
+      setStatus(`Opened "${p.name || proj.id}" (${proj.pages.length} pages) in a new tab`);
       return true;
     } catch (e) {
       setStatus(`Could not open project: ${e.message || e}`);
@@ -383,6 +502,10 @@ const collapsedAnsKeys = new Set();
             try {
               await Backend.remove(del.dataset.del);
               if (Doc.pid === del.dataset.del) setCurPid(null);
+              // a deleted dialogue open in another tab: close that tab (else its auto-save brings it back)
+              stashDlgTab();
+              const ti = DTabs.list.findIndex((t, i) => i !== DTabs.active && t.pid === del.dataset.del);
+              if (ti >= 0) { DTabs.list.splice(ti, 1); if (ti < DTabs.active) DTabs.active--; renderDlgTabs(); }
               del.closest('li').remove();
               if (!root.querySelector('li[data-id]')) root.querySelector('.dlg-open-list').outerHTML = '<p class="dlg-muted">No saved dialogue projects yet.</p>';
               setStatus('Project deleted.');
@@ -403,25 +526,38 @@ const collapsedAnsKeys = new Set();
   /** Boot-time project resolution: reopen the last project, or migrate the
       legacy single-slot project into multi-project storage. */
   async function bootProject() {
-    let pid = null;
+    // the open tabs of last time (else the single last project)
+    let saved = null, pid = null;
+    try { saved = JSON.parse(localStorage.getItem(DTABS_KEY) || 'null'); } catch {}
     try { pid = localStorage.getItem(CUR_KEY); } catch {}
-    if (pid) {
+    const pids = saved && Array.isArray(saved.pids) && saved.pids.length ? saved.pids : (pid ? [pid] : []);
+    const loaded = [];
+    for (const id of pids) {
       try {
-        const p = await Backend.get(pid);
+        const p = await Backend.get(id);
         if (p && p.data && Array.isArray(p.data.pages) && p.data.pages.length) {
-          proj = p.data;
-          splitLiteralNewlines(proj);
-          if (!isBuiltinTheme(proj.theme)) proj.theme = 'royal_kingdom';
-          activePageIdx = 0;
-          selectedAnsIdx = 0;
-          overrideReply = null;
-          Doc.pid = pid;
-          Doc.ready = true;
-          return;
+          splitLiteralNewlines(p.data);
+          if (!isBuiltinTheme(p.data.theme)) p.data.theme = 'royal_kingdom';
+          loaded.push({ proj: p.data, pid: id, page: 0 });
         }
       } catch {}
-      try { localStorage.removeItem(CUR_KEY); } catch {}
     }
+    if (loaded.length) {
+      DTabs.list = loaded;
+      const want = saved && saved.active ? loaded.findIndex(t => t.pid === saved.active) : -1;
+      DTabs.active = want >= 0 ? want : 0;
+      const t = DTabs.list[DTabs.active];
+      proj = t.proj;
+      activePageIdx = 0;
+      selectedAnsIdx = 0;
+      overrideReply = null;
+      Doc.pid = t.pid;
+      Doc.ready = true;
+      return;
+    }
+    try { localStorage.removeItem(CUR_KEY); } catch {}
+    DTabs.list = [{ proj, pid: null, page: 0 }];
+    DTabs.active = 0;
     Doc.ready = true;
     flushBackendSave();
   }
@@ -2388,13 +2524,52 @@ const collapsedAnsKeys = new Set();
     const gp = window.GeyserPlatforms;
     let geyserPlatform = gp ? gp.read() : (proj.geyserPlatform || 'spigot');
     let host = PACK_HOSTS[proj.packHost] ? proj.packHost : 'craftengine';
-    const { errors, warns } = exportProblems();
+    const one = exportProblems();
     const choices = proj.pages.reduce((n, p) => n + (p.answers || []).length, 0);
     const longPages = proj.pages.filter(p => wrapGlyphLines(p.lines || [], BOX_WRAP_PX.java).length > BOX_MAX_LINES).length;
-
-    const bedrockDestOf = (plat) => gp ? gp.packPath(plat, `KaizerDialogue_${ns}.mcpack`) : `plugins/Geyser-Spigot/packs/KaizerDialogue_${ns}.mcpack`;
+    const all = openDialogues();
+    const multi = all.length > 1;
+    let scope = multi ? 'all' : 'one';
+    const own = hasOwnPictures(proj);
+    const safe = (s) => String(s || 'dialogue_1').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_').replace(/^_+|_+$/g, '') || 'dialogue_1';
+    // problems of the whole set: the same id twice, two dialogues with own pictures in one slot
+    const issues = () => {
+      if (scope !== 'all') {
+        const errors = one.errors.slice();
+        const other = all.find(p => p !== proj && hasOwnPictures(p) && own && skinSlotOf(p) === skinSlotOf(proj));
+        if (other) errors.push(`Bedrock picture slot ${skinSlotOf(proj)} is used by the open dialogue "${other.id}": pick a free slot below.`);
+        return { errors, warns: one.warns };
+      }
+      const errors = [], warns = [];
+      one.errors.forEach(x => errors.push(`[${proj.id}] ${x}`));
+      one.warns.forEach(x => warns.push(`[${proj.id}] ${x}`));
+      all.forEach(p => { if (p !== proj && !String(p.id || '').trim()) errors.push('An open dialogue has no ID.'); });
+      const ids = new Map(), slots = new Map();
+      all.forEach(p => {
+        const sid = safe(p.id);
+        if (ids.has(sid)) errors.push(`Two open dialogues use the id "${sid}": give every dialogue its own id.`);
+        ids.set(sid, true);
+        if (hasOwnPictures(p)) {
+          const s = skinSlotOf(p);
+          if (slots.has(s)) errors.push(`"${slots.get(s)}" and "${p.id}" both use Bedrock picture slot ${s}.`);
+          slots.set(s, p.id);
+        }
+      });
+      return { errors, warns };
+    };
+    const issuesHtml = () => {
+      const { errors, warns } = issues();
+      return (errors.length ? `<div class="dlg-problems error"><b>Fix these first:</b><br>${errors.map(x => '• ' + escAttr(x)).join('<br>')}</div>` : '')
+        + (warns.length ? `<div class="dlg-problems"><b>Check:</b><br>${warns.map(x => '• ' + escAttr(x)).join('<br>')}</div>` : '');
+    };
+    // one dialogue with its own pictures gets a pack of its own (it can sit next to the others)
+    const packLabel = () => (scope === 'one' && own ? `${ns}_${safe(id)}` : ns);
+    const bedrockDestOf = (plat) => gp ? gp.packPath(plat, `KaizerDialogue_${packLabel()}.mcpack`) : `plugins/Geyser-Spigot/packs/KaizerDialogue_${packLabel()}.mcpack`;
     const geyserHintOf = (plat) => gp ? gp.get(plat).hint : "Drag this zip's plugins/ folder onto the server's plugins/ folder.";
-    const javaDestOf = (h) => PACK_HOSTS[h].dir ? PACK_HOSTS[h].dir(ns) : `KaizerDialogue_${ns}_java_pack.zip`;
+    const javaDestOf = (h) => PACK_HOSTS[h].dir ? PACK_HOSTS[h].dir(ns) : `KaizerDialogue_${packLabel()}_java_pack.zip`;
+    const ymlList = () => (scope === 'all' ? all.map(p => safe(p.id)) : [safe(id)]).map(x => `plugins/KaizerCore/dialogues/${escAttr(x)}.yml`).join('<br>');
+    const slotOwner = (s) => { const o = all.find(p => p !== proj && hasOwnPictures(p) && skinSlotOf(p) === s); return o ? o.id : ''; };
+    const mySlot = skinSlotOf(proj);
 
     const body = `
       <div class="dlg-summary">
@@ -2403,12 +2578,26 @@ const collapsedAnsKeys = new Set();
         <div><span>Long pages</span><b title="Pages that show in several parts (click to continue)">${longPages}</b></div>
         <div><span>Template</span><b>${escAttr(activeThemeObj().name)}</b></div>
       </div>
+      ${multi ? `<fieldset class="dlg-fieldset">
+        <legend>What to export</legend>
+        <label class="dlg-check"><input type="radio" name="dlg-x-scope" value="all" checked> <span><b>All ${all.length} open tabs together</b> <em>— one zip, ONE Bedrock pack and one Java pack for every dialogue (recommended)</em></span></label>
+        <label class="dlg-check"><input type="radio" name="dlg-x-scope" value="one"> <span><b>Only this tab (${escAttr(id)})</b> <em>— still works next to the other dialogues' packs</em></span></label>
+        <p class="dlg-muted small" style="margin:4px 0 0">All dialogues in one export share the namespace <b>${escAttr(ns)}</b> (Java pictures + fonts).</p>
+      </fieldset>` : ''}
       <p class="dlg-muted" id="dlg-x-geyser-hint">${escAttr(geyserHintOf(geyserPlatform))}</p>
       <ul class="dlg-export-list">
-        <li><b>plugins/KaizerCore/dialogues/${escAttr(id)}.yml</b> the dialogue</li>
+        <li><b id="dlg-x-yml">${ymlList()}</b> dialogue file(s)</li>
         <li><b id="dlg-x-bedrock">${escAttr(bedrockDestOf(geyserPlatform))}</b> Bedrock players</li>
         <li><b id="dlg-x-java"></b> Java players</li>
       </ul>
+      ${own ? `<fieldset class="dlg-fieldset">
+        <legend>Bedrock picture slot (this dialogue has its own PNGs)</legend>
+        <div class="dlg-x-row">
+          <label class="dlg-muted" for="dlg-x-slot">Slot</label>
+          <select id="dlg-x-slot">${Array.from({ length: SKIN_SLOTS }, (_, s) => `<option value="${s}" ${s === mySlot ? 'selected' : ''}>Slot ${s}${slotOwner(s) ? ` — used by "${escAttr(slotOwner(s))}"` : ''}</option>`).join('')}</select>
+        </div>
+        <p class="dlg-muted small" style="margin:4px 0 0">Every dialogue with its own pictures needs its own slot (32 in all), so dialogue packs installed side by side never swap pictures.</p>
+      </fieldset>` : ''}
       <fieldset class="dlg-fieldset">
         <legend>Geyser server (shared with HUD &amp; GUI Studio)</legend>
         <div class="dlg-x-row">
@@ -2420,46 +2609,59 @@ const collapsedAnsKeys = new Set();
         <legend>Java resource pack goes into</legend>
         ${Object.entries(PACK_HOSTS).map(([k, h]) => `<label class="dlg-check dlg-x-host"><input type="radio" name="dlg-x-host" value="${k}" ${k === host ? 'checked' : ''}> <span><b>${escAttr(h.label)}</b> <em>— ${escAttr(h.apply)}</em></span></label>`).join('')}
       </fieldset>
-      ${errors.length ? `<div class="dlg-problems error"><b>Fix these first:</b><br>${errors.map(x => '• ' + escAttr(x)).join('<br>')}</div>` : ''}
-      ${warns.length ? `<div class="dlg-problems"><b>Check:</b><br>${warns.map(x => '• ' + escAttr(x)).join('<br>')}</div>` : ''}
-      <p class="dlg-muted small">The server also needs the <b>KaizerCore</b> plugin (and Geyser + Floodgate for Bedrock players). In game: <code>/kcore dlg start ${escAttr(id)}</code></p>`;
+      <div id="dlg-x-issues">${issuesHtml()}</div>
+      <p class="dlg-muted small">The server also needs the <b>KaizerCore</b> plugin 1.0.9+ (and Geyser + Floodgate for Bedrock players). In game: <code>/kcore dlg start ${escAttr(id)}</code></p>`;
 
-    const r = await dlgWindow('Export Dialogue', body,
-      errors.length ? [['cancel', 'Close']] : [['cancel', 'Cancel'], ['export', 'Export…', 'primary']], {
+    const r = await dlgWindow('Export Dialogue', body, [['cancel', 'Cancel'], ['export', 'Export…', 'primary']], {
         onOpen: (root) => {
-          root.querySelector('#dlg-x-java').textContent = javaDestOf(host);
-          root.querySelectorAll('[name="dlg-x-host"]').forEach(x => x.addEventListener('change', () => {
-            host = x.value;
+          const refresh = () => {
             root.querySelector('#dlg-x-java').textContent = javaDestOf(host);
-          }));
+            root.querySelector('#dlg-x-bedrock').textContent = bedrockDestOf(geyserPlatform);
+            root.querySelector('#dlg-x-yml').innerHTML = ymlList();
+            root.querySelector('#dlg-x-issues').innerHTML = issuesHtml();
+            const btn = root.querySelector('[data-btn="export"]');
+            if (btn) btn.disabled = issues().errors.length > 0;
+          };
+          refresh();
+          root.querySelectorAll('[name="dlg-x-host"]').forEach(x => x.addEventListener('change', () => { host = x.value; refresh(); }));
+          root.querySelectorAll('[name="dlg-x-scope"]').forEach(x => x.addEventListener('change', () => { scope = x.value; refresh(); }));
+          const slotSel = root.querySelector('#dlg-x-slot');
+          if (slotSel) slotSel.addEventListener('change', () => { proj.bedrockSkinSlot = parseInt(slotSel.value, 10) || 0; saveLocal(); refresh(); });
           const sel = root.querySelector('#dlg-x-platform');
           sel.addEventListener('change', () => {
             geyserPlatform = sel.value;
-            root.querySelector('#dlg-x-bedrock').textContent = bedrockDestOf(geyserPlatform);
             root.querySelector('#dlg-x-geyser-hint').textContent = geyserHintOf(geyserPlatform);
+            refresh();
           });
         },
       });
     if (!r || r.button !== 'export') return;
+    if (issues().errors.length) return;
     if (gp) geyserPlatform = gp.write(geyserPlatform);
     proj.geyserPlatform = geyserPlatform;
     proj.packHost = host;
+    // keep the picture slot with the dialogue, so the next export of it uses the same one
+    if (own && !Number.isInteger(proj.bedrockSkinSlot)) proj.bedrockSkinSlot = skinSlotOf(proj);
     saveLocal();
-    exportBundle();
+    exportBundle(scope === 'all' ? openDialogues() : null);
   }
 
-  async function exportBundle() {
+  /** Exports the active dialogue, or several (the open tabs) together when `list` is given */
+  async function exportBundle(list) {
     if (!invoke) { setStatus('Export requires the KaizerHUD Studio desktop app.'); return; }
     const host = PACK_HOSTS[proj.packHost] ? proj.packHost : 'craftengine';
+    const ns = proj.namespace || 'kzdlg';
     try {
       setStatus(`Building KaizerCore YAML + Bedrock .mcpack + Java pack (${PACK_HOSTS[host].label})…`);
+      const several = Array.isArray(list) && list.length > 1;
       const saved = await invoke('dialogue_export_bundle', {
         payload: {
-          namespace: proj.namespace || 'kzdlg',
+          namespace: ns,
           geyserPlatform: proj.geyserPlatform || 'spigot',
-          fileName: `KaizerDialogue_${proj.id || 'dialogue'}.zip`,
+          fileName: several ? `KaizerDialogue_${ns}_${list.length}_dialogues.zip` : `KaizerDialogue_${proj.id || 'dialogue'}.zip`,
           packHost: host,
           project: proj,
+          projects: several ? list : [],
         },
       });
       if (!saved) { setStatus('Export cancelled.'); return; }
@@ -2484,10 +2686,7 @@ const collapsedAnsKeys = new Set();
 
   function runCommand(cmd) {
     switch (cmd) {
-      case 'new':
-        adoptProject(blankProject());
-        setStatus('Created a new dialogue project (the previous one stays in the Open list).');
-        break;
+      case 'new': newDlgTab(); break;
       case 'open-project': openProjectDialog(); break;
       case 'templates': openTemplateModal(); break;
       case 'tab-style': setInspTab('style'); break;
@@ -2610,6 +2809,27 @@ const collapsedAnsKeys = new Set();
       if (!btn || btn.disabled) return;
       runCommand(btn.dataset.cmd);
     });
+
+    // dialogue tabs: click switches, × / middle click closes, + opens a new dialogue
+    const dtabs = $('#dlg-tabs');
+    if (dtabs) {
+      dtabs.addEventListener('click', (e) => {
+        const c = e.target.closest('[data-dtab-close]');
+        if (c) { e.stopPropagation(); closeDlgTab(parseInt(c.dataset.dtabClose, 10)); return; }
+        const t = e.target.closest('[data-dtab]');
+        if (t) switchDlgTab(parseInt(t.dataset.dtab, 10));
+      });
+      dtabs.addEventListener('wheel', (e) => {
+        if (dtabs.scrollWidth <= dtabs.clientWidth || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
+        e.preventDefault();
+        dtabs.scrollLeft += e.deltaY;
+      }, { passive: false });
+      dtabs.addEventListener('auxclick', (e) => {
+        const t = e.target.closest('[data-dtab]');
+        if (t && e.button === 1) { e.preventDefault(); closeDlgTab(parseInt(t.dataset.dtab, 10)); }
+      });
+    }
+    $('#dlg-tab-add')?.addEventListener('click', () => newDlgTab());
 
     $('#dlg-preview-modes').addEventListener('click', (e) => {
       const b = e.target.closest('[data-pmode]');
@@ -2740,6 +2960,11 @@ const collapsedAnsKeys = new Set();
         proj.customTextures = proj.customTextures || {};
         proj.customTextures[key] = String(reader.result || '');
         if (key === 'avatar') proj.avatarId = proj.id;
+        // own pictures need a Bedrock picture slot no other open dialogue uses
+        stashDlgTab();
+        const me = DTabs.list[DTabs.active];
+        if (DTabs.list.some(o => o !== me && hasOwnPictures(o.proj) && skinSlotOf(o.proj) === skinSlotOf(proj))) proj.bedrockSkinSlot = freeSkinSlot(me);
+        else if (!Number.isInteger(proj.bedrockSkinSlot)) proj.bedrockSkinSlot = skinSlotOf(proj);
         syncStyleInputs();
         renderPreview(false);
         saveLocal();

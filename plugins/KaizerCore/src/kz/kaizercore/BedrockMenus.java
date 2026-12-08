@@ -267,7 +267,7 @@ final class BedrockMenus {
         MenuDef.Reward winner = RoulettePart.rollWinner(rouletteEl.rewards);
         MenuDef.Reward shown = isWin ? winner : RoulettePart.MISS_CARD;
         String winnerTex = Items.bedrockTextureOf(plugin, p, shown.item());
-        String ns = plugin.studio() != null ? plugin.studio().font.split(":")[0] : "kaizerui";
+        String ns = !menu.titleNamespace().isEmpty() ? menu.titleNamespace() : plugin.studioOf(menu).namespace;
         String title = "kz:" + ns + ":spin:" + menu.id + ":" + rouletteEl.id + (isWin ? "|" : "|MISS");
 
         java.util.concurrent.atomic.AtomicBoolean granted = new java.util.concurrent.atomic.AtomicBoolean(false);
