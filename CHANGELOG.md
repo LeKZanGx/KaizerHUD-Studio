@@ -2,7 +2,7 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
-## Unreleased
+## v1.1.9 (2026-12-08)
 
 ### English
 - **HUD + GUI + DLG Bedrock packs work together on one server**: GUI Studio and Dialogue Studio now write the same shared form router in `ui/server_form.json` (`src-tauri/src/kz_form_router.json`; branches `kz_gui_forms` / `kz_dlg_forms`, stubs that never hide the real branch). Before, each replaced `main_screen_content`, so only the top pack's forms were styled. **Re-export both the GUI and DLG packs** made with v1.1.8 or older. The GUI validator and tests check that both copies stay identical; DLG's `hud_screen.json` is checked to touch only the actionbar (never the HUD pack's elements).
