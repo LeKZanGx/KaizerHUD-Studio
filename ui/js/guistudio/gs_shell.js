@@ -41,7 +41,7 @@
     function stashActive() {
         const t = Tabs.list[Tabs.active];
         if (!t) return;
-        t.id = Doc.id; t.name = Doc.name; t.dirty = Doc.dirty;
+        t.id = Doc.id; t.name = Doc.name; t.dirty = Doc.dirty; t.rev = Doc.rev;
         t.project = E.project; t.history = E.history; t.menuIndex = E.menuIndex; t.selected = E.selected;
     }
     /** Shows tab i (the previous one must be stashed already) */
@@ -56,13 +56,14 @@
         E.selected = t.selected;
         E.propsMode = null;
         E.previewVars = {};
-        Doc.id = t.id; Doc.name = t.name; Doc.dirty = t.dirty;
+        Doc.id = t.id; Doc.name = t.name; Doc.dirty = t.dirty; Doc.rev = t.rev || 0;
         E.renderAll();
         E.zoomFit();
         refreshDoc();
     }
     function switchTab(i) {
         if (i === Tabs.active || !Tabs.list[i]) return;
+        if (autoTimer) autoSaveNow();   // a pending Auto Save belongs to the tab being left
         stashActive();
         showTab(i);
     }
@@ -142,12 +143,47 @@
         $('#doc-title').textContent = Doc.name;
         document.title = `${Doc.name}${Doc.dirty ? ' •' : ''} — GUI Studio`;
         document.body.classList.toggle('is-dirty', Doc.dirty);
-        $('#gs-save-state').textContent = Doc.dirty ? 'Unsaved changes' : (Doc.id ? 'Saved' : 'Ready');
+        $('#gs-save-state').textContent = (Doc.dirty ? 'Unsaved changes' : (Doc.id ? 'Saved' : 'Ready')) + (autoSave ? ' · Auto Save' : '');
+        const chk = $('#gs-autosave-check');
+        if (chk) chk.classList.toggle('on', autoSave);
         try { if (Doc.id) localStorage.setItem(CUR_KEY, Doc.id); else localStorage.removeItem(CUR_KEY); } catch (e) { /* ignore */ }
         renderTabs();
         saveOpenTabs();
     }
-    E.onChange = () => { Doc.markDirty(); renderTabs(); };
+    E.onChange = () => { Doc.rev = ++revCounter; Doc.markDirty(); renderTabs(); scheduleAutoSave(); };
+
+    /* ───────────── File → Auto Save (off by default) ─────────────
+       On: a saved project is saved again ~1 s after each change (a never-saved one still waits for
+       Save, which asks for its name). rev = last change, so a save never hides a newer change. */
+    const AUTOSAVE_KEY = 'kz_gui_autosave';
+    let autoSave = false;
+    try { autoSave = localStorage.getItem(AUTOSAVE_KEY) === '1'; } catch (e) { /* ignore */ }
+    let revCounter = 0;
+    let autoTimer = null;
+    function scheduleAutoSave() {
+        if (!autoSave) return;
+        clearTimeout(autoTimer);
+        autoTimer = setTimeout(autoSaveNow, 1000);
+    }
+    /** Saves the active tab now if it has a name (Auto Save) */
+    function autoSaveNow() {
+        clearTimeout(autoTimer);
+        autoTimer = null;
+        if (!autoSave || !Doc.dirty || !Doc.id) return;
+        const tab = Tabs.list[Tabs.active];
+        const id = Doc.id, name = Doc.name, rev = Doc.rev;
+        B.update(id, name, projectData()).then(() => {
+            if (Tabs.list[Tabs.active] === tab) { if (Doc.rev === rev) Doc.markSaved(id); }
+            else if (tab && tab.rev === rev) { tab.dirty = false; renderTabs(); }
+        }).catch(err => GS.toast('Auto Save failed: ' + err.message, 'error'));
+    }
+    function setAutoSave(on) {
+        autoSave = !!on;
+        try { localStorage.setItem(AUTOSAVE_KEY, autoSave ? '1' : '0'); } catch (e) { /* ignore */ }
+        refreshDoc();
+        if (autoSave) autoSaveNow();
+        GS.toast(autoSave ? 'Auto Save on — saved projects save every change by themselves' : 'Auto Save off — save with Ctrl+S', 'ok');
+    }
 
     /* ───────────── modal helper ───────────── */
     function modal(title, bodyHtml, buttons, opts) {
@@ -542,6 +578,7 @@
         'open': openDialog,
         'save': () => save(false),
         'save-as': () => save(true),
+        'toggle-autosave': () => setAutoSave(!autoSave),
         'projects-folder': () => B.openFolder().catch(err => GS.toast(err.message, 'error')),
         'export': exportDialog,
         'to-hud': () => toWorkspace('index.html', 'the HUD editor'),

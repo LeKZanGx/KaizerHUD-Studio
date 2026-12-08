@@ -21,6 +21,7 @@
   - An unsaved mark (●) on the title and the tab, and the save state in the status bar.
   - Closing a tab, the window or switching workspace with unsaved dialogues asks **Save / Don't Save / Cancel**.
   - **File → Auto Save** saves every change by itself. It is **off by default**.
+- **File → Auto Save in HUD and GUI Studio too** (off by default, remembered per studio). When on, a project that is already saved is saved again about 1 s after each change; a new project still waits for Save, which asks for its name.
 
 ### ภาษาไทย
 - **pack Bedrock ของ HUD + GUI + DLG ใช้บนเซิร์ฟเดียวกันได้แล้ว**: GUI Studio และ Dialogue Studio เขียนตัวจัดเส้นทางฟอร์มร่วมชุดเดียวกันใน `ui/server_form.json` (`src-tauri/src/kz_form_router.json`; branch `kz_gui_forms` / `kz_dlg_forms` และ stub ที่ไม่ลบของจริง) ก่อนหน้านี้ต่างคนต่างแทน `main_screen_content` เลยมีแค่ pack บนสุดที่หน้าตาถูก **ต้อง export pack ของ GUI และ DLG ใหม่ทั้งคู่** ถ้าทำจาก v1.1.8 หรือเก่ากว่า มี validator และ test คอยเช็คว่าสองฝั่งตรงกัน และ `hud_screen.json` ของ DLG แตะแค่ actionbar ไม่ยุ่งกับของ HUD
@@ -39,6 +40,7 @@
   - มีจุด ● บอกว่ายังไม่บันทึกที่ชื่อเรื่องและที่แท็บ และแถบสถานะด้านล่างบอกสถานะการบันทึก
   - ถ้ายังไม่บันทึกแล้วปิดแท็บ ปิดหน้าต่าง หรือสลับ workspace จะถาม **Save / Don't Save / Cancel**
   - **File → Auto Save** บันทึกทุกการแก้ให้อัตโนมัติ **ค่าเริ่มต้นปิด**
+- **HUD และ GUI Studio ก็มี File → Auto Save แล้ว** (ค่าเริ่มต้นปิด แต่ละ studio จำค่าแยกกัน) ถ้าเปิดไว้ โปรเจกต์ที่เคยบันทึกแล้วจะบันทึกเองประมาณ 1 วินาทีหลังแก้ ส่วนโปรเจกต์ใหม่ยังต้องกด Save ครั้งแรกเพื่อตั้งชื่อก่อน
 
 ## v1.1.8 (2026-12-08)
 
