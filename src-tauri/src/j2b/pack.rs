@@ -709,10 +709,11 @@ pub fn build_server_bundle_zip(
     let proxy_note = if on_proxy {
         format!(
             "\nGeyser on a proxy:\n\
-             - On the PROXY: the `plugins/geyser-*` folders above, KaizerProxy in its plugins/ folder, and\n\
-               KaizerExtension in Geyser's extensions/ folder. Floodgate on the proxy too.\n\
+             - On the PROXY: the `plugins/geyser-*` folders above, KaizerProxy in its plugins/ folder,\n\
+               KaizerExtension in Geyser's extensions/ folder, and Floodgate (`send-floodgate-data: true`\n\
+               in `plugins/floodgate/config.yml`).\n\
              - On EVERY backend server: `plugins/KaizerCore/` (incl. `{}`), KaizerCore, and Floodgate\n\
-               (with the proxy's key.pem) - then restart.\n",
+               (copy `plugins/floodgate/key.pem` from the proxy to every backend) - then restart.\n",
             backend_pack_path
         )
     } else {

@@ -612,7 +612,8 @@
       </div>
       <p class="j2b-modal-desc">
         Put your plugin's generated pack and its config folder in one zip. The config folder gives your items their real base item, display names, armor layers, and Chest GUI offsets on Bedrock. Keep the plugin's name on the folder.<br />
-        <strong>ModelEngine 4 / BetterModel 3D Mobs:</strong> Include <code>ModelEngine/resource pack.zip</code> (or the <code>resource pack/</code> folder) / <code>BetterModel/build/</code> in the same zip or merge it into your Java RP pack so all 3D mob bones convert for <code>KaizerCore + KaizerExtension</code>.
+        <strong>ModelEngine 4 / BetterModel 3D Mobs:</strong> Include <code>ModelEngine/resource pack.zip</code> (or the <code>resource pack/</code> folder) / <code>BetterModel/build/</code> in the same zip or merge it into your Java RP pack so all 3D mob bones convert for <code>KaizerCore + KaizerExtension</code>.<br />
+        <strong>Custom Item Tooltips (MMOItems / ItemsAdder / Nexo / Oraxen):</strong> Include the whole <code>plugins/MMOItems/</code> folder (everything inside it) alongside your Java RP pack — or add it via <code>+ Folder</code> / Tooltip tab's <code>+ Item Configs…</code> — so J2B auto-detects exact tooltip glyph positions, text indents, row counts, and sample previews.
       </p>
       <div class="j2b-guide-grid">
         <div class="j2b-guide-box">
@@ -651,6 +652,11 @@
 │   └── blueprints/         ← optional .bbmodel files (auto-sanitized)
 └── BetterModel/
     └── build/              ← or build.zip (assets/bettermodel/…)</pre>
+        </div>
+        <div class="j2b-guide-box" style="grid-column:1 / -1">
+          <h4>Custom Item Tooltips — MMOItems (works with any plugin above)</h4>
+          <pre>upload.zip  (or add plugins/MMOItems/ directly via + Folder / + Item Configs…)
+└── MMOItems/               ← whole folder (everything inside — recommended!)</pre>
         </div>
       </div>
       <div class="j2b-modal-foot">

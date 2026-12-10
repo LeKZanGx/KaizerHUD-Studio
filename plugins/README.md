@@ -1,9 +1,9 @@
-# Companion Server Plugins (`KaizerCore` & `KaizerExtension`)
+# Companion Server Plugins (`KaizerCore`, `KaizerProxy` & `KaizerExtension`)
 
 [English](#english) · [ภาษาไทย](#ภาษาไทย)
 
-> **Looking to just install the plugins?** Start with **Part 1 (For Server Owners)** and download `KaizerCore-*.jar` & `KaizerExtension-*.jar` from **[GitHub Releases](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)**.
-> **ต้องการโหลดไปลงเซิร์ฟเวอร์อย่างเดียว?** ดู **ส่วนที่ 1 (สำหรับเจ้าของเซิร์ฟเวอร์)** และดาวน์โหลด `KaizerCore-*.jar` กับ `KaizerExtension-*.jar` จาก **[GitHub Releases](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)**
+> **Looking to just install the plugins?** Start with **Part 1 (For Server Owners)** and download `KaizerCore-*.jar`, `KaizerProxy-*.jar` *(Velocity only)*, & `KaizerExtension-*.jar` from **[GitHub Releases](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)**.
+> **ต้องการโหลดไปลงเซิร์ฟเวอร์อย่างเดียว?** ดู **ส่วนที่ 1 (สำหรับเจ้าของเซิร์ฟเวอร์)** และดาวน์โหลด `KaizerCore-*.jar`, `KaizerProxy-*.jar` *(เฉพาะ Velocity)* และ `KaizerExtension-*.jar` จาก **[GitHub Releases](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)**
 
 ---
 
@@ -13,8 +13,9 @@
 
 | Plugin | Version | Used with | Put in |
 |---|---|---|---|
-| `KaizerCore-1.0.8.jar` | `1.0.8` | **HUD Studio + GUI Studio + J2B + Dialogue Studio** *(Bedrock HUD, Minimap, RPG Dialogues, Menus, BedrockHex, Display/Hologram Bridges, ModelEngine 4, Custom Elytra, MoreRows, Trident Fix)* | `plugins/` on Paper / Purpur / Folia `1.21.x–26.x` |
-| `KaizerExtension-1.0.3.jar` | `1.0.3` | **J2B Pack Converter** *(Geyser 2.12+ Extension for `kaizer:item_display`, `kaizer_meg:*` ModelEngine 4, `kaizer:elytra` — zero `GeyserUtils` needed)* | `plugins/Geyser-Spigot/extensions/` *(or proxy/standalone Geyser `extensions/`)* |
+| `KaizerCore-1.1.0.jar` | `1.1.0` | **HUD Studio + GUI Studio + J2B + Dialogue Studio** *(Bedrock HUD, Minimap, RPG Dialogues, Menus, BedrockHex, Custom Tooltips, Display/Hologram Bridges, ModelEngine 4 & BetterModel 3.x, Custom Elytra, MoreRows, Trident Fix, Velocity Proxy Link)* | `plugins/` on Paper / Purpur / Folia `1.21.x–26.x` |
+| `KaizerProxy-1.0.0.jar` | `1.0.0` | **Velocity Proxy Bridge** *(only when Geyser runs on Velocity — forwards KaizerCore's entity properties & Live Sync Bedrock packs to `Geyser-Velocity`)* | `plugins/` on Velocity next to `Geyser-Velocity` |
+| `KaizerExtension-1.0.3.jar` | `1.0.3` | **J2B Pack Converter** *(Geyser 2.12+ Extension for `kaizer:item_display`, `kaizer_meg:*` ModelEngine/BetterModel, `kaizer:elytra` — zero `GeyserUtils` needed)* | `plugins/Geyser-Spigot/extensions/` *(or `plugins/Geyser-Velocity/extensions/` on Velocity)* |
 
 **KaizerCore** is the all-in-one server plugin for everything KaizerHUD Studio makes: GUI Studio menus (TextDisplay holograms + mouse cursor for Java, server forms for Bedrock), RPG NPC dialogues from Dialogue Studio, the Bedrock HUD from HUD Studio (hidden Title Multi-Bank up to ~2,000 bytes), live Java/Bedrock Minimap & World Map, plus the full J2B Bedrock Bridge suite.
 
@@ -81,11 +82,15 @@
   cd plugins/KaizerCore
   mvn -B clean package
 
+  # KaizerProxy -> plugins/KaizerProxy/target/KaizerProxy-<version>.jar
+  cd ../KaizerProxy
+  mvn -B clean package
+
   # KaizerExtension -> plugins/KaizerExtension/target/KaizerExtension-<version>.jar
   cd ../KaizerExtension
   mvn -B clean package
   ```
-- Sources live under `plugins/KaizerCore/src/kz/kaizercore/` and `plugins/KaizerExtension/src/kz/kaizerextension/`.
+- Sources live under `plugins/KaizerCore/src/kz/kaizercore/`, `plugins/KaizerProxy/src/kz/kaizerproxy/`, and `plugins/KaizerExtension/src/kz/kaizerextension/`.
 
 ---
 
@@ -95,8 +100,9 @@
 
 | ปลั๊กอิน | เวอร์ชัน | ใช้คู่กับ | นำไปวางที่ |
 |---|---|---|---|
-| `KaizerCore-1.0.8.jar` | `1.0.8` | **HUD Studio + GUI Studio + J2B + Dialogue Studio** *(HUD, มินิแมพ, บทสนทนา RPG, เมนู, BedrockHex, Display/Hologram Bridge, ModelEngine 4, Custom Elytra, MoreRows, สามง่าม 3D)* | โฟลเดอร์ `plugins/` บน Paper / Purpur / Folia `1.21.x–26.x` |
-| `KaizerExtension-1.0.3.jar` | `1.0.3` | **J2B Pack Converter** *(Geyser 2.12+ Extension สำหรับ `kaizer:item_display`, `kaizer_meg:*`, `kaizer:elytra` — ไม่ต้องลง `GeyserUtils`)* | `plugins/Geyser-Spigot/extensions/` *(หรือโฟลเดอร์ `extensions/` ของ Geyser Proxy/Standalone)* |
+| `KaizerCore-1.1.0.jar` | `1.1.0` | **HUD Studio + GUI Studio + J2B + Dialogue Studio** *(HUD, มินิแมพ, บทสนทนา RPG, เมนู, BedrockHex, Custom Tooltip, Display/Hologram Bridge, ModelEngine 4 & BetterModel 3.x, Custom Elytra, MoreRows, สามง่าม 3D, Velocity Proxy Link)* | โฟลเดอร์ `plugins/` บน Paper / Purpur / Folia `1.21.x–26.x` |
+| `KaizerProxy-1.0.0.jar` | `1.0.0` | **ปลั๊กอินฝั่ง Velocity Proxy** *(เฉพาะกรณีรัน Geyser บน Velocity — รับคำสั่ง entity properties และ Live Sync Bedrock pack จาก KaizerCore ส่งเข้า `Geyser-Velocity`)* | โฟลเดอร์ `plugins/` บน Velocity คู่กับ `Geyser-Velocity` |
+| `KaizerExtension-1.0.3.jar` | `1.0.3` | **J2B Pack Converter** *(Geyser 2.12+ Extension สำหรับ `kaizer:item_display`, `kaizer_meg:*`, `kaizer:elytra` — ไม่ต้องลง `GeyserUtils`)* | `plugins/Geyser-Spigot/extensions/` *(หรือ `plugins/Geyser-Velocity/extensions/` บน Velocity)* |
 
 **ความต้องการของเซิร์ฟเวอร์:**
 - **จำเป็น:** Paper / Purpur / Folia `1.21.x–26.x` (Java 21+)

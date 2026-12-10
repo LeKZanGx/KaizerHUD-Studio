@@ -2,7 +2,7 @@
 
 Visual **HUD Studio**, **GUI Studio**, **Dialogue Studio (DLG)**, and **J2B Java-to-Bedrock Pack Converter** for **Minecraft Bedrock Edition** (via GeyserMC) and **Minecraft Java Edition** — 100% free and open source under **GPL-3.0**.
 
-> **[Download Latest Release](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)** (Windows Installer / Portable `.exe` + `KaizerCore` & `KaizerExtension` `.jar`) · **[Wiki (EN / TH)](https://github.com/tomzangsad/KaizerHUD-Studio/wiki)** · **[User Guide (EN / TH)](docs/USER_GUIDE.md)** · **[Dialogue Studio](docs/DIALOGUE_STUDIO.md)** · **[J2B Pack Converter](docs/J2B_PACK_CONVERTER.md)** · **[Plugin Setup (EN / TH)](plugins/README.md)** · **[Developer & Build Guide](docs/DEVELOPMENT.md)**
+> **[Download Latest Release](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)** (Windows Installer `.exe` / Linux `.AppImage` & `.deb` + `KaizerCore`, `KaizerProxy` & `KaizerExtension` `.jar`) · **[Wiki (EN / TH)](https://github.com/tomzangsad/KaizerHUD-Studio/wiki)** · **[User Guide (EN / TH)](docs/USER_GUIDE.md)** · **[Dialogue Studio](docs/DIALOGUE_STUDIO.md)** · **[J2B Pack Converter](docs/J2B_PACK_CONVERTER.md)** · **[Plugin Setup (EN / TH)](plugins/README.md)** · **[Developer & Build Guide](docs/DEVELOPMENT.md)**
 
 ---
 
@@ -10,7 +10,7 @@ Visual **HUD Studio**, **GUI Studio**, **Dialogue Studio (DLG)**, and **J2B Java
 
 | Who you are | Read this | What you'll find |
 |---|---|---|
-| **Server Owner / Designer** *(No coding required)* | **[docs/USER_GUIDE.md](docs/USER_GUIDE.md)** | Download Installer or Portable `.exe`, design HUDs/GUIs/NPC dialogues, convert Java packs via J2B, and install on your server |
+| **Server Owner / Designer** *(No coding required)* | **[docs/USER_GUIDE.md](docs/USER_GUIDE.md)** | Download Windows Installer `.exe` (or Linux `.AppImage`/`.deb`), design HUDs/GUIs/NPC dialogues, convert Java packs via J2B, and install on your server |
 | **Dialogue Studio (DLG)** | **[docs/DIALOGUE_STUDIO.md](docs/DIALOGUE_STUDIO.md)** | RPG NPC dialogues for Java + Bedrock: colored text, page links (Flow), choices, and export for ItemsAdder / Nexo / Oraxen / CraftEngine |
 | **Java-to-Bedrock Pack Converter (J2B)** | **[docs/J2B_PACK_CONVERTER.md](docs/J2B_PACK_CONVERTER.md)** | Convert ItemsAdder / Nexo / Oraxen / CraftEngine / ModelEngine 4 packs to Bedrock with BedrockHex, 3D Elytra, Spears & Furniture |
 | **Server Admin (Plugins)** | **[plugins/README.md](plugins/README.md)** | Installing & configuring `KaizerCore` (`1.0.8+`) and `KaizerExtension` (`1.0.3+`) |
@@ -51,7 +51,7 @@ Visual **HUD Studio**, **GUI Studio**, **Dialogue Studio (DLG)**, and **J2B Java
 
 ## Quick Usage (For Users — No Compiling Needed)
 
-1. **Download** the Windows Installer (`KaizerHUD Studio_*_x64-setup.exe`) or Portable (`kaizerhud-portable.exe`), plus **`KaizerCore`** and **`KaizerExtension`** `.jar` files from **[GitHub Releases](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)**.
+1. **Download** the Windows Installer (`KaizerHUD-Studio_*_x64-setup.exe`) or Linux `.AppImage`/`.deb`, plus **`KaizerCore`**, **`KaizerProxy`** *(Velocity only)*, and **`KaizerExtension`** `.jar` files from **[GitHub Releases](https://github.com/tomzangsad/KaizerHUD-Studio/releases/latest)**.
 2. **Choose a workspace** in the top bar (**HUD**, **GUI**, **J2B**, or **DLG**), configure your **Geyser server** type (`Spigot/Paper/Purpur/Folia`, `Velocity`, `BungeeCord/Waterfall`, `Standalone`, `Fabric`, `NeoForge`, `ViaProxy`), and click **Export**.
 3. **Install plugins:**
    - Put `KaizerCore-*.jar` in your server's `plugins/` folder.
