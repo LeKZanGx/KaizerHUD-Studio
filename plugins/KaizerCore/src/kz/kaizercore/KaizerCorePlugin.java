@@ -68,6 +68,8 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
     private BedrockTextDisplayBridge textDisplayBridge;
     private BedrockModelBridge modelBridge;
     private BedrockElytraBridge elytraBridge;
+    private BedrockTooltipBridge tooltipBridge;
+    private ProxyLink proxyLink;
     private BedrockHex bedrockHex;
     private LiveSync liveSync;
     private Hud hud;
@@ -166,12 +168,19 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
                 if (javaMenus != null) javaMenus.onPacketRotation(uuid, yaw, pitch);
             });
         }
-        if (Bukkit.getPluginManager().isPluginEnabled("floodgate") || Bukkit.getPluginManager().isPluginEnabled("Geyser-Spigot")) {
+        // Geyser on a Velocity proxy: Geyser API work goes to KaizerProxy over a plugin channel
+        if (!Bukkit.getPluginManager().isPluginEnabled("Geyser-Spigot") && getConfig().getBoolean("bedrock.proxy-link", true)) {
+            proxyLink = ProxyLink.start(this);
+        }
+        if (Bukkit.getPluginManager().isPluginEnabled("floodgate") || Bukkit.getPluginManager().isPluginEnabled("Geyser-Spigot")
+                || proxyLink != null) {
             bedrock = new BedrockMenus(this);
             GeyserPacks.warnDuplicates(this);
             if (bedrock.available()) {
                 elytraBridge = new BedrockElytraBridge(this);
                 elytraBridge.start();
+                tooltipBridge = new BedrockTooltipBridge(this);
+                tooltipBridge.start();
             }
             if (bedrock.available() && CameraHook.available()) {
                 tridentFix = new BedrockTridentFix(this);
@@ -226,7 +235,8 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         getLogger().info("Loaded " + menus.size() + " menus. Camera lock: "
                 + (CameraHook.available() ? "on (PacketEvents)" : "off — install PacketEvents for a mouse cursor; the crosshair is used instead")
                 + ". Displays: " + (PacketDisplays.enabled(this) ? "packet (0 server entities)" : "bukkit")
-                + ". Bedrock: " + (bedrock != null && bedrock.available() ? "on" : "off (no Floodgate / Geyser)")
+                + ". Bedrock: " + (bedrock != null && bedrock.available()
+                        ? (proxyLink != null ? "on (Geyser on the proxy: install KaizerProxy there)" : "on") : "off (no Floodgate / Geyser)")
                 + ". BedrockHex: " + (bedrockHex != null && bedrockHex.enabled() ? bedrockHex.engine().getMode().name() : "off")
                 + ". HUD: " + (hud.enabled() ? "on" : "off (" + hud.offReason() + ")")
                 + ". Dialogues: " + (dialogueManager != null ? dialogueManager.all().size() : 0)
@@ -256,7 +266,9 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         if (textDisplayBridge != null) { textDisplayBridge.stop(); textDisplayBridge = null; }
         if (modelBridge != null) { modelBridge.stop(); modelBridge = null; }
         if (elytraBridge != null) { elytraBridge.stop(); elytraBridge = null; }
+        if (tooltipBridge != null) { tooltipBridge.stop(); tooltipBridge = null; }
         if (bedrockHex != null) { bedrockHex.stop(); bedrockHex = null; }
+        if (proxyLink != null) { proxyLink.stop(); proxyLink = null; }
         CameraHook.shutdown();
         navHistory.clear();
         customPlaceholders.clear();
@@ -310,6 +322,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         packId = url.isBlank() ? null : UUID.nameUUIDFromBytes(("kaizerui:" + url).getBytes(StandardCharsets.UTF_8));
         if (tridentFix != null) tridentFix.refreshAll();
         if (bedrockHex != null) bedrockHex.reload();
+        if (tooltipBridge != null) tooltipBridge.reload();
         if (dialogueManager != null) dialogueManager.reload();
         return menus.size();
     }
@@ -471,9 +484,36 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         if (bedrock == null || id == null) return false;
         Boolean cached = bedrockCache.get(id);
         if (cached != null) return cached;
-        boolean res = bedrock.isBedrock(id);
+        boolean res = bedrock.isBedrock(id) || ProxyLink.isBedrock(id);
         bedrockCache.put(id, res);
         return res;
+    }
+
+    /** KaizerProxy linked (first hello): re-check what depends on the proxy's Geyser */
+    void onProxyLinked() {
+        Sched.global(this, () -> {
+            if (displayBridge != null) displayBridge.onProxyLinked();
+            if (modelBridge != null) modelBridge.onProxyLinked();
+        });
+    }
+
+    /**
+     * KaizerProxy said a player is (or is not) a Bedrock player. Without Floodgate on this server that answer
+     * arrives a moment after the join, so what was sent at the join is sent again the Bedrock way.
+     */
+    void onProxyBedrock(UUID id, boolean isBedrockPlayer) {
+        Boolean before = bedrockCache.remove(id);
+        if (before != null && before == isBedrockPlayer) {
+            bedrockCache.put(id, before);
+            return;
+        }
+        Player p = Bukkit.getPlayer(id);
+        if (p == null || !isBedrockPlayer) return;
+        Sched.entity(this, p, () -> {
+            if (!p.isOnline()) return;
+            p.updateInventory();
+            if (channel != null) channel.join(p);
+        });
     }
 
     boolean bedrockFixThrownTridents() {
@@ -891,6 +931,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
 
     @EventHandler
     public void onJoin(PlayerJoinEvent e) {
+        if (proxyLink != null) proxyLink.onJoin(e.getPlayer());
         if (liveSync != null) liveSync.onJoin(e.getPlayer());
         if (channel != null) channel.join(e.getPlayer());
         String url = getConfig().getString("resource-pack.url", "");
@@ -918,6 +959,7 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
         clearSessionVars(id);
         bedrockOpenMenu.remove(id);
         bedrockCache.remove(id);
+        if (proxyLink != null) proxyLink.onQuit(id);
         clearPlayerOverrides(id);
         if (channel != null) channel.quit(id);
         Homes.forget(id);

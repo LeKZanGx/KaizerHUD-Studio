@@ -53,7 +53,6 @@ jobs:
             $cleanName = $f.Name -replace ' ', '-'
             Copy-Item $f.FullName "dist-desktop/$cleanName"
           }
-          Copy-Item "src-tauri/target/release/kaizerhud.exe" "dist-desktop/kz-kaizerhud-portable.exe"
           Get-ChildItem dist-desktop
       - name: Upload desktop artifacts
         uses: actions/upload-artifact@v4
@@ -148,6 +147,20 @@ jobs:
             if [ "$attempt" -eq 3 ]; then exit 1; fi
             sleep 5
           done
+      - name: Build KaizerProxy
+        working-directory: plugins/KaizerProxy
+        run: |
+          printf '%s\n' '<settings><mirrors><mirror><id>google-maven-central</id><name>GCS Maven Central mirror</name><url>https://maven-central.storage-download.googleapis.com/maven2</url><mirrorOf>central</mirrorOf></mirror></mirrors></settings>' > /tmp/mvn-mirror.xml
+          for attempt in 1 2 3; do
+            find ~/.m2/repository -name '*.lastUpdated' -delete 2>/dev/null || true
+            if [ "$attempt" -eq 1 ]; then
+              mvn -B -U clean package && break
+            else
+              mvn -B -U -s /tmp/mvn-mirror.xml clean package && break
+            fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep 5
+          done
       - name: Build KaizerExtension
         working-directory: plugins/KaizerExtension
         run: |
@@ -166,6 +179,7 @@ jobs:
         run: |
           mkdir -p dist-plugins
           cp plugins/KaizerCore/target/KaizerCore-*.jar dist-plugins/
+          cp plugins/KaizerProxy/target/KaizerProxy-*.jar dist-plugins/
           cp plugins/KaizerExtension/target/KaizerExtension-*.jar dist-plugins/
           rm -f dist-plugins/original-*.jar
           ls -la dist-plugins/

@@ -22,11 +22,6 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
-import org.geysermc.geyser.api.GeyserApi;
-import org.geysermc.geyser.api.connection.GeyserConnection;
-import org.geysermc.geyser.api.entity.property.GeyserEntityProperty;
-import org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty;
-import org.geysermc.geyser.api.entity.type.GeyserEntity;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -67,8 +62,15 @@ final class BedrockElytraBridge implements Listener {
     private final KaizerCorePlugin plugin;
     private volatile boolean started;
     private volatile ScheduledTask syncTask;
-    private volatile GeyserIntEntityProperty cachedElytraProp;
-    private volatile boolean loggedMissingProp;
+    private volatile boolean usedLocalGeyser;
+    /** syncAllOnline runs; every {@link #RESEND_EVERY_RUNS}th one sends every value again */
+    private int syncRuns;
+    /**
+     * 10 runs x 10 ticks = every 5 s. The Bedrock client can lose the value while the cache here says it was sent
+     * (the player entity re-created on the client, a pack reload): the wings then fell back to vanilla until the
+     * Elytra was taken off and put on again. One small property update per visible player every 5 s.
+     */
+    private static final int RESEND_EVERY_RUNS = 10;
 
     // Lookup tables populated from kaizer_elytras.json
     private volatile Map<String, Integer> byItemModel = Map.of();
@@ -134,7 +136,9 @@ final class BedrockElytraBridge implements Listener {
             try { task.cancel(); } catch (Throwable ignored) {}
         }
         lastSent.clear();
-        cachedElytraProp = null;
+        if (usedLocalGeyser) {
+            try { GeyserHook.clearCache(); } catch (Throwable ignored) {}
+        }
     }
 
     void reload() {
@@ -168,12 +172,12 @@ final class BedrockElytraBridge implements Listener {
         Map<String, Integer> baseCmds = new HashMap<>();
         int[] maxId = {0};
 
+        for (Path dir : PackDirs.all(plugin)) {
+            scanPacksDir(dir, itemModels, equipAssets, keyIds, baseCmds, maxId);
+        }
         Path pluginsDir = plugin.getDataFolder().toPath().getParent();
         if (pluginsDir != null) {
-            Path geyserDir = pluginsDir.resolve("Geyser-Spigot");
-            scanPacksDir(geyserDir.resolve("packs"), itemModels, equipAssets, keyIds, baseCmds, maxId);
-            Path extDir = geyserDir.resolve("extensions").resolve("KaizerExtension");
-            scanPacksDir(extDir.resolve("packs"), itemModels, equipAssets, keyIds, baseCmds, maxId);
+            Path extDir = pluginsDir.resolve("Geyser-Spigot").resolve("extensions").resolve("KaizerExtension");
             readLooseManifest(extDir.resolve("kaizer_elytras.json"), itemModels, equipAssets, keyIds, baseCmds, maxId);
         }
         readLooseManifest(plugin.getDataFolder().toPath().resolve("kaizer_elytras.json"),
@@ -422,71 +426,17 @@ final class BedrockElytraBridge implements Listener {
         return 0;
     }
 
+    private static boolean hasLocalGeyser() {
+        return Bukkit.getPluginManager().isPluginEnabled("Geyser-Spigot");
+    }
+
     private void syncAllOnline() {
         if (!started || maxElytraId <= 0) return;
-        GeyserApi geyserApi;
-        try {
-            geyserApi = GeyserApi.api();
-        } catch (Throwable t) {
-            return;
+        if (hasLocalGeyser()) {
+            usedLocalGeyser = true;
+            if (GeyserHook.syncAllOnline(this)) return;
         }
-        if (geyserApi == null) return;
-
-        List<Player> online = new ArrayList<>(Bukkit.getOnlinePlayers());
-        if (online.isEmpty()) return;
-
-        // Collect all currently online Bedrock viewers + compute each online player's chest Elytra ID once
-        List<GeyserViewer> bedrockViewers = new ArrayList<>();
-        Map<UUID, Integer> wearerIds = new HashMap<>(online.size() * 2);
-        for (Player p : online) {
-            int id = resolveElytraId(p.getInventory().getChestplate());
-            wearerIds.put(p.getUniqueId(), id);
-            GeyserConnection conn = geyserApi.connectionByUuid(p.getUniqueId());
-            if (conn != null) {
-                bedrockViewers.add(new GeyserViewer(p, conn));
-            }
-        }
-        if (bedrockViewers.isEmpty()) return;
-
-        for (GeyserViewer viewer : bedrockViewers) {
-            UUID viewerId = viewer.player.getUniqueId();
-            Map<UUID, Integer> sentMap = lastSent.computeIfAbsent(viewerId, k -> new ConcurrentHashMap<>());
-
-            // 1. Sync viewer's OWN playerEntity (F5 self-view + Inventory character preview)
-            int ownId = wearerIds.getOrDefault(viewerId, 0);
-            try {
-                GeyserEntity selfEntity = viewer.conn.playerEntity();
-                if (selfEntity != null) {
-                    pushIfChanged(sentMap, viewerId, selfEntity, ownId);
-                }
-            } catch (Throwable ignored) {}
-
-            // 2. Sync OTHER players in the same world within view range
-            for (Player other : online) {
-                UUID otherId = other.getUniqueId();
-                if (otherId.equals(viewerId)) continue;
-                if (other.getWorld() != viewer.player.getWorld()) {
-                    sentMap.remove(otherId);
-                    continue;
-                }
-                if (other.getLocation().distanceSquared(viewer.player.getLocation()) > VIEW_RANGE_SQ) {
-                    sentMap.remove(otherId);
-                    continue;
-                }
-                int targetId = wearerIds.getOrDefault(otherId, 0);
-                try {
-                    GeyserEntity target = viewer.conn.entities().byUuid(otherId);
-                    if (target == null) {
-                        target = viewer.conn.entities().byJavaId(other.getEntityId());
-                    }
-                    if (target != null) {
-                        pushIfChanged(sentMap, otherId, target, targetId);
-                    } else {
-                        sentMap.remove(otherId);
-                    }
-                } catch (Throwable ignored) {}
-            }
-        }
+        if (ProxyLink.active()) syncAllViaProxy();
     }
 
     private void syncSingleWearerSoon(Player wearer, long delayTicks, boolean refreshHotbarIcon) {
@@ -497,13 +447,8 @@ final class BedrockElytraBridge implements Listener {
             Player p = Bukkit.getPlayer(wearerUid);
             if (p == null || !p.isOnline()) return;
             syncSingleWearerNow(p);
-            if (refreshHotbarIcon) {
-                try {
-                    GeyserApi api = GeyserApi.api();
-                    if (api != null && api.connectionByUuid(wearerUid) != null) {
-                        p.updateInventory();
-                    }
-                } catch (Throwable ignored) {}
+            if (refreshHotbarIcon && plugin.isBedrock(p)) {
+                p.updateInventory();
             }
         };
         try {
@@ -515,62 +460,211 @@ final class BedrockElytraBridge implements Listener {
 
     private void syncSingleWearerNow(Player wearer) {
         if (!started || maxElytraId <= 0 || wearer == null || !wearer.isOnline()) return;
-        GeyserApi geyserApi;
-        try {
-            geyserApi = GeyserApi.api();
-        } catch (Throwable t) {
-            return;
-        }
-        if (geyserApi == null) return;
-
         UUID wearerId = wearer.getUniqueId();
         int elytraId = resolveElytraId(wearer.getInventory().getChestplate());
-
+        if (hasLocalGeyser()) {
+            usedLocalGeyser = true;
+            if (GeyserHook.syncSingleWearerNow(this, wearer, wearerId, elytraId)) return;
+        }
+        if (!ProxyLink.active()) return;
         for (Player viewer : Bukkit.getOnlinePlayers()) {
-            GeyserConnection conn = geyserApi.connectionByUuid(viewer.getUniqueId());
-            if (conn == null) continue;
+            if (!plugin.isBedrock(viewer)) continue;
             Map<UUID, Integer> sentMap = lastSent.computeIfAbsent(viewer.getUniqueId(), k -> new ConcurrentHashMap<>());
-            try {
-                if (viewer.getUniqueId().equals(wearerId)) {
-                    GeyserEntity self = conn.playerEntity();
-                    if (self != null) pushIfChanged(sentMap, wearerId, self, elytraId);
-                } else if (viewer.getWorld() == wearer.getWorld()
-                        && viewer.getLocation().distanceSquared(wearer.getLocation()) <= VIEW_RANGE_SQ) {
-                    GeyserEntity target = conn.entities().byUuid(wearerId);
-                    if (target == null) target = conn.entities().byJavaId(wearer.getEntityId());
-                    if (target != null) pushIfChanged(sentMap, wearerId, target, elytraId);
-                }
-            } catch (Throwable ignored) {}
+            if (viewer.getUniqueId().equals(wearerId)) {
+                pushViaProxy(sentMap, wearerId, wearerId, -1, elytraId);
+            } else if (viewer.getWorld() == wearer.getWorld()
+                    && viewer.getLocation().distanceSquared(wearer.getLocation()) <= VIEW_RANGE_SQ) {
+                pushViaProxy(sentMap, viewer.getUniqueId(), wearerId, wearer.getEntityId(), elytraId);
+            }
         }
     }
 
-    private void pushIfChanged(Map<UUID, Integer> sentMap, UUID wearerId, GeyserEntity entity, int elytraId) {
-        Integer prev = sentMap.get(wearerId);
-        if (prev != null && prev == elytraId) return;
-        GeyserIntEntityProperty prop = resolveElytraProperty(entity);
-        if (prop == null) return;
-        entity.updateProperty(prop, elytraId);
-        sentMap.put(wearerId, elytraId);
+    /** Geyser on the proxy: the same sync as above, Bedrock viewers known from Floodgate / KaizerProxy */
+    private void syncAllViaProxy() {
+        List<Player> online = new ArrayList<>(Bukkit.getOnlinePlayers());
+        if (online.isEmpty()) return;
+        if (++syncRuns % RESEND_EVERY_RUNS == 0) {
+            for (Map<UUID, Integer> m : lastSent.values()) m.clear();
+        }
+        Map<UUID, Integer> wearerIds = new HashMap<>(online.size() * 2);
+        for (Player p : online) wearerIds.put(p.getUniqueId(), resolveElytraId(p.getInventory().getChestplate()));
+        for (Player viewer : online) {
+            if (!plugin.isBedrock(viewer)) continue;
+            UUID viewerId = viewer.getUniqueId();
+            Map<UUID, Integer> sentMap = lastSent.computeIfAbsent(viewerId, k -> new ConcurrentHashMap<>());
+            pushViaProxy(sentMap, viewerId, viewerId, -1, wearerIds.getOrDefault(viewerId, 0));
+            for (Player other : online) {
+                UUID otherId = other.getUniqueId();
+                if (otherId.equals(viewerId)) continue;
+                if (other.getWorld() != viewer.getWorld()
+                        || other.getLocation().distanceSquared(viewer.getLocation()) > VIEW_RANGE_SQ) {
+                    sentMap.remove(otherId);
+                    continue;
+                }
+                pushViaProxy(sentMap, viewerId, otherId, other.getEntityId(), wearerIds.getOrDefault(otherId, 0));
+            }
+        }
     }
 
-    private GeyserIntEntityProperty resolveElytraProperty(GeyserEntity entity) {
-        GeyserIntEntityProperty cached = cachedElytraProp;
-        if (cached != null) return cached;
-        try {
-            for (GeyserEntityProperty<?> prop : entity.definition().properties()) {
-                if (prop instanceof GeyserIntEntityProperty ip
-                        && PROP_ID.equalsIgnoreCase(prop.identifier().toString())) {
-                    cachedElytraProp = ip;
-                    return ip;
+    /** javaId -1 = the viewer's own player entity */
+    private static void pushViaProxy(Map<UUID, Integer> sentMap, UUID viewer, UUID wearer, int javaId, int elytraId) {
+        Integer prev = sentMap.get(wearer);
+        if (prev != null && prev == elytraId) return;
+        ProxyLink.Op op = ProxyLink.op(viewer);
+        if (javaId < 0) op.self();
+        else op.entity(wearer, javaId);
+        if (op.i(PROP_ID, elytraId).send()) sentMap.put(wearer, elytraId);
+    }
+
+    /** Isolated local Geyser-Spigot 2.12+ property sync (never loaded when Geyser runs on a proxy). */
+    private static final class GeyserHook {
+        private record GeyserViewer(Player player, org.geysermc.geyser.api.connection.GeyserConnection conn) {}
+
+        private static volatile org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty cachedElytraProp;
+        private static volatile boolean loggedMissingProp;
+        private static volatile boolean loggedPushError;
+
+        static void clearCache() {
+            cachedElytraProp = null;
+        }
+
+        static boolean syncAllOnline(BedrockElytraBridge bridge) {
+            org.geysermc.geyser.api.GeyserApi geyserApi = null;
+            try {
+                geyserApi = org.geysermc.geyser.api.GeyserApi.api();
+            } catch (Throwable ignored) {}
+            if (geyserApi == null) return false;
+
+            List<Player> online = new ArrayList<>(Bukkit.getOnlinePlayers());
+            if (online.isEmpty()) return true;
+            if (++bridge.syncRuns % RESEND_EVERY_RUNS == 0) {
+                for (Map<UUID, Integer> m : bridge.lastSent.values()) m.clear();
+            }
+
+            List<GeyserViewer> bedrockViewers = new ArrayList<>();
+            Map<UUID, Integer> wearerIds = new HashMap<>(online.size() * 2);
+            for (Player p : online) {
+                int id = bridge.resolveElytraId(p.getInventory().getChestplate());
+                wearerIds.put(p.getUniqueId(), id);
+                org.geysermc.geyser.api.connection.GeyserConnection conn = geyserApi.connectionByUuid(p.getUniqueId());
+                if (conn != null) {
+                    bedrockViewers.add(new GeyserViewer(p, conn));
                 }
             }
-            if (!loggedMissingProp) {
-                loggedMissingProp = true;
-                plugin.getLogger().warning("BedrockElytraBridge: `kaizer:elytra` property is not registered on `minecraft:player`. "
-                        + "Update KaizerExtension to 1.0.2+ in Geyser-Spigot/extensions/ and restart.");
+            if (bedrockViewers.isEmpty()) return true;
+
+            for (GeyserViewer viewer : bedrockViewers) {
+                UUID viewerId = viewer.player.getUniqueId();
+                Map<UUID, Integer> sentMap = bridge.lastSent.computeIfAbsent(viewerId, k -> new ConcurrentHashMap<>());
+
+                int ownId = wearerIds.getOrDefault(viewerId, 0);
+                try {
+                    org.geysermc.geyser.api.entity.type.GeyserEntity selfEntity = viewer.conn.playerEntity();
+                    if (selfEntity != null) {
+                        pushIfChanged(bridge, sentMap, viewerId, selfEntity, ownId);
+                    }
+                } catch (Throwable ignored) {}
+
+                for (Player other : online) {
+                    UUID otherId = other.getUniqueId();
+                    if (otherId.equals(viewerId)) continue;
+                    if (other.getWorld() != viewer.player.getWorld()) {
+                        sentMap.remove(otherId);
+                        continue;
+                    }
+                    if (other.getLocation().distanceSquared(viewer.player.getLocation()) > VIEW_RANGE_SQ) {
+                        sentMap.remove(otherId);
+                        continue;
+                    }
+                    int targetId = wearerIds.getOrDefault(otherId, 0);
+                    try {
+                        org.geysermc.geyser.api.entity.type.GeyserEntity target = viewer.conn.entities().byUuid(otherId);
+                        if (target == null) {
+                            target = viewer.conn.entities().byJavaId(other.getEntityId());
+                        }
+                        if (target != null) {
+                            pushIfChanged(bridge, sentMap, otherId, target, targetId);
+                        } else {
+                            sentMap.remove(otherId);
+                        }
+                    } catch (Throwable ignored) {}
+                }
             }
-        } catch (Throwable ignored) {}
-        return null;
+            return true;
+        }
+
+        static boolean syncSingleWearerNow(BedrockElytraBridge bridge, Player wearer, UUID wearerId, int elytraId) {
+            org.geysermc.geyser.api.GeyserApi geyserApi = null;
+            try {
+                geyserApi = org.geysermc.geyser.api.GeyserApi.api();
+            } catch (Throwable ignored) {}
+            if (geyserApi == null) return false;
+
+            for (Player viewer : Bukkit.getOnlinePlayers()) {
+                org.geysermc.geyser.api.connection.GeyserConnection conn = geyserApi.connectionByUuid(viewer.getUniqueId());
+                if (conn == null) continue;
+                Map<UUID, Integer> sentMap = bridge.lastSent.computeIfAbsent(viewer.getUniqueId(), k -> new ConcurrentHashMap<>());
+                try {
+                    if (viewer.getUniqueId().equals(wearerId)) {
+                        org.geysermc.geyser.api.entity.type.GeyserEntity self = conn.playerEntity();
+                        if (self != null) pushIfChanged(bridge, sentMap, wearerId, self, elytraId);
+                    } else if (viewer.getWorld() == wearer.getWorld()
+                            && viewer.getLocation().distanceSquared(wearer.getLocation()) <= VIEW_RANGE_SQ) {
+                        org.geysermc.geyser.api.entity.type.GeyserEntity target = conn.entities().byUuid(wearerId);
+                        if (target == null) target = conn.entities().byJavaId(wearer.getEntityId());
+                        if (target != null) pushIfChanged(bridge, sentMap, wearerId, target, elytraId);
+                    }
+                } catch (Throwable ignored) {}
+            }
+            return true;
+        }
+
+        private static void pushIfChanged(
+                BedrockElytraBridge bridge,
+                Map<UUID, Integer> sentMap,
+                UUID wearerId,
+                org.geysermc.geyser.api.entity.type.GeyserEntity entity,
+                int elytraId
+        ) {
+            Integer prev = sentMap.get(wearerId);
+            if (prev != null && prev == elytraId) return;
+            org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty prop = resolveElytraProperty(bridge, entity);
+            if (prop == null) return;
+            try {
+                entity.updateProperty(prop, elytraId);
+            } catch (RuntimeException ex) {
+                if (!loggedPushError) {
+                    loggedPushError = true;
+                    bridge.plugin.getLogger().warning("BedrockElytraBridge: could not set `kaizer:elytra` = " + elytraId
+                            + " on a Bedrock player entity: " + ex);
+                }
+                return;
+            }
+            sentMap.put(wearerId, elytraId);
+        }
+
+        private static org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty resolveElytraProperty(
+                BedrockElytraBridge bridge,
+                org.geysermc.geyser.api.entity.type.GeyserEntity entity
+        ) {
+            org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty cached = cachedElytraProp;
+            if (cached != null) return cached;
+            try {
+                for (org.geysermc.geyser.api.entity.property.GeyserEntityProperty<?> prop : entity.definition().properties()) {
+                    if (prop instanceof org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty ip
+                            && PROP_ID.equalsIgnoreCase(prop.identifier().toString())) {
+                        cachedElytraProp = ip;
+                        return ip;
+                    }
+                }
+                if (!loggedMissingProp) {
+                    loggedMissingProp = true;
+                    bridge.plugin.getLogger().warning("BedrockElytraBridge: `kaizer:elytra` property is not registered on `minecraft:player`. "
+                            + "Update KaizerExtension to 1.0.2+ in Geyser-Spigot/extensions/ and restart.");
+                }
+            } catch (Throwable ignored) {}
+            return null;
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -640,21 +734,20 @@ final class BedrockElytraBridge implements Listener {
         }
     }
 
-    private record GeyserViewer(Player player, GeyserConnection conn) {}
+    /** Start of the slot-icon marker (see {@link #encodeMarker}). The tooltip header uses digit codes only. */
+    static final String MARKER_PREFIX = "§e§c§e§c";
 
     /**
-     * Format the 0-width invisible Bedrock UI marker for a 1-based custom Elytra ID (`1..4095`).
-     * Uses ONLY non-color, non-decoration letters (`w/x/y/z`, base-4) so Geyser's `MessageTranslator`
-     * passes the sequence through verbatim without injecting `§r`, while Bedrock renders it 0-width.
-     * Matches `elytra_ui_marker(id)` in KaizerStudio J2B (`ui/ui_common.json`).
+     * Format the 0-width invisible Bedrock UI marker for a 1-based custom Elytra ID (`1..4095`):
+     * {@link #MARKER_PREFIX} + the ID as 3 hex digits, each one a {@code §} colour code. Geyser 2.12 writes item
+     * names with {@code BedrockStyleWriter}, which drops every code except Java colours and {@code k l o}
+     * (the old {@code §z§y§w..} marker vanished there), and colour codes in an undecorated text pass through as
+     * they are. Matches `elytra_ui_marker(id)` in KaizerStudio J2B (`ui/ui_common.json`).
      */
     static String encodeMarker(int id) {
-        final char[] digits = {'w', 'x', 'y', 'z'};
-        int v = id & 0xFFF;
-        StringBuilder sb = new StringBuilder("§z§y");
-        for (int shift = 5; shift >= 0; shift--) {
-            sb.append('§').append(digits[(v >> (shift * 2)) & 3]);
-        }
+        String hex = String.format("%03x", id & 0xFFF);
+        StringBuilder sb = new StringBuilder(MARKER_PREFIX);
+        for (int k = 0; k < 3; k++) sb.append('§').append(hex.charAt(k));
         return sb.toString();
     }
 
@@ -839,7 +932,7 @@ final class BedrockElytraBridge implements Listener {
         private static boolean alreadyTagged(net.kyori.adventure.text.Component comp) {
             if (comp == null) return false;
             String plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(comp);
-            return plain.contains("§z§y");
+            return plain.contains(MARKER_PREFIX);
         }
 
         private static int resolveFromPacketItem(

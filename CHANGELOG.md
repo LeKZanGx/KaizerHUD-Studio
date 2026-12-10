@@ -2,6 +2,49 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.2.0 (2026-12-10)
+
+### English
+- **Update `KaizerCore-1.1.0.jar` and new Velocity plugin `KaizerProxy-1.0.0.jar`** (`KaizerExtension-1.0.3.jar` unchanged).
+- **Velocity / Proxy support (Geyser on the proxy):**
+  - **New `KaizerProxy-1.0.0.jar` for Velocity**: place next to `Geyser-Velocity` and `KaizerExtension` on your Velocity proxy. Backend servers running `KaizerCore 1.1.0` talk to `KaizerProxy` over the `kaizer:geyser` plugin channel (`bedrock.proxy-link: true`), so custom Elytras, Display/Furniture entities, BetterModel/ModelEngine 1-entity models, and Live Sync Bedrock packs all work through Velocity just like single-server Geyser.
+  - **Shared pack folder lookup (`PackDirs`)**: `KaizerCore` reads J2B manifests (`kaizer_tooltips.json`, `kaizer_elytras.json`, `kaizer_models.json`) from `plugins/KaizerCore/packs/` and `bedrock.pack-folders` in `config.yml`, and isolates all Geyser/Cumulus API calls so backend servers without `Geyser-Spigot` (or without Floodgate) never fail to start.
+  - **J2B Export for Velocity / BungeeCord**: automatically includes a backend copy of the `.mcpack` under `plugins/KaizerCore/packs/` in the server bundle zip along with proxy + backend install instructions.
+- **J2B → new Tooltip tab: Java font-art item tooltips on Bedrock, pixel for pixel.** Packs such as MMOItems / ItemsAdder / Nexo / Oraxen draw framed tooltip cards with wide font glyphs at the start of the item name and every lore line (plus negative-space shift glyphs). J2B now detects these art parts and their exact Java position (from `font/*.json` or ItemsAdder `font_images`, plus item lore in the plugin configs), shows Java and Bedrock side by side, and exports:
+  - `ui/ui_common.json` tooltip elements (merged with the custom Elytra slot override) and one pre-baked art strip per part in `textures/kz_tt/` with the Java text shadow baked in, plus the Java tooltip background.
+  - `kaizer_tooltips.json` inside the `.mcpack` for KaizerCore.
+  - The art and shift glyphs are kept out of the Emoji glyph sheets and the Chest GUI candidates.
+- **KaizerCore `BedrockTooltipBridge`** (`bedrock.custom-tooltips: true`, needs PacketEvents): for Bedrock players only, items are rewritten in the packets (never the real item): art and shift glyphs are removed, the Java text indent is rebuilt, and an invisible row header is put in front of the name, so the Bedrock card is built row by row exactly like Java (top, sections, middle, bottom). Creative-mode players are skipped. Every slot uses a fixed `rows + 8` controls (38 for 30 rows) so there is no extra lag as more items are added.
+- **J2B converts big packs about 6x faster**: a 148 MB pack with 1,700 items went from about 220 s to about 32 s. Textures and animation frames are now saved on all CPU cores, and the Bedrock Hex RGB colour search runs on all cores and only once per app start.
+- **Model texture size optimization (~10–20% smaller, with more to come)**: model textures exported by J2B previously took up a large amount of pack space. `v1.2.0` introduces an initial optimization pass that reduces model texture size by roughly **10–20%** without losing visual quality, and future versions will continue to optimize pack size further.
+- **BetterModel 3.x native 1-entity Bedrock support (`BedrockModelBridge`)**: soft-reflects BetterModel 3.x alongside ModelEngine 4, rendering compiled blueprints as a single native Bedrock entity with full skeletal animations, hurt/tint flash, scale sync, and automatic base-mob hiding for Bedrock viewers.
+- **Fixed: Java 26.x players kicked (`Cannot interact with self!`) on left-click in menus (`CameraHook`)**: Java 26.x clients send entity left-clicks as a separate `ATTACK` packet; `CameraHook` now filters both `INTERACT_ENTITY` and `ATTACK` on self.
+- **Fixed: HUD placeholders turned into raw `%placeholder%` text after a while** until `/kcore reload`. One PlaceholderAPI expansion throwing an error once switched placeholders off for every text. Now only that placeholder stays as is for that one update, the rest are filled, and the console names the expansion that failed.
+- **MiniMessage colours in placeholder values** (a LuckPerms prefix like `<gray>[Member]`, `<#55ff55>`, `<gradient:...>`, `<bold>`) now show as colours on the Bedrock HUD and in menus instead of raw tags. Hex colours use the nearest Bedrock colour.
+- **Fixed: Custom Elytra & BedrockHex on Geyser 2.12+**:
+  - Updated the custom Elytra chest-slot marker to colour codes (`§e§c§e§c` + 3 hex digits) so Geyser 2.12's `BedrockStyleWriter` preserves it, and added a 5 s periodic `kaizer:elytra` resend so worn wings never revert to vanilla.
+  - Preserved the J2B tooltip header on hex-coloured item names, fixed white text in hex lore turning purple/italic, added a dedicated 16-tint item converter for Geyser 2.12+ item names/lore, restored native SmallCaps (`ꜰ`/`ꜱ`) on replaced `glyph_A7` sheets, and added `bedrock.hex.item-glyphs` in `config.yml`.
+
+### ภาษาไทย
+- **อัปเดตปลั๊กอิน `KaizerCore-1.1.0.jar` และเพิ่มปลั๊กอินใหม่สำหรับ Velocity `KaizerProxy-1.0.0.jar`** (`KaizerExtension-1.0.3.jar` ไม่มีการเปลี่ยนแปลง)
+- **รองรับ Velocity / Proxy (กรณีรัน Geyser บน Proxy):**
+  - **ใหม่ `KaizerProxy-1.0.0.jar` สำหรับ Velocity**: วางคู่กับ `Geyser-Velocity` และ `KaizerExtension` บน Velocity proxy เพื่อให้เซิร์ฟเวอร์ backend ที่ลง `KaizerCore 1.1.0` สื่อสารผ่านช่อง `kaizer:geyser` (`bedrock.proxy-link: true`) ทำให้ปีก Elytra, Display/Furniture, โมเดล BetterModel/ModelEngine 1-entity และ Live Sync Bedrock pack ทำงานผ่าน Velocity ได้เหมือนอยู่เครื่องเดียวกัน
+  - **ค้นหาไฟล์ pack ร่วมกัน (`PackDirs`)**: `KaizerCore` อ่าน manifest ของ J2B (`kaizer_tooltips.json`, `kaizer_elytras.json`, `kaizer_models.json`) จาก `plugins/KaizerCore/packs/` และ `bedrock.pack-folders` ใน `config.yml` พร้อมแยกการเรียก Geyser/Cumulus API ออกจากกัน ทำให้ backend ที่ไม่มี `Geyser-Spigot` (หรือไม่มี Floodgate) เปิดเซิร์ฟเวอร์ได้ปกติไม่ติด `NoClassDefFoundError`
+  - **J2B Export สำหรับ Velocity / BungeeCord**: ใส่สำเนา `.mcpack` ลงใน `plugins/KaizerCore/packs/` ของ zip bundle ให้อัตโนมัติพร้อมคู่มือติดตั้งฝั่ง proxy + backend
+- **J2B → แท็บใหม่ Tooltip: tooltip ไอเทมแบบวาดด้วยฟอนต์ของ Java แสดงบน Bedrock ได้ตรงทุกพิกเซล** pack อย่าง MMOItems / ItemsAdder / Nexo / Oraxen วาดการ์ด tooltip ด้วย glyph ฟอนต์กว้าง ๆ ไว้หน้าชื่อไอเทมและทุกบรรทัด lore (บวก glyph ขยับระยะติดลบ) ตอนนี้ J2B ตรวจหาชิ้นส่วนพวกนี้และตำแหน่งที่ Java วาดจริงให้เอง แสดง Java กับ Bedrock เทียบกันในแท็บ ปรับระยะ/offset ได้ แล้ว export:
+  - element tooltip ใน `ui/ui_common.json` (รวมกับ override ช่อง Elytra ไฟล์เดียว) และภาพแถบของแต่ละชิ้นใน `textures/kz_tt/` ที่อบเงาตัวอักษรแบบ Java ไว้แล้ว พร้อมพื้นหลัง tooltip แบบ Java
+  - `kaizer_tooltips.json` ใน `.mcpack` ให้ KaizerCore อ่าน และกัน glyph ภาพ/ขยับระยะไม่ให้ปนเข้า Emoji หรือ Chest GUI
+- **KaizerCore `BedrockTooltipBridge`** (`bedrock.custom-tooltips: true` ต้องมี PacketEvents): เฉพาะผู้เล่น Bedrock ไอเทมจะถูกแก้ในแพ็กเก็ต (ไม่แตะไอเทมจริง) โดยเอา glyph ภาพและ glyph ขยับระยะออก สร้างระยะย่อหน้าแบบ Java ใหม่ และใส่หัวข้อมูลแถวที่มองไม่เห็นไว้หน้าชื่อ การ์ดบน Bedrock จึงต่อทีละแถวเหมือน Java เป๊ะ (ข้ามโหมด Creative และใช้จำนวน control คงที่ `rows + 8` ตัวต่อช่อง ไม่แลคเพิ่มตามจำนวนไอเทม)
+- **J2B แปลง pack ใหญ่เร็วขึ้นประมาณ 6 เท่า**: pack ขนาด 148 MB ที่มี 1,700 ไอเทม จากประมาณ 220 วินาที เหลือประมาณ 32 วินาที เพราะบันทึก texture/เฟรมแอนิเมชันและคำนวณสี Bedrock Hex RGB ด้วย CPU ทุก core พร้อม cache การหาสีไว้ครั้งเดียวต่อการเปิดแอป
+- **ปรับแต่งลดขนาด Texture ของโมเดลลงประมาณ 10–20% (เริ่มเฟสแรก)**: ก่อนหน้านี้ไฟล์ texture ของโมเดลต่างๆ จาก J2B กินพื้นที่ใน pack ค่อนข้างมาก ในเวอร์ชัน `1.2.0` ได้เริ่มปรับแต่งเพื่อลดขนาดลงแล้วประมาณ **10–20%** โดยยังคงคุณภาพภาพเท่าเดิม และในเวอร์ชันถัดๆ ไปจะมีการ Optimize เพื่อลดขนาดลงอีก
+- **รองรับ BetterModel 3.x แบบ 1-entity บน Bedrock (`BedrockModelBridge`)**: เชื่อมต่อ BetterModel 3.x ควบคู่กับ ModelEngine 4 แสดงโมเดลเป็น 1 entity บน Bedrock พร้อมแอนิเมชันเต็มรูปแบบ, แฟลชแดงตอนโดนตี/tint, scale และซ่อนตัวม็อบต้นทางให้ผู้เล่น Bedrock อัตโนมัติ
+- **แก้แล้ว: ผู้เล่น Java 26.x คลิกซ้ายในเมนูแล้วโดนเตะ (`Cannot interact with self!`)**: client 26.x ส่งการคลิกซ้ายใส่ entity แยกเป็นแพ็กเก็ต `ATTACK` ตอนนี้ `CameraHook` ดักทั้ง `INTERACT_ENTITY` และ `ATTACK` ที่ยิงใส่ตัวเองแล้ว
+- **แก้แล้ว: placeholder ใน HUD กลายเป็นข้อความ `%placeholder%` ดิบหลังเปิดไปสักพัก** จนกว่าจะ `/kcore reload` ตอนนี้ถ้า expansion ของ PlaceholderAPI ตัวไหน error จะค้างแค่ตัวนั้นในรอบนั้น ตัวอื่นแสดงปกติ และ console จะบอกชื่อ placeholder ที่มีปัญหา
+- **สี MiniMessage ในค่า placeholder** (เช่น prefix ของ LuckPerms แบบ `<gray>[Member]`, `<#55ff55>`, `<gradient:...>`, `<bold>`) แสดงเป็นสีบน HUD และเมนูของ Bedrock แล้ว ไม่โชว์เป็นแท็กดิบ
+- **แก้บัค Custom Elytra และ BedrockHex บน Geyser 2.12+**:
+  - เปลี่ยน marker ช่องเสื้อ Elytra เป็นโค้ดสี (`§e§c§e§c` + เลขฐานสิบหก 3 หลัก) เพื่อไม่ให้ `BedrockStyleWriter` ของ Geyser 2.12 ตัดทิ้ง และส่งค่า `kaizer:elytra` ซ้ำทุก 5 วินาทีกันปีกหลุดกลับเป็น vanilla
+  - เก็บหัวแถว tooltip ไว้หน้าชื่อไอเทมที่มีสี hex ไม่ให้ถูกกลืน, แก้ข้อความสีขาวใน lore กลายเป็นสีม่วงเอียง, แยกตัวแปลงสี 16 สีเฉพาะชื่อ/lore ไอเทมให้เข้ากับ Geyser 2.12+, วาดอักษร SmallCaps (`ꜰ`/`ꜱ`) คืนบนหน้า `glyph_A7` และเพิ่มตัวเลือก `bedrock.hex.item-glyphs` ใน `config.yml`
+
 ## v1.1.9 (2026-12-08)
 
 ### English

@@ -93,34 +93,60 @@ function buildBody() {
   const prev = readPrevTag(TAG);
   const coreVer = readPomVersion('plugins/KaizerCore/pom.xml', '1.0.0');
   const coreChanged = hasPluginChanges(prev, ['plugins/KaizerCore/src', 'plugins/KaizerCore/resources', 'plugins/KaizerCore/pom.xml']);
+  const proxyVer = readPomVersion('plugins/KaizerProxy/pom.xml', '1.0.0');
+  const proxyChanged = hasPluginChanges(prev, ['plugins/KaizerProxy/src', 'plugins/KaizerProxy/pom.xml']);
   const extVer = readPomVersion('plugins/KaizerExtension/pom.xml', '1.0.0');
   const extChanged = hasPluginChanges(prev, ['plugins/KaizerExtension/src', 'plugins/KaizerExtension/resources', 'plugins/KaizerExtension/pom.xml']);
   const dlBase = `https://github.com/${REPO}/releases/download/${encodeURIComponent(TAG)}`;
 
   const setupFile = `KaizerHUD-Studio_${ver}_x64-setup.exe`;
+  const coreFile = `KaizerCore-${coreVer}.jar`;
+  const proxyFile = `KaizerProxy-${proxyVer}.jar`;
+  const extFile = `KaizerExtension-${extVer}.jar`;
   const appImageFile = `KaizerHUD-Studio_${ver}_amd64.AppImage`;
   const debFile = `KaizerHUD-Studio_${ver}_amd64.deb`;
-  const coreFile = `KaizerCore-${coreVer}.jar`;
-  const extFile = `KaizerExtension-${extVer}.jar`;
-  const portableFile = 'kz-kaizerhud-portable.exe';
 
-  const pluginNoteEn = coreChanged
-    ? `Update the server plugin **\`${coreFile}\`**${extChanged ? ` and Geyser extension **\`${extFile}\`**` : ''} to stay in sync.`
+  const updatedPluginsEn = [];
+  const updatedPluginsTh = [];
+  if (coreChanged) {
+    updatedPluginsEn.push(`server plugin **\`${coreFile}\`**`);
+    updatedPluginsTh.push(`ปลั๊กอินเซิร์ฟเวอร์ **\`${coreFile}\`**`);
+  }
+  if (proxyChanged) {
+    updatedPluginsEn.push(`Velocity proxy plugin **\`${proxyFile}\`** (if Geyser runs on Velocity)`);
+    updatedPluginsTh.push(`ปลั๊กอิน Velocity **\`${proxyFile}\`** (กรณีรัน Geyser บน Velocity)`);
+  }
+  if (extChanged) {
+    updatedPluginsEn.push(`Geyser extension **\`${extFile}\`**`);
+    updatedPluginsTh.push(`Geyser extension **\`${extFile}\`**`);
+  }
+
+  const pluginNoteEn = updatedPluginsEn.length
+    ? `Update ${updatedPluginsEn.join(', ')} to stay in sync.`
     : 'No server plugin updates required in this release.';
-  const pluginNoteTh = coreChanged
-    ? `และอัปเดตปลั๊กอินเซิร์ฟเวอร์ **\`${coreFile}\`**${extChanged ? ` พร้อม Geyser extension **\`${extFile}\`**` : ''} ให้ตรงกันครับ`
+  const pluginNoteTh = updatedPluginsTh.length
+    ? `และอัปเดต ${updatedPluginsTh.join(', ')} ให้ตรงกันครับ`
     : 'รอบนี้ไม่มีการแก้ไขปลั๊กอินเซิร์ฟเวอร์ (ใช้ไฟล์เดิมต่อได้เลย)';
+
   const coreDescEn = coreChanged
-    ? `**Updated in ${TAG}!** — unified server plugin for HUD Studio + GUI Studio + BedrockHex + Universal Bedrock Display Bridge`
-    : `Unified server plugin for HUD Studio + GUI Studio + Bedrock Bridge *(No changes since ${prev} — keep existing)*`;
+    ? `**Updated in ${TAG}!** — unified server plugin for HUD Studio + GUI Studio + Dialogue + BedrockHex + Bedrock Tooltip / Display / Elytra / BetterModel & ModelEngine Bridges`
+    : `Unified server plugin for HUD Studio + GUI Studio + Bedrock Bridges *(No changes since ${prev} — keep existing)*`;
   const coreDescTh = coreChanged
-    ? `**อัปเดตใหม่ใน ${TAG}!** — ปลั๊กอินเซิร์ฟเวอร์หลักของ HUD Studio + GUI Studio + BedrockHex + สะพาน Display Entity Bedrock`
+    ? `**อัปเดตใหม่ใน ${TAG}!** — ปลั๊กอินเซิร์ฟเวอร์หลักของ HUD Studio + GUI Studio + Dialogue + BedrockHex + Tooltip / Display / Elytra / BetterModel & ModelEngine`
     : `ปลั๊กอินเซิร์ฟเวอร์หลักของ HUD Studio + GUI Studio *(ไม่มีการแก้ไขจาก ${prev} — ไม่ต้องลงทับ)*`;
+
+  const proxyDescEn = proxyChanged
+    ? `**Updated in ${TAG}!** — Velocity proxy plugin (place next to \`Geyser-Velocity\` on your Velocity proxy so backend KaizerCore Bedrock features work through the proxy)`
+    : `Velocity proxy plugin for networks running Geyser on Velocity *(No changes since ${prev} — keep existing)*`;
+  const proxyDescTh = proxyChanged
+    ? `**อัปเดตใหม่ใน ${TAG}!** — ปลั๊กอินฝั่ง Velocity (วางคู่กับ \`Geyser-Velocity\` บน Velocity เพื่อให้ฟีเจอร์ Bedrock ของ KaizerCore ทำงานผ่าน proxy ได้)`
+    : `ปลั๊กอินฝั่ง Velocity สำหรับเครือข่ายที่รัน Geyser บน proxy *(ไม่มีการแก้ไขจาก ${prev} — ไม่ต้องลงทับ)*`;
+
   const extDescEn = extChanged
-    ? `**Updated in ${TAG}!** — Universal Geyser Extension (place in \`plugins/Geyser-Spigot/extensions/\`) for 3D Display Entities & ModelEngine/CraftEngine`
+    ? `**Updated in ${TAG}!** — Universal Geyser Extension (place in Geyser's \`extensions/\` folder) for 3D Display Entities, Elytras & ModelEngine/BetterModel`
     : `Universal Geyser Extension *(No changes since ${prev} — keep existing)*`;
   const extDescTh = extChanged
-    ? `**อัปเดตใหม่ใน ${TAG}!** — Universal Geyser Extension (วางใน \`plugins/Geyser-Spigot/extensions/\`) สำหรับ 3D Display Entity และ ModelEngine/CraftEngine`
+    ? `**อัปเดตใหม่ใน ${TAG}!** — Universal Geyser Extension (วางในโฟลเดอร์ \`extensions/\` ของ Geyser) สำหรับ 3D Display Entity, Elytra และ ModelEngine/BetterModel`
     : `Universal Geyser Extension *(ไม่มีการแก้ไขจาก ${prev} — ไม่ต้องลงทับ)*`;
 
   const table = [
@@ -133,11 +159,11 @@ function buildBody() {
     '| # | File | English | ภาษาไทย |',
     '|---|---|---|---|',
     `| 1 | [\`${setupFile}\`](${dlBase}/${encodeURIComponent(setupFile)}) | **Windows Installer** *(Recommended — In-App Auto-Updater)* | **ตัวติดตั้ง Windows** *(แนะนำ — รองรับอัปเดตอัตโนมัติในแอป)* |`,
-    `| 2 | [\`${appImageFile}\`](${dlBase}/${encodeURIComponent(appImageFile)}) | **Linux AppImage** *(Recommended for Linux — In-App Auto-Updater)* | **Linux AppImage** *(แนะนำสำหรับ Linux — อัปเดตในแอปได้)* |`,
-    `| 3 | [\`${debFile}\`](${dlBase}/${encodeURIComponent(debFile)}) | **Linux Debian/Ubuntu** *(\`.deb\` package)* | **ตัวติดตั้ง Debian/Ubuntu** *(แพ็กเกจ \`.deb\`)* |`,
-    `| 4 | [\`${coreFile}\`](${dlBase}/${encodeURIComponent(coreFile)}) | ${coreDescEn} | ${coreDescTh} |`,
-    `| 5 | [\`${extFile}\`](${dlBase}/${encodeURIComponent(extFile)}) | ${extDescEn} | ${extDescTh} |`,
-    `| 6 | [\`${portableFile}\`](${dlBase}/${encodeURIComponent(portableFile)}) | **Portable Windows app** *(run directly without installing)* | **ตัวโปรแกรมแบบพกพา (Windows)** *(เปิดใช้ได้ทันที)* |`,
+    `| 2 | [\`${coreFile}\`](${dlBase}/${encodeURIComponent(coreFile)}) | ${coreDescEn} | ${coreDescTh} |`,
+    `| 3 | [\`${proxyFile}\`](${dlBase}/${encodeURIComponent(proxyFile)}) | ${proxyDescEn} | ${proxyDescTh} |`,
+    `| 4 | [\`${extFile}\`](${dlBase}/${encodeURIComponent(extFile)}) | ${extDescEn} | ${extDescTh} |`,
+    `| 5 | [\`${appImageFile}\`](${dlBase}/${encodeURIComponent(appImageFile)}) | **Linux AppImage** *(Recommended for Linux — In-App Auto-Updater)* | **Linux AppImage** *(แนะนำสำหรับ Linux — อัปเดตในแอปได้)* |`,
+    `| 6 | [\`${debFile}\`](${dlBase}/${encodeURIComponent(debFile)}) | **Linux Debian/Ubuntu** *(\`.deb\` package)* | **ตัวติดตั้ง Debian/Ubuntu** *(แพ็กเกจ \`.deb\`)* |`,
     '',
     '> **Linux Quick Run:** `chmod +x ' + appImageFile + ' && ./' + appImageFile + '` (if Ubuntu/Debian lacks FUSE2, install `libfuse2` or run with `--appimage-extract-and-run`).',
     '> **Other files (`latest.json`, `Source code`):** `latest.json` is used automatically by the In-App Auto-Updater, and `Source code (zip/tar.gz)` are for developers ([docs/DEVELOPMENT.md](https://github.com/' + REPO + '/blob/main/docs/DEVELOPMENT.md)).',

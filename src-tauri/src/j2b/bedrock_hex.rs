@@ -14,7 +14,7 @@
 //! with extra perceptual weight on bright/pastel gradients and luminance-preserving CIELAB (`wL = 1.5`),
 //! eliminating muddy dark dips and banding along smooth gradients.
 
-use crate::j2b::atlas::encode_rgba_png;
+use crate::j2b::atlas::encode_rgba_pngs;
 use crate::j2b::vfs::PackVfs;
 use image::{GenericImageView, ImageBuffer, Rgba, RgbaImage};
 use indexmap::IndexMap;
@@ -337,7 +337,19 @@ pub fn inject_bedrock_hex(
     let max_bases = core_bases.max(smallcaps_bases).max(symbols_bases);
 
     // 4. Optimize `max_bases` High-Key Bright-Shell base colors in luminance-weighted CIELAB
-    let (base_colors, unique_shades) = build_optimal_base_colors(max_bases);
+    // Pure function of `max_bases` and slow (greedy search): computed once per app run
+    static BASES: std::sync::Mutex<Option<(usize, (Vec<[u8; 3]>, usize))>> = std::sync::Mutex::new(None);
+    let (base_colors, unique_shades) = {
+        let mut memo = BASES.lock().unwrap_or_else(|e| e.into_inner());
+        match memo.as_ref() {
+            Some((n, r)) if *n == max_bases => r.clone(),
+            _ => {
+                let r = build_optimal_base_colors(max_bases);
+                *memo = Some((max_bases, r.clone()));
+                r
+            }
+        }
+    };
 
     // 5. Load base 8x8 glyph masks (native vanilla 128x128 sheet resolution — prevents Bedrock MCPE-184059
     //    RGB channel-splitting bug when downscaling 256x256 sheets at GUI Scale 1x / windowed mode, and uses 4x less VRAM)
@@ -450,11 +462,34 @@ pub fn inject_bedrock_hex(
         }));
     }
 
-    let mut used_pages: Vec<String> = Vec::with_capacity(page_sheets.len());
-    for (page, sheet) in &page_sheets {
-        let key = format!("font/glyph_{:02X}.png", page);
-        if let Some(png) = encode_rgba_png(sheet) {
-            rp_entries.insert(key, png);
+    // A BedrockHex sheet replaces Bedrock's whole native page, so the source characters that live on one of those
+    // pages (small caps ꜰ U+A730 / ꜱ U+A731 on page A7; their slots are kept free) are drawn back untinted.
+    // Seen in game: plain white "ꜰʀᴏᴢᴇɴ" showed as "ROZEN" and "ᴘʀᴇᴅᴀᴛᴏʀ'ꜱ" lost its S.
+    for (&ch, mask) in &mask_cache {
+        let cp = ch as u32;
+        if cp > 0xFFFF {
+            continue;
+        }
+        if let Some(sheet) = page_sheets.get_mut(&(((cp >> 8) & 0xFF) as u8)) {
+            let local = cp & 0xFF;
+            let (dst_x, dst_y) = ((local & 0x0F) * 8, ((local >> 4) & 0x0F) * 8);
+            for y in 0..8u32 {
+                for x in 0..8u32 {
+                    let px = *mask.get_pixel(x, y);
+                    if px[3] > 0 {
+                        sheet.put_pixel(dst_x + x, dst_y + y, px);
+                    }
+                }
+            }
+        }
+    }
+
+    let sheets_added = page_sheets.len();
+    let mut used_pages: Vec<String> = Vec::with_capacity(sheets_added);
+    let (pages, sheets): (Vec<u8>, Vec<RgbaImage>) = page_sheets.into_iter().unzip();
+    for (page, png) in pages.iter().zip(encode_rgba_pngs(&sheets)) {
+        if let Some(png) = png {
+            rp_entries.insert(format!("font/glyph_{:02X}.png", page), png);
             used_pages.push(format!("{:02X}", page));
         }
     }
@@ -482,7 +517,7 @@ pub fn inject_bedrock_hex(
 
     Ok(BedrockHexResult {
         manifest_json,
-        sheets_added: page_sheets.len(),
+        sheets_added,
         base_colors_count: core_bases,
         unique_shades,
         mapped_chars_count: total_mapped_chars,
@@ -654,30 +689,50 @@ fn build_optimal_base_colors(target_count: usize) -> (Vec<[u8; 3]>, usize) {
         update_best(&mut best_dist_sq, &sample_labs, &cand_labs[white_idx]);
     }
 
+    let gain_of = |pls: &[[f32; 3]; 26], best_dist_sq: &[f32]| -> f32 {
+        let mut gain = 0.0f32;
+        for (si, &(sl, weight)) in sample_labs.iter().enumerate() {
+            let cur = best_dist_sq[si];
+            let mut m = cur;
+            for pl in pls {
+                let dl = sl[0] - pl[0];
+                let da = sl[1] - pl[1];
+                let db = sl[2] - pl[2];
+                let d = dl * dl + da * da + db * db;
+                if d < m {
+                    m = d;
+                }
+            }
+            gain += (cur - m) * weight;
+        }
+        gain
+    };
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16);
+    let chunk = cand_labs.len().div_ceil(threads);
+
     while chosen.len() < target_count {
+        // Every candidate's gain is computed exactly as before (just on all cores); the pick below keeps the
+        // sequential rule (first strictly larger gain wins), so the chosen colours are identical.
+        let gains: Vec<f32> = std::thread::scope(|s| {
+            let handles: Vec<_> = cand_labs
+                .chunks(chunk)
+                .enumerate()
+                .map(|(k, part)| {
+                    let (used_cand, best_dist_sq, gain_of) = (&used_cand, &best_dist_sq, &gain_of);
+                    s.spawn(move || {
+                        part.iter()
+                            .enumerate()
+                            .map(|(j, pls)| if used_cand[k * chunk + j] { f32::NAN } else { gain_of(pls, best_dist_sq) })
+                            .collect::<Vec<f32>>()
+                    })
+                })
+                .collect();
+            handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+        });
         let mut best_idx = None;
         let mut best_gain = -1.0f32;
-
-        for (ci, pls) in cand_labs.iter().enumerate() {
-            if used_cand[ci] {
-                continue;
-            }
-            let mut gain = 0.0f32;
-            for (si, &(sl, weight)) in sample_labs.iter().enumerate() {
-                let cur = best_dist_sq[si];
-                let mut m = cur;
-                for pl in pls {
-                    let dl = sl[0] - pl[0];
-                    let da = sl[1] - pl[1];
-                    let db = sl[2] - pl[2];
-                    let d = dl * dl + da * da + db * db;
-                    if d < m {
-                        m = d;
-                    }
-                }
-                gain += (cur - m) * weight;
-            }
-            if gain > best_gain {
+        for (ci, &gain) in gains.iter().enumerate() {
+            if !used_cand[ci] && gain > best_gain {
                 best_gain = gain;
                 best_idx = Some(ci);
             }
@@ -800,6 +855,19 @@ mod tests {
                 assert!(e < 0xA960 || s > 0xA97F, "must not allocate Hangul Jamo Fullwidth {:X}..{:X}", s, e);
                 assert!(e < 0x1000 || s > 0x109F, "must not allocate Myanmar {:X}..{:X}", s, e);
             }
+        }
+    }
+
+    #[test]
+    fn native_small_caps_on_a_replaced_page_are_drawn_back() {
+        let mut rp = IndexMap::new();
+        inject_bedrock_hex(&mut rp, None, &BTreeSet::new()).expect("bedrock_hex failed");
+        let a7 = image::load_from_memory(rp.get("font/glyph_A7.png").expect("page A7 is used")).unwrap().to_rgba8();
+        for cp in [0xA730u32, 0xA731] {
+            let local = cp & 0xFF;
+            let (x0, y0) = ((local & 0x0F) * 8, ((local >> 4) & 0x0F) * 8);
+            let lit = (0..8).flat_map(|y| (0..8).map(move |x| (x, y))).filter(|&(x, y)| a7.get_pixel(x0 + x, y0 + y)[3] > 0).count();
+            assert!(lit > 4, "U+{:04X} must keep a visible glyph on the replaced page", cp);
         }
     }
 }

@@ -21,7 +21,6 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerToggleSneakEvent;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
-import org.geysermc.cumulus.form.SimpleForm;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -377,60 +376,68 @@ final class DialogueManager implements Listener {
 
     private void openBedrockChoiceForm(Player p, Session s) {
         BedrockMenus bm = plugin.bedrock();
-        if (bm == null || !bm.available()) return;
-        s.formOpen = true;
-        // Clear HUD ActionBar box while the Hybrid Choice Form is displayed
-        p.sendActionBar(Component.empty());
+        if (bm == null || !bm.canSendForms()) return;
+        BedrockChoiceForm.open(this, bm, p, s);
+    }
 
-        String speakerRaw = (s.page.speaker != null && !s.page.speaker.isBlank()) ? s.page.speaker : s.def.speaker;
-        String speaker = DialogueText.strip(plugin.resolveText(p, speakerRaw));
-        String title = String.format("kzdlg|%02d|a%02d|%s", s.def.bedrockThemeIndex, s.def.bedrockAvatarIndex, speaker);
+    /** Isolated Cumulus choice form (never loaded when Floodgate/Geyser are absent on this server). */
+    private static final class BedrockChoiceForm {
+        static void open(DialogueManager dm, BedrockMenus bm, Player p, Session s) {
+            KaizerCorePlugin plugin = dm.plugin;
+            s.formOpen = true;
+            // Clear HUD ActionBar box while the Hybrid Choice Form is displayed
+            p.sendActionBar(Component.empty());
 
-        StringBuilder content = new StringBuilder();
-        for (int i = 0; i < s.displayLines.size(); i++) {
-            if (i > 0) content.append('\n');
-            content.append(DialogueText.bedrock(plugin, s.displayLines.get(i), s.def.colorDialogue));
-        }
+            String speakerRaw = (s.page.speaker != null && !s.page.speaker.isBlank()) ? s.page.speaker : s.def.speaker;
+            String speaker = DialogueText.strip(plugin.resolveText(p, speakerRaw));
+            String title = String.format("kzdlg|%02d|a%02d|%s", s.def.bedrockThemeIndex, s.def.bedrockAvatarIndex, speaker);
 
-        SimpleForm.Builder fb = SimpleForm.builder()
-                .title(title)
-                .content(content.toString());
-
-        List<DialogueDef.Answer> choices = new ArrayList<>(s.visibleAnswers);
-        for (int i = 0; i < choices.size(); i++) {
-            String prefix = s.def.answerNumbers ? ((i + 1) + ". ") : "";
-            String label = DialogueText.bedrock(plugin, prefix + plugin.resolveText(p, choices.get(i).text), null);
-            fb.button(label);
-        }
-
-        fb.validResultHandler(res -> {
-            int idx = res.clickedButtonId();
-            Sched.entity(plugin, p, () -> {
-                if (active.get(p.getUniqueId()) != s) return;
-                s.formOpen = false;
-                if (idx >= 0 && idx < choices.size()) {
-                    confirmAnswer(p, s, choices.get(idx));
-                } else {
-                    stop(p, true);
-                }
-            });
-        });
-
-        fb.closedOrInvalidResultHandler(() -> Sched.entity(plugin, p, () -> {
-            if (active.get(p.getUniqueId()) != s) return;
-            s.formOpen = false;
-            if (s.def.preventExit) {
-                Sched.entityLater(plugin, p, 2, () -> {
-                    if (active.get(p.getUniqueId()) == s) openBedrockChoiceForm(p, s);
-                });
-            } else {
-                stop(p, true);
+            StringBuilder content = new StringBuilder();
+            for (int i = 0; i < s.displayLines.size(); i++) {
+                if (i > 0) content.append('\n');
+                content.append(DialogueText.bedrock(plugin, s.displayLines.get(i), s.def.colorDialogue));
             }
-        }));
 
-        if (!bm.sendForm(p.getUniqueId(), fb.build())) {
-            s.formOpen = false;
-            stop(p, false);
+            org.geysermc.cumulus.form.SimpleForm.Builder fb = org.geysermc.cumulus.form.SimpleForm.builder()
+                    .title(title)
+                    .content(content.toString());
+
+            List<DialogueDef.Answer> choices = new ArrayList<>(s.visibleAnswers);
+            for (int i = 0; i < choices.size(); i++) {
+                String prefix = s.def.answerNumbers ? ((i + 1) + ". ") : "";
+                String label = DialogueText.bedrock(plugin, prefix + plugin.resolveText(p, choices.get(i).text), null);
+                fb.button(label);
+            }
+
+            fb.validResultHandler(res -> {
+                int idx = res.clickedButtonId();
+                Sched.entity(plugin, p, () -> {
+                    if (dm.active.get(p.getUniqueId()) != s) return;
+                    s.formOpen = false;
+                    if (idx >= 0 && idx < choices.size()) {
+                        dm.confirmAnswer(p, s, choices.get(idx));
+                    } else {
+                        dm.stop(p, true);
+                    }
+                });
+            });
+
+            fb.closedOrInvalidResultHandler(() -> Sched.entity(plugin, p, () -> {
+                if (dm.active.get(p.getUniqueId()) != s) return;
+                s.formOpen = false;
+                if (s.def.preventExit) {
+                    Sched.entityLater(plugin, p, 2, () -> {
+                        if (dm.active.get(p.getUniqueId()) == s) dm.openBedrockChoiceForm(p, s);
+                    });
+                } else {
+                    dm.stop(p, true);
+                }
+            }));
+
+            if (!bm.sendForm(p.getUniqueId(), fb.build())) {
+                s.formOpen = false;
+                dm.stop(p, false);
+            }
         }
     }
 

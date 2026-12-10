@@ -320,6 +320,8 @@ pub fn run() {
             j2b::j2b_get_fonts_and_guis,
             j2b::j2b_scan_gui_configs,
             j2b::j2b_save_chest_guis,
+            j2b::j2b_get_tooltips,
+            j2b::j2b_save_tooltips,
             j2b::j2b_upsert_emoji,
             j2b::j2b_toggle_emoji,
             j2b::j2b_set_emojis_included,

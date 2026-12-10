@@ -1357,18 +1357,20 @@ pub fn build_vanilla_elytra_override(entries: &[ElytraOverrideEntry]) -> (Value,
     (att, rc)
 }
 
-/// Format the 0-width invisible Bedrock UI marker for a 1-based custom Elytra ID (`1..=4095`).
-/// Uses ONLY non-color, non-decoration letters (`w/x/y/z`, base-4) so Geyser's `MessageTranslator`
-/// NEVER splits or injects `§r` between codes, while Bedrock renders every `§<letter>` as 0-width.
-/// Matches `BedrockElytraBridge.encodeMarker(id)` in `KaizerCore`.
+/// Start of the chest-slot Elytra marker. Colour codes only: the J2B tooltip header uses digit codes alone, so
+/// the two never match each other.
+pub const ELYTRA_MARKER_PREFIX: &str = "§e§c§e§c";
+
+/// Format the 0-width invisible Bedrock UI marker for a 1-based custom Elytra ID (`1..=4095`):
+/// [`ELYTRA_MARKER_PREFIX`] + the ID as 3 hex digits, each one a `§` colour code.
+/// Geyser 2.12 writes item names with `BedrockStyleWriter`, which drops every code except Java colours and
+/// `k l o` (the old `§z§y§w..` letters vanished there, and the custom slot icon with them); colour codes in an
+/// undecorated text pass through as they are. Matches `BedrockElytraBridge.encodeMarker(id)` in `KaizerCore`.
 pub fn elytra_ui_marker(id: u32) -> String {
-    const DIGITS: [char; 4] = ['w', 'x', 'y', 'z'];
-    let v = id & 0xFFF;
-    let mut out = String::from("§z§y");
-    for shift in (0..6).rev() {
-        let d = ((v >> (shift * 2)) & 3) as usize;
+    let mut out = String::from(ELYTRA_MARKER_PREFIX);
+    for c in format!("{:03x}", id & 0xFFF).chars() {
         out.push('§');
-        out.push(DIGITS[d]);
+        out.push(c);
     }
     out
 }
@@ -1404,7 +1406,7 @@ pub fn build_elytra_slot_ui_json(entries: &[ElytraOverrideEntry]) -> Option<Valu
                 },
                 {
                     "binding_type": "view",
-                    "source_property_name": "((#hover_text - '§z§y') = #hover_text)",
+                    "source_property_name": format!("((#hover_text - '{}') = #hover_text)", ELYTRA_MARKER_PREFIX),
                     "target_property_name": "#visible"
                 }
             ],

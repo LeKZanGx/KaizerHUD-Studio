@@ -82,6 +82,8 @@ final class HudText {
     /** '&amp;' colour codes and the HUD's invisible markers (&amp;z &amp;y &amp;w &amp;v) to '§' codes */
     static String format(String text) {
         if (text == null || text.isEmpty()) return "";
+        // MiniMessage tags from placeholder values (LuckPerms prefix "<gray>[Member]") before the '&' codes
+        text = Texts.bedrock(text);
         StringBuilder result = new StringBuilder();
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);

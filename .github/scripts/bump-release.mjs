@@ -103,6 +103,14 @@ function syncExportJarName(newUiVer) {
   if (next !== raw) fs.writeFileSync(exportPath, next, 'utf8');
 }
 
+function syncProxyVersion(newProxyVer) {
+  const proxyJava = path.join(REPO_ROOT, 'plugins/KaizerProxy/src/kz/kaizerproxy/KaizerProxy.java');
+  if (!fs.existsSync(proxyJava)) return;
+  const raw = fs.readFileSync(proxyJava, 'utf8');
+  const next = raw.replace(/(static final String VERSION = ")[^"]+(";)/, `$1${newProxyVer}$2`);
+  if (next !== raw) fs.writeFileSync(proxyJava, next, 'utf8');
+}
+
 function main() {
   const prevTag = latestTag();
   const curStudio = readStudioVersion();
@@ -112,12 +120,18 @@ function main() {
   }
 
   const plugins = [
-    // Active server plugins: KaizerCore (Paper/Purpur/Folia) + KaizerExtension (Geyser)
+    // Active server plugins: KaizerCore (Paper/Purpur/Folia) + KaizerProxy (Velocity) + KaizerExtension (Geyser)
     {
       name: 'KaizerCore',
       pom: 'plugins/KaizerCore/pom.xml',
       watch: ['plugins/KaizerCore/src', 'plugins/KaizerCore/resources'],
       onUpdated: (v) => syncExportJarName(v),
+    },
+    {
+      name: 'KaizerProxy',
+      pom: 'plugins/KaizerProxy/pom.xml',
+      watch: ['plugins/KaizerProxy/src'],
+      onUpdated: (v) => syncProxyVersion(v),
     },
   ];
 
@@ -138,7 +152,11 @@ function main() {
     const prevVer = readTagPomVersion(prevTag, pl.pom);
     const changed = hasChanges(prevTag, pl.watch);
 
-    if (changed && prevVer && cmpSemver(curVer, prevVer) > 0) {
+    if (changed && !prevVer) {
+      // Brand new plugin introduced since prevTag: keep its initial version as-is
+      if (!DRY_RUN && pl.onUpdated) pl.onUpdated(curVer);
+      rows.push({ name: pl.name, from: '(new)', to: curVer, status: `NEW (since ${prevTag || 'init'})` });
+    } else if (changed && prevVer && cmpSemver(curVer, prevVer) > 0) {
       if (!DRY_RUN && pl.onUpdated) pl.onUpdated(curVer);
       rows.push({ name: pl.name, from: prevVer, to: curVer, status: `ALREADY BUMPED (since ${prevTag})` });
     } else if (changed) {

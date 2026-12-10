@@ -74,12 +74,23 @@ import java.util.regex.Pattern;
 final class BedrockHex implements Listener {
 
     static final String MANIFEST_FILE = "bedrockhex.json";
+    /** Start of the J2B tooltip header (kaizer_tooltips.json "sentinel", tooltip.rs SENTINEL) */
+    static final String TOOLTIP_HEADER_SENTINEL = "§0§9§0§9";
     private static final Pattern HUD_BANK = Pattern.compile("@kz\\d+:");
     private static final Pattern LEGACY_AMP_CODE = Pattern.compile("&[0-9a-fA-Fk-oK-OrR]");
 
     private final KaizerCorePlugin plugin;
     private final BedrockHexEngine engine = new BedrockHexEngine();
     private final BedrockHexConverter converter = new BedrockHexConverter(engine);
+    /**
+     * Item names and lore only: Geyser 2.12 writes them with BedrockStyleWriter, which keeps Java colour codes
+     * 0-9 a-f and drops Bedrock's material codes (§g §p §s ...). A glyph tinted with one of those showed its raw
+     * sheet colour (Guillotine's red "The" came out magenta), so items match with the 16 Java tints only. Chat
+     * and the rest go through Geyser's older writer, which keeps every code.
+     */
+    private final BedrockHexEngine itemEngine = new BedrockHexEngine();
+    private final BedrockHexConverter itemConverter = new BedrockHexConverter(itemEngine);
+    private volatile boolean itemGlyphs = true;
     private final Set<UUID> previewPlayers = ConcurrentHashMap.newKeySet();
 
     private volatile boolean started;
@@ -149,6 +160,19 @@ final class BedrockHex implements Listener {
         engine.loadManifest(new File(plugin.getDataFolder(), MANIFEST_FILE), plugin.getLogger());
         engine.configure(mode, useMaterial);
         converter.setParseOptions(parseSectionHex, parseAmpHex);
+        itemGlyphs = c.getBoolean("bedrock.hex.item-glyphs", true);
+        itemEngine.loadManifest(new File(plugin.getDataFolder(), MANIFEST_FILE), null);
+        itemEngine.configure(itemMode(mode), false);
+        itemConverter.setParseOptions(parseSectionHex, parseAmpHex);
+    }
+
+    /**
+     * Glyph mode draws hex words with J2B's own letters (vanilla Minecraft shapes), which are bigger and bolder
+     * than the font the Bedrock client uses for item text, so coloured words stand out. With
+     * {@code bedrock.hex.item-glyphs: false} items use the client's font and the 16 Java colours instead.
+     */
+    private BedrockHexEngine.Mode itemMode(BedrockHexEngine.Mode mode) {
+        return itemGlyphs ? mode : BedrockHexEngine.Mode.LEGACY_16;
     }
 
     boolean enabled() { return enabled; }
@@ -170,6 +194,7 @@ final class BedrockHex implements Listener {
 
     void setMode(BedrockHexEngine.Mode mode) {
         engine.configure(mode, engine.isUseMaterialColors());
+        itemEngine.configure(itemMode(mode), false);
         plugin.getConfig().set("bedrock.hex.mode", mode.name());
         plugin.saveConfig();
     }
@@ -635,6 +660,46 @@ final class BedrockHex implements Listener {
             }
         }
 
+        /**
+         * Converts an item name, keeping the J2B tooltip header that {@link BedrockTooltipBridge} put in front of it
+         * (its first child, "§0§9§0§9" + a digit code per row) exactly as it is. The flat conversion reads those
+         * digit codes as colour changes and drops them, so every item with a hex-coloured name lost its tooltip card
+         * on Bedrock (Cobra, The Daedalus, Last Breath...). Returns null when nothing changed.
+         */
+        private static Component convertName(BedrockHex hex, Component name) {
+            List<Component> kids = name.children();
+            if (!kids.isEmpty() && kids.get(0) instanceof net.kyori.adventure.text.TextComponent head
+                    && head.content().startsWith(TOOLTIP_HEADER_SENTINEL)) {
+                var res = hex.itemConverter.convert(name.children(kids.subList(1, kids.size())));
+                if (!res.changed()) return null;
+                return Component.empty().style(name.style()).append(head).append(itemText(res.component()));
+            }
+            var res = hex.itemConverter.convert(name);
+            return res.changed() ? itemText(res.component()) : null;
+        }
+
+        /** Base style of item text: what the flat conversion assumes (white, no decorations) */
+        private static final net.kyori.adventure.text.format.Style ITEM_TEXT_BASE = net.kyori.adventure.text.format.Style.style()
+                .color(net.kyori.adventure.text.format.NamedTextColor.WHITE)
+                .decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false)
+                .decoration(net.kyori.adventure.text.format.TextDecoration.BOLD, false)
+                .decoration(net.kyori.adventure.text.format.TextDecoration.OBFUSCATED, false)
+                .build();
+
+        /**
+         * The flat conversion returns unstyled text that writes no code while it is white. On an item the Bedrock
+         * client puts its own style in front (lore: dark purple + italic, custom name: italic), so the white parts
+         * of a hex line came out purple and italic ("Attack Damage: 27", "Defense: +50"). The flat text gets the
+         * white, undecorated base it assumes; Geyser then writes the reset itself.
+         */
+        private static Component itemText(Component converted) {
+            if (converted instanceof net.kyori.adventure.text.TextComponent t
+                    && t.style().isEmpty() && t.children().isEmpty()) {
+                return t.style(ITEM_TEXT_BASE);
+            }
+            return converted;
+        }
+
         private static boolean convertItemStack(BedrockHex hex, ItemStack item) {
             if (item == null || item.isEmpty()) return false;
             boolean changed = false;
@@ -642,17 +707,17 @@ final class BedrockHex implements Listener {
             if (hex.convertItemNames) {
                 Optional<Component> customName = item.getComponent(ComponentTypes.CUSTOM_NAME);
                 if (customName.isPresent()) {
-                    var res = hex.converter.convert(customName.get());
-                    if (res.changed()) {
-                        item.setComponent(ComponentTypes.CUSTOM_NAME, res.component());
+                    Component conv = convertName(hex, customName.get());
+                    if (conv != null) {
+                        item.setComponent(ComponentTypes.CUSTOM_NAME, conv);
                         changed = true;
                     }
                 }
                 Optional<Component> itemName = item.getComponent(ComponentTypes.ITEM_NAME);
                 if (itemName.isPresent()) {
-                    var res = hex.converter.convert(itemName.get());
-                    if (res.changed()) {
-                        item.setComponent(ComponentTypes.ITEM_NAME, res.component());
+                    Component conv = convertName(hex, itemName.get());
+                    if (conv != null) {
+                        item.setComponent(ComponentTypes.ITEM_NAME, conv);
                         changed = true;
                     }
                 }
@@ -666,8 +731,8 @@ final class BedrockHex implements Listener {
                         boolean loreChanged = false;
                         List<Component> newLines = new ArrayList<>(lines.size());
                         for (Component line : lines) {
-                            var res = hex.converter.convert(line);
-                            newLines.add(res.component());
+                            var res = hex.itemConverter.convert(line);
+                            newLines.add(res.changed() ? itemText(res.component()) : res.component());
                             if (res.changed()) loreChanged = true;
                         }
                         if (loreChanged) {

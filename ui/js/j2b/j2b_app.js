@@ -224,6 +224,7 @@
                 setProgress(true, 22, 'Step 1/3 · Auto-positioning detected Chest GUIs…');
                 await window.J2BGuiEmoji.refresh({ autoPopulate: true });
             }
+            if (window.J2BTooltip) await window.J2BTooltip.refresh();
             scanOk = true;
             if (!autoConvert) {
                 setStatus(`Scanned ${res.stats.totalFiles} files — ${state.items.length} valid items`);
@@ -253,6 +254,7 @@
         if (window.J2BGuiEmoji && window.J2BGuiEmoji.flushPending) {
             await window.J2BGuiEmoji.flushPending();
         }
+        if (window.J2BTooltip) await window.J2BTooltip.flushPending();
         const opts = readOptions();
         state.busy = true;
         syncActionButtons();
@@ -310,6 +312,7 @@
 
             renderItemGrid();
             if (window.J2BGuiEmoji) await window.J2BGuiEmoji.refresh();
+            if (window.J2BTooltip) await window.J2BTooltip.refresh();
             if (state.selectedKey) {
                 await selectItem(state.selectedKey);
             }
@@ -334,6 +337,7 @@
             if (window.J2BGuiEmoji && window.J2BGuiEmoji.flushPending) {
                 await window.J2BGuiEmoji.flushPending();
             }
+            if (window.J2BTooltip) await window.J2BTooltip.flushPending();
             setStatus('Packaging Geyser server bundle (.zip)…');
             const res = await invoke('j2b_export_zip');
             if (res && !res.cancelled) {
@@ -674,6 +678,7 @@
             if ($('#btn-toggle-anim')) $('#btn-toggle-anim').hidden = true;
             if (state.orbit) await state.orbit.setModel(null);
             if (window.J2BGuiEmoji && window.J2BGuiEmoji.reset) window.J2BGuiEmoji.reset();
+            if (window.J2BTooltip) window.J2BTooltip.reset();
 
             renderSources();
             renderItemGrid();
@@ -786,6 +791,7 @@
         // Inspector actions
         state.orbit = window.J2BRenderer ? new window.J2BRenderer.OrbitPreview($('#j2b-orbit-canvas')) : null;
         if (window.J2BGuiEmoji) window.J2BGuiEmoji.init({ invoke, toast });
+        if (window.J2BTooltip) window.J2BTooltip.init({ invoke, toast });
         $('#btn-reset-cam').addEventListener('click', () => state.orbit && state.orbit.resetCamera());
         const toggleAnimBtn = $('#btn-toggle-anim');
         if (toggleAnimBtn) {

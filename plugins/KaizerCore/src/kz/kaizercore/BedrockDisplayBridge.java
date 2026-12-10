@@ -41,13 +41,6 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerQuitEvent;
-import org.geysermc.geyser.api.GeyserApi;
-import org.geysermc.geyser.api.connection.GeyserConnection;
-import org.geysermc.geyser.api.entity.data.GeyserEntityDataTypes;
-import org.geysermc.geyser.api.entity.property.GeyserEntityProperty;
-import org.geysermc.geyser.api.entity.property.type.GeyserFloatEntityProperty;
-import org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty;
-import org.geysermc.geyser.api.entity.type.GeyserEntity;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -728,77 +721,77 @@ final class BedrockDisplayBridge implements Listener {
         }
 
         if (dirtyByViewer.isEmpty()) return;
-        GeyserApi api;
-        try {
-            api = GeyserApi.api();
-        } catch (Throwable t) {
-            return;
+        if (Bukkit.getPluginManager().isPluginEnabled("Geyser-Spigot")) {
+            if (GeyserHook.flushLocal(this)) return;
         }
-        if (api == null) return;
+        if (ProxyLink.active()) flushViaProxy();
+    }
 
+    /**
+     * Geyser on the proxy: the same delta properties as {@link GeyserHook#pushDelta}, sent to KaizerProxy, which
+     * applies them once the Bedrock entity exists (it retries for a moment after a spawn) and uses the uniform
+     * scale on entities that are not {@code kaizer:item_display} (no KaizerExtension on the proxy's Geyser).
+     */
+    private void flushViaProxy() {
         for (Map.Entry<UUID, Set<TrackedDisplay>> entry : dirtyByViewer.entrySet()) {
             Set<TrackedDisplay> dirtySet = entry.getValue();
             if (dirtySet.isEmpty()) continue;
             UUID uuid = entry.getKey();
-            GeyserConnection conn = api.connectionByUuid(uuid);
-            if (conn == null) {
+            Player viewer = Bukkit.getPlayer(uuid);
+            if (viewer == null || !viewer.isOnline()) {
                 dirtySet.clear();
                 continue;
             }
-
-            Player viewer = Bukkit.getPlayer(uuid);
-            boolean hasLoc = viewer != null && viewer.isOnline();
-            double vx = 0.0, vy = 0.0, vz = 0.0;
-            if (hasLoc) {
-                Location loc = viewer.getLocation();
-                vx = loc.getX();
-                vy = loc.getY();
-                vz = loc.getZ();
-            }
-
+            Location loc = viewer.getLocation();
             for (TrackedDisplay td : dirtySet) {
                 if (td.destroyed || !td.spawned) {
                     dirtySet.remove(td);
                     continue;
                 }
-                // Adaptive Distance LOD: hurt/tint and initial spawn always flush immediately at 20 Hz
-                if (hasLoc && !td.tintDirty && td.propsInitialized) {
-                    double dx = td.baseX - vx;
-                    double dy = td.baseY - vy;
-                    double dz = td.baseZ - vz;
+                if (!td.tintDirty && td.propsInitialized) {
+                    double dx = td.baseX - loc.getX(), dy = td.baseY - loc.getY(), dz = td.baseZ - loc.getZ();
                     double distSq = dx * dx + dy * dy + dz * dz;
                     if (distSq > LOD_MID_SQ) {
-                        if ((flushTickCounter & 3L) != 0L) continue; // 5 Hz beyond 40 blocks
+                        if ((flushTickCounter & 3L) != 0L) continue;
                     } else if (distSq > LOD_NEAR_SQ) {
-                        if ((flushTickCounter & 1L) != 0L) continue; // 10 Hz at 20-40 blocks
+                        if ((flushTickCounter & 1L) != 0L) continue;
                     }
                 }
-
-                // Clear dirty flags BEFORE reading fields; re-queue below if Netty updated concurrently
                 td.transformDirty = false;
                 td.tintDirty = false;
-                boolean pushed = GeyserHook.pushDelta(conn, td);
-                if (pushed) {
-                    if (td.retryTicks > 0 || plugin.bedrockDisplayDebug()) {
-                        GeyserEntity ge = conn.entities().byJavaId(td.proxyId);
-                        dbg("PUSH_OK proxy=" + td.proxyId + " def=" + (ge != null ? ge.definition().identifier() : "null")
-                                + " props=(" + td.lastProps[0] + "," + td.lastProps[1] + "," + td.lastProps[2]
-                                + ") scale=(" + td.lastProps[6] + "," + td.lastProps[7] + "," + td.lastProps[8] + ")");
-                    }
-                    td.retryTicks = 0;
-                    dirtySet.remove(td);
-                    if (td.transformDirty || td.tintDirty) {
-                        dirtySet.add(td);
-                    }
-                } else {
-                    // Entity not yet registered in Geyser cache right after spawn — retry on next tick
-                    if (++td.retryTicks > MAX_SPAWN_RETRY_TICKS) {
-                        dbg("PUSH_TIMEOUT proxy=" + td.proxyId + " (entity never appeared in Geyser cache!)");
-                        dirtySet.remove(td);
-                    }
-                }
+                pushDeltaViaProxy(uuid, td);
+                dirtySet.remove(td);
+                if (td.transformDirty || td.tintDirty) dirtySet.add(td);
             }
         }
+    }
+
+    private static void pushDeltaViaProxy(UUID viewer, TrackedDisplay td) {
+        float[] cur = td.scratchProps;
+        float[] prev = td.lastProps;
+        td.computeBedrockProps(cur);
+        boolean first = !td.propsInitialized;
+        ProxyLink.Op op = ProxyLink.op(viewer).javaId(td.proxyId).requireDefinition("kaizer:item_display");
+        for (int i = 0; i < 12; i++) {
+            float def = (i >= 6 && i <= 8) ? 1.0f : 0.0f;
+            boolean dirty = first ? Math.abs(cur[i] - def) > PROP_EPS[i] : Math.abs(cur[i] - prev[i]) > PROP_EPS[i];
+            if (dirty || first) prev[i] = cur[i];
+            if (dirty) op.f(FLOAT_PROP_KEYS[i], cur[i]);
+        }
+        if (first ? td.tintPacked != 0 : td.tintPacked != td.lastPushedTint) op.i("kaizer:tint", td.tintPacked);
+        td.lastPushedTint = td.tintPacked;
+        if (first ? td.billboard != 0 : td.billboard != td.lastPushedBb) op.i("kaizer:bb", td.billboard);
+        td.lastPushedBb = td.billboard;
+        if (first ? td.displayMode != 0 : td.displayMode != td.lastPushedMode) op.i("kaizer:mode", td.displayMode);
+        td.lastPushedMode = td.displayMode;
+        // Without KaizerExtension the proxy falls back to one uniform scale on the armor stand
+        float avgScale = clamp((cur[6] + cur[7] + cur[8]) / 3.0f, 0.05f, 8.0f);
+        if (first || Math.abs(avgScale - td.lastFallbackScale) > EPS_SCALE) {
+            td.lastFallbackScale = avgScale;
+            op.fallbackScale(avgScale);
+        }
+        td.propsInitialized = true;
+        if (!op.empty()) op.send();
     }
 
     private static int nextProxyId() {
@@ -827,10 +820,22 @@ final class BedrockDisplayBridge implements Listener {
         spinningByViewer.remove(id);
     }
 
+    /** KaizerProxy linked: the proxy's Geyser extensions are known now */
+    void onProxyLinked() {
+        detectSiblingExtensions();
+    }
+
     private void detectSiblingExtensions() {
         yieldedToExternalExtension = false;
         kaizerExtensionDetected = false;
         detectedExternalExtension = null;
+        for (String low : ProxyLink.extensions()) {
+            if (low.contains("kaizerextension")) kaizerExtensionDetected = true;
+            if (low.contains("geyserdisplayentity") || low.contains("craftengine")) {
+                yieldedToExternalExtension = true;
+                detectedExternalExtension = low;
+            }
+        }
         try {
             Class<?> apiClass = Class.forName("org.geysermc.geyser.api.GeyserApi");
             Object api = apiClass.getMethod("api").invoke(null);
@@ -859,16 +864,16 @@ final class BedrockDisplayBridge implements Listener {
     /** Isolated Geyser 2.12+ delta property/tint pusher (never loaded if Geyser-Spigot is absent). */
     private static final class GeyserHook {
         private static final class PropCache {
-            final GeyserFloatEntityProperty[] floats; // indexed 0..11 matching FLOAT_PROP_KEYS
-            final GeyserIntEntityProperty tint;       // nullable if running older KaizerExtension 1.0.0
-            final GeyserIntEntityProperty billboard;  // nullable if running older KaizerExtension < 1.0.3
-            final GeyserIntEntityProperty mode;       // nullable if running older KaizerExtension < 1.0.3
+            final org.geysermc.geyser.api.entity.property.type.GeyserFloatEntityProperty[] floats; // indexed 0..11 matching FLOAT_PROP_KEYS
+            final org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty tint;       // nullable if running older KaizerExtension 1.0.0
+            final org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty billboard;  // nullable if running older KaizerExtension < 1.0.3
+            final org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty mode;       // nullable if running older KaizerExtension < 1.0.3
 
             PropCache(
-                    GeyserFloatEntityProperty[] floats,
-                    GeyserIntEntityProperty tint,
-                    GeyserIntEntityProperty billboard,
-                    GeyserIntEntityProperty mode
+                    org.geysermc.geyser.api.entity.property.type.GeyserFloatEntityProperty[] floats,
+                    org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty tint,
+                    org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty billboard,
+                    org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty mode
             ) {
                 this.floats = floats;
                 this.tint = tint;
@@ -879,10 +884,80 @@ final class BedrockDisplayBridge implements Listener {
 
         private static volatile PropCache cachedProps;
 
-        static boolean pushDelta(GeyserConnection conn, TrackedDisplay td) {
+        static boolean flushLocal(BedrockDisplayBridge bridge) {
+            org.geysermc.geyser.api.GeyserApi api = null;
+            try {
+                api = org.geysermc.geyser.api.GeyserApi.api();
+            } catch (Throwable ignored) {}
+            if (api == null) return false;
+
+            for (Map.Entry<UUID, Set<TrackedDisplay>> entry : bridge.dirtyByViewer.entrySet()) {
+                Set<TrackedDisplay> dirtySet = entry.getValue();
+                if (dirtySet.isEmpty()) continue;
+                UUID uuid = entry.getKey();
+                org.geysermc.geyser.api.connection.GeyserConnection conn = api.connectionByUuid(uuid);
+                if (conn == null) {
+                    dirtySet.clear();
+                    continue;
+                }
+
+                Player viewer = Bukkit.getPlayer(uuid);
+                boolean hasLoc = viewer != null && viewer.isOnline();
+                double vx = 0.0, vy = 0.0, vz = 0.0;
+                if (hasLoc) {
+                    Location loc = viewer.getLocation();
+                    vx = loc.getX();
+                    vy = loc.getY();
+                    vz = loc.getZ();
+                }
+
+                for (TrackedDisplay td : dirtySet) {
+                    if (td.destroyed || !td.spawned) {
+                        dirtySet.remove(td);
+                        continue;
+                    }
+                    if (hasLoc && !td.tintDirty && td.propsInitialized) {
+                        double dx = td.baseX - vx;
+                        double dy = td.baseY - vy;
+                        double dz = td.baseZ - vz;
+                        double distSq = dx * dx + dy * dy + dz * dz;
+                        if (distSq > LOD_MID_SQ) {
+                            if ((bridge.flushTickCounter & 3L) != 0L) continue;
+                        } else if (distSq > LOD_NEAR_SQ) {
+                            if ((bridge.flushTickCounter & 1L) != 0L) continue;
+                        }
+                    }
+
+                    td.transformDirty = false;
+                    td.tintDirty = false;
+                    boolean pushed = pushDelta(conn, td);
+                    if (pushed) {
+                        if (td.retryTicks > 0 || bridge.plugin.bedrockDisplayDebug()) {
+                            org.geysermc.geyser.api.entity.type.GeyserEntity ge = conn.entities().byJavaId(td.proxyId);
+                            bridge.dbg("PUSH_OK proxy=" + td.proxyId + " def=" + (ge != null ? ge.definition().identifier() : "null")
+                                    + " props=(" + td.lastProps[0] + "," + td.lastProps[1] + "," + td.lastProps[2]
+                                    + ") scale=(" + td.lastProps[6] + "," + td.lastProps[7] + "," + td.lastProps[8] + ")");
+                        }
+                        td.retryTicks = 0;
+                        dirtySet.remove(td);
+                        if (td.transformDirty || td.tintDirty) {
+                            dirtySet.add(td);
+                        }
+                    } else {
+                        if (++td.retryTicks > MAX_SPAWN_RETRY_TICKS) {
+                            bridge.dbg("PUSH_TIMEOUT proxy=" + td.proxyId + " (entity never appeared in Geyser cache!)");
+                            dirtySet.remove(td);
+                        }
+                    }
+                }
+            }
+            return true;
+        }
+
+        static boolean pushDelta(org.geysermc.geyser.api.connection.GeyserConnection conn, TrackedDisplay td) {
             if (td.destroyed) return true;
             try {
-                GeyserEntity entity = conn.entities().byJavaId(td.proxyId);
+                org.geysermc.geyser.api.entity.type.GeyserEntity entity = conn.entities().byJavaId(td.proxyId);
                 if (entity == null) return false;
 
                 String defId = entity.definition().identifier().toString();
@@ -899,8 +974,6 @@ final class BedrockDisplayBridge implements Listener {
 
                         int dirtyMask = 0;
                         if (first) {
-                            // On first sync, skip properties that already equal their registered defaults
-                            // (tx/ty/tz/rx/ry/rz/rrx/rry/rrz default to 0.0f; sx/sy/sz default to 1.0f)
                             for (int i = 0; i < 12; i++) {
                                 float def = (i >= 6 && i <= 8) ? 1.0f : 0.0f;
                                 if (Math.abs(cur[i] - def) > PROP_EPS[i]) {
@@ -945,7 +1018,7 @@ final class BedrockDisplayBridge implements Listener {
                         entity.updatePropertiesBatched(u -> {
                             for (int i = 0; i < 12; i++) {
                                 if ((mask & (1 << i)) != 0) {
-                                    GeyserFloatEntityProperty p = cache.floats[i];
+                                    org.geysermc.geyser.api.entity.property.type.GeyserFloatEntityProperty p = cache.floats[i];
                                     if (p != null) u.update(p, cur[i]);
                                 }
                             }
@@ -968,7 +1041,7 @@ final class BedrockDisplayBridge implements Listener {
                 float avgScale = clamp((cur[6] + cur[7] + cur[8]) / 3.0f, 0.05f, 8.0f);
                 if (Math.abs(avgScale - td.lastFallbackScale) > EPS_SCALE) {
                     td.lastFallbackScale = avgScale;
-                    entity.override(GeyserEntityDataTypes.SCALE, avgScale);
+                    entity.override(org.geysermc.geyser.api.entity.data.GeyserEntityDataTypes.SCALE, avgScale);
                 }
                 td.propsInitialized = true;
                 return true;
@@ -977,25 +1050,26 @@ final class BedrockDisplayBridge implements Listener {
             }
         }
 
-        private static PropCache resolveProps(GeyserEntity entity) {
+        private static PropCache resolveProps(org.geysermc.geyser.api.entity.type.GeyserEntity entity) {
             PropCache c = cachedProps;
             if (c != null) return c;
-            Map<String, GeyserFloatEntityProperty> fMap = new HashMap<>();
-            GeyserIntEntityProperty tintProp = null;
-            GeyserIntEntityProperty bbProp = null;
-            GeyserIntEntityProperty modeProp = null;
-            for (GeyserEntityProperty<?> prop : entity.definition().properties()) {
+            Map<String, org.geysermc.geyser.api.entity.property.type.GeyserFloatEntityProperty> fMap = new HashMap<>();
+            org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty tintProp = null;
+            org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty bbProp = null;
+            org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty modeProp = null;
+            for (org.geysermc.geyser.api.entity.property.GeyserEntityProperty<?> prop : entity.definition().properties()) {
                 String id = prop.identifier().toString();
-                if (prop instanceof GeyserFloatEntityProperty fp) {
+                if (prop instanceof org.geysermc.geyser.api.entity.property.type.GeyserFloatEntityProperty fp) {
                     fMap.put(id, fp);
-                } else if (prop instanceof GeyserIntEntityProperty ip) {
+                } else if (prop instanceof org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty ip) {
                     if ("kaizer:tint".equals(id)) tintProp = ip;
                     else if ("kaizer:bb".equals(id)) bbProp = ip;
                     else if ("kaizer:mode".equals(id)) modeProp = ip;
                 }
             }
             if (fMap.isEmpty()) return null;
-            GeyserFloatEntityProperty[] arr = new GeyserFloatEntityProperty[12];
+            org.geysermc.geyser.api.entity.property.type.GeyserFloatEntityProperty[] arr =
+                    new org.geysermc.geyser.api.entity.property.type.GeyserFloatEntityProperty[12];
             for (int i = 0; i < 12; i++) {
                 arr[i] = fMap.get(FLOAT_PROP_KEYS[i]);
             }
