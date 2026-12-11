@@ -2,6 +2,131 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.2.0 (2026-12-10)
+
+### English
+- **Update `KaizerCore-1.1.0.jar` and new Velocity plugin `KaizerProxy-1.0.0.jar`** (`KaizerExtension-1.0.3.jar` unchanged).
+- **Velocity / Proxy support (Geyser on the proxy):**
+  - **New `KaizerProxy-1.0.0.jar` for Velocity**: place next to `Geyser-Velocity` and `KaizerExtension` on your Velocity proxy. Backend servers running `KaizerCore 1.1.0` talk to `KaizerProxy` over the `kaizer:geyser` plugin channel (`bedrock.proxy-link: true`), so custom Elytras, Display/Furniture entities, BetterModel/ModelEngine 1-entity models, and Live Sync Bedrock packs all work through Velocity just like single-server Geyser.
+  - **Shared pack folder lookup (`PackDirs`)**: `KaizerCore` reads J2B manifests (`kaizer_tooltips.json`, `kaizer_elytras.json`, `kaizer_models.json`) from `plugins/KaizerCore/packs/` and `bedrock.pack-folders` in `config.yml`, and isolates all Geyser/Cumulus API calls so backend servers without `Geyser-Spigot` (or without Floodgate) never fail to start.
+  - **J2B Export for Velocity / BungeeCord**: automatically includes a backend copy of the `.mcpack` under `plugins/KaizerCore/packs/` in the server bundle zip along with proxy + backend install instructions.
+- **J2B → new Tooltip tab: Java font-art item tooltips on Bedrock, pixel for pixel.** Packs such as MMOItems / ItemsAdder / Nexo / Oraxen draw framed tooltip cards with wide font glyphs at the start of the item name and every lore line (plus negative-space shift glyphs). J2B now detects these art parts and their exact Java position (from `font/*.json` or ItemsAdder `font_images`, plus item lore in the plugin configs), shows Java and Bedrock side by side, and exports:
+  - `ui/ui_common.json` tooltip elements (merged with the custom Elytra slot override) and one pre-baked art strip per part in `textures/kz_tt/` with the Java text shadow baked in, plus the Java tooltip background.
+  - `kaizer_tooltips.json` inside the `.mcpack` for KaizerCore.
+  - The art and shift glyphs are kept out of the Emoji glyph sheets and the Chest GUI candidates.
+- **KaizerCore `BedrockTooltipBridge`** (`bedrock.custom-tooltips: true`, needs PacketEvents): for Bedrock players only, items are rewritten in the packets (never the real item): art and shift glyphs are removed, the Java text indent is rebuilt, and an invisible row header is put in front of the name, so the Bedrock card is built row by row exactly like Java (top, sections, middle, bottom). Creative-mode players are skipped. Every slot uses a fixed `rows + 8` controls (38 for 30 rows) so there is no extra lag as more items are added.
+- **J2B converts big packs about 6x faster**: a 148 MB pack with 1,700 items went from about 220 s to about 32 s. Textures and animation frames are now saved on all CPU cores, and the Bedrock Hex RGB colour search runs on all cores and only once per app start.
+- **Model texture size optimization (~10–20% smaller, with more to come)**: model textures exported by J2B previously took up a large amount of pack space. `v1.2.0` introduces an initial optimization pass that reduces model texture size by roughly **10–20%** without losing visual quality, and future versions will continue to optimize pack size further.
+- **BetterModel 3.x native 1-entity Bedrock support (`BedrockModelBridge`)**: soft-reflects BetterModel 3.x alongside ModelEngine 4, rendering compiled blueprints as a single native Bedrock entity with full skeletal animations, hurt/tint flash, scale sync, and automatic base-mob hiding for Bedrock viewers.
+- **Fixed: Java 26.x players kicked (`Cannot interact with self!`) on left-click in menus (`CameraHook`)**: Java 26.x clients send entity left-clicks as a separate `ATTACK` packet; `CameraHook` now filters both `INTERACT_ENTITY` and `ATTACK` on self.
+- **Fixed: HUD placeholders turned into raw `%placeholder%` text after a while** until `/kcore reload`. One PlaceholderAPI expansion throwing an error once switched placeholders off for every text. Now only that placeholder stays as is for that one update, the rest are filled, and the console names the expansion that failed.
+- **MiniMessage colours in placeholder values** (a LuckPerms prefix like `<gray>[Member]`, `<#55ff55>`, `<gradient:...>`, `<bold>`) now show as colours on the Bedrock HUD and in menus instead of raw tags. Hex colours use the nearest Bedrock colour.
+- **Fixed: Custom Elytra & BedrockHex on Geyser 2.12+**:
+  - Updated the custom Elytra chest-slot marker to colour codes (`§e§c§e§c` + 3 hex digits) so Geyser 2.12's `BedrockStyleWriter` preserves it, and added a 5 s periodic `kaizer:elytra` resend so worn wings never revert to vanilla.
+  - Preserved the J2B tooltip header on hex-coloured item names, fixed white text in hex lore turning purple/italic, added a dedicated 16-tint item converter for Geyser 2.12+ item names/lore, restored native SmallCaps (`ꜰ`/`ꜱ`) on replaced `glyph_A7` sheets, and added `bedrock.hex.item-glyphs` in `config.yml`.
+
+### ภาษาไทย
+- **อัปเดตปลั๊กอิน `KaizerCore-1.1.0.jar` และเพิ่มปลั๊กอินใหม่สำหรับ Velocity `KaizerProxy-1.0.0.jar`** (`KaizerExtension-1.0.3.jar` ไม่มีการเปลี่ยนแปลง)
+- **รองรับ Velocity / Proxy (กรณีรัน Geyser บน Proxy):**
+  - **ใหม่ `KaizerProxy-1.0.0.jar` สำหรับ Velocity**: วางคู่กับ `Geyser-Velocity` และ `KaizerExtension` บน Velocity proxy เพื่อให้เซิร์ฟเวอร์ backend ที่ลง `KaizerCore 1.1.0` สื่อสารผ่านช่อง `kaizer:geyser` (`bedrock.proxy-link: true`) ทำให้ปีก Elytra, Display/Furniture, โมเดล BetterModel/ModelEngine 1-entity และ Live Sync Bedrock pack ทำงานผ่าน Velocity ได้เหมือนอยู่เครื่องเดียวกัน
+  - **ค้นหาไฟล์ pack ร่วมกัน (`PackDirs`)**: `KaizerCore` อ่าน manifest ของ J2B (`kaizer_tooltips.json`, `kaizer_elytras.json`, `kaizer_models.json`) จาก `plugins/KaizerCore/packs/` และ `bedrock.pack-folders` ใน `config.yml` พร้อมแยกการเรียก Geyser/Cumulus API ออกจากกัน ทำให้ backend ที่ไม่มี `Geyser-Spigot` (หรือไม่มี Floodgate) เปิดเซิร์ฟเวอร์ได้ปกติไม่ติด `NoClassDefFoundError`
+  - **J2B Export สำหรับ Velocity / BungeeCord**: ใส่สำเนา `.mcpack` ลงใน `plugins/KaizerCore/packs/` ของ zip bundle ให้อัตโนมัติพร้อมคู่มือติดตั้งฝั่ง proxy + backend
+- **J2B → แท็บใหม่ Tooltip: tooltip ไอเทมแบบวาดด้วยฟอนต์ของ Java แสดงบน Bedrock ได้ตรงทุกพิกเซล** pack อย่าง MMOItems / ItemsAdder / Nexo / Oraxen วาดการ์ด tooltip ด้วย glyph ฟอนต์กว้าง ๆ ไว้หน้าชื่อไอเทมและทุกบรรทัด lore (บวก glyph ขยับระยะติดลบ) ตอนนี้ J2B ตรวจหาชิ้นส่วนพวกนี้และตำแหน่งที่ Java วาดจริงให้เอง แสดง Java กับ Bedrock เทียบกันในแท็บ ปรับระยะ/offset ได้ แล้ว export:
+  - element tooltip ใน `ui/ui_common.json` (รวมกับ override ช่อง Elytra ไฟล์เดียว) และภาพแถบของแต่ละชิ้นใน `textures/kz_tt/` ที่อบเงาตัวอักษรแบบ Java ไว้แล้ว พร้อมพื้นหลัง tooltip แบบ Java
+  - `kaizer_tooltips.json` ใน `.mcpack` ให้ KaizerCore อ่าน และกัน glyph ภาพ/ขยับระยะไม่ให้ปนเข้า Emoji หรือ Chest GUI
+- **KaizerCore `BedrockTooltipBridge`** (`bedrock.custom-tooltips: true` ต้องมี PacketEvents): เฉพาะผู้เล่น Bedrock ไอเทมจะถูกแก้ในแพ็กเก็ต (ไม่แตะไอเทมจริง) โดยเอา glyph ภาพและ glyph ขยับระยะออก สร้างระยะย่อหน้าแบบ Java ใหม่ และใส่หัวข้อมูลแถวที่มองไม่เห็นไว้หน้าชื่อ การ์ดบน Bedrock จึงต่อทีละแถวเหมือน Java เป๊ะ (ข้ามโหมด Creative และใช้จำนวน control คงที่ `rows + 8` ตัวต่อช่อง ไม่แลคเพิ่มตามจำนวนไอเทม)
+- **J2B แปลง pack ใหญ่เร็วขึ้นประมาณ 6 เท่า**: pack ขนาด 148 MB ที่มี 1,700 ไอเทม จากประมาณ 220 วินาที เหลือประมาณ 32 วินาที เพราะบันทึก texture/เฟรมแอนิเมชันและคำนวณสี Bedrock Hex RGB ด้วย CPU ทุก core พร้อม cache การหาสีไว้ครั้งเดียวต่อการเปิดแอป
+- **ปรับแต่งลดขนาด Texture ของโมเดลลงประมาณ 10–20% (เริ่มเฟสแรก)**: ก่อนหน้านี้ไฟล์ texture ของโมเดลต่างๆ จาก J2B กินพื้นที่ใน pack ค่อนข้างมาก ในเวอร์ชัน `1.2.0` ได้เริ่มปรับแต่งเพื่อลดขนาดลงแล้วประมาณ **10–20%** โดยยังคงคุณภาพภาพเท่าเดิม และในเวอร์ชันถัดๆ ไปจะมีการ Optimize เพื่อลดขนาดลงอีก
+- **รองรับ BetterModel 3.x แบบ 1-entity บน Bedrock (`BedrockModelBridge`)**: เชื่อมต่อ BetterModel 3.x ควบคู่กับ ModelEngine 4 แสดงโมเดลเป็น 1 entity บน Bedrock พร้อมแอนิเมชันเต็มรูปแบบ, แฟลชแดงตอนโดนตี/tint, scale และซ่อนตัวม็อบต้นทางให้ผู้เล่น Bedrock อัตโนมัติ
+- **แก้แล้ว: ผู้เล่น Java 26.x คลิกซ้ายในเมนูแล้วโดนเตะ (`Cannot interact with self!`)**: client 26.x ส่งการคลิกซ้ายใส่ entity แยกเป็นแพ็กเก็ต `ATTACK` ตอนนี้ `CameraHook` ดักทั้ง `INTERACT_ENTITY` และ `ATTACK` ที่ยิงใส่ตัวเองแล้ว
+- **แก้แล้ว: placeholder ใน HUD กลายเป็นข้อความ `%placeholder%` ดิบหลังเปิดไปสักพัก** จนกว่าจะ `/kcore reload` ตอนนี้ถ้า expansion ของ PlaceholderAPI ตัวไหน error จะค้างแค่ตัวนั้นในรอบนั้น ตัวอื่นแสดงปกติ และ console จะบอกชื่อ placeholder ที่มีปัญหา
+- **สี MiniMessage ในค่า placeholder** (เช่น prefix ของ LuckPerms แบบ `<gray>[Member]`, `<#55ff55>`, `<gradient:...>`, `<bold>`) แสดงเป็นสีบน HUD และเมนูของ Bedrock แล้ว ไม่โชว์เป็นแท็กดิบ
+- **แก้บัค Custom Elytra และ BedrockHex บน Geyser 2.12+**:
+  - เปลี่ยน marker ช่องเสื้อ Elytra เป็นโค้ดสี (`§e§c§e§c` + เลขฐานสิบหก 3 หลัก) เพื่อไม่ให้ `BedrockStyleWriter` ของ Geyser 2.12 ตัดทิ้ง และส่งค่า `kaizer:elytra` ซ้ำทุก 5 วินาทีกันปีกหลุดกลับเป็น vanilla
+  - เก็บหัวแถว tooltip ไว้หน้าชื่อไอเทมที่มีสี hex ไม่ให้ถูกกลืน, แก้ข้อความสีขาวใน lore กลายเป็นสีม่วงเอียง, แยกตัวแปลงสี 16 สีเฉพาะชื่อ/lore ไอเทมให้เข้ากับ Geyser 2.12+, วาดอักษร SmallCaps (`ꜰ`/`ꜱ`) คืนบนหน้า `glyph_A7` และเพิ่มตัวเลือก `bedrock.hex.item-glyphs` ใน `config.yml`
+
+## v1.1.9 (2026-12-08)
+
+### English
+- **HUD + GUI + DLG Bedrock packs work together on one server**: GUI Studio and Dialogue Studio now write the same shared form router in `ui/server_form.json` (`src-tauri/src/kz_form_router.json`; branches `kz_gui_forms` / `kz_dlg_forms`, stubs that never hide the real branch). Before, each replaced `main_screen_content`, so only the top pack's forms were styled. **Re-export both the GUI and DLG packs** made with v1.1.8 or older. The GUI validator and tests check that both copies stay identical; DLG's `hud_screen.json` is checked to touch only the actionbar (never the HUD pack's elements).
+- **Several GUI sets and several dialogues on one server (KaizerCore 1.0.9)**:
+  - **GUI Studio tabs**: the **+** in the tab bar opens a new GUI set (its own menus, namespace and Bedrock form slot). Open tabs come back on the next start.
+  - **Export window**: "All open tabs together" makes one zip with ONE Bedrock pack for every set; "Only this tab" makes its own pack.
+  - **16 Bedrock form slots** (`kz_gui_forms`, `kz_gui_forms_1` … `_15`) in the shared router. Every GUI set fills only its own slot, so GUI packs installed side by side keep their look. The slot is picked in Export and saved with the project.
+  - **KaizerCore**: every GUI set has its own folder `gui/<namespace>/` with its own `studio.yml` (font, cursor, camera, sounds) and `menus/`, so a second set no longer overwrites the first one's settings. The old `gui/studio.yml` + `gui/menus/` are still read.
+    - `/kcore open <id>`, or `<namespace>:<id>` when two sets share an id. `open:` / back / next / prev look in the same set first. `/kcore list` shows each set on its own line.
+    - Live Sync publishes into the set's folder and moves an older export of the same namespace to the backup.
+  - **Dialogue Studio tabs** work the same way: **+** opens a new dialogue, and the Export window offers all open tabs together or only this tab.
+  - **Dialogues with their own PNGs** get their own Bedrock picture slot (32 in all) and their own Java font `<ns>:skin_<id>`. Before, they replaced the theme's pictures, so two dialogues overwrote each other. This also fixes an uploaded NPC avatar never showing on Bedrock.
+  - **Re-export** GUI and DLG packs, and update KaizerCore to 1.0.9.
+- **Dialogue Studio saves like other programs**:
+  - **File → Save (Ctrl+S)** and **Save As (Ctrl+Shift+S)**, plus a Save button.
+  - An unsaved mark (●) on the title and the tab, and the save state in the status bar.
+  - Closing a tab, the window or switching workspace with unsaved dialogues asks **Save / Don't Save / Cancel**.
+  - **File → Auto Save** saves every change by itself. It is **off by default**.
+- **File → Auto Save in HUD and GUI Studio too** (off by default, remembered per studio). When on, a project that is already saved is saved again about 1 s after each change; a new project still waits for Save, which asks for its name.
+- **Fixed: Dialogue Studio never saved in the desktop app** — the backend project store (dlg_projects/) was never registered in the app, so every save silently failed (only the browser preview worked). The first Save of a new dialogue now asks for its id (like GUI Studio's Save As), and save errors stay visible in red in the status bar instead of disappearing silently.
+
+### ภาษาไทย
+- **pack Bedrock ของ HUD + GUI + DLG ใช้บนเซิร์ฟเดียวกันได้แล้ว**: GUI Studio และ Dialogue Studio เขียนตัวจัดเส้นทางฟอร์มร่วมชุดเดียวกันใน `ui/server_form.json` (`src-tauri/src/kz_form_router.json`; branch `kz_gui_forms` / `kz_dlg_forms` และ stub ที่ไม่ลบของจริง) ก่อนหน้านี้ต่างคนต่างแทน `main_screen_content` เลยมีแค่ pack บนสุดที่หน้าตาถูก **ต้อง export pack ของ GUI และ DLG ใหม่ทั้งคู่** ถ้าทำจาก v1.1.8 หรือเก่ากว่า มี validator และ test คอยเช็คว่าสองฝั่งตรงกัน และ `hud_screen.json` ของ DLG แตะแค่ actionbar ไม่ยุ่งกับของ HUD
+- **ลง GUI หลายชุดและ DLG หลายบทบนเซิร์ฟเดียวกันได้ (KaizerCore 1.0.9)**:
+  - **แท็บใน GUI Studio**: กด **+** ที่แถบแท็บเพื่อเพิ่มชุด GUI ใหม่ แต่ละแท็บมีเมนู namespace และ slot ฟอร์ม Bedrock ของตัวเอง เปิดโปรแกรมรอบหน้าแท็บเดิมจะกลับมาเอง
+  - **หน้า Export**: เลือก "ทุกแท็บที่เปิดอยู่รวมกัน" ได้ zip เดียวและ pack Bedrock ไฟล์เดียวรวมทุกชุด หรือเลือก "เฉพาะแท็บนี้" ได้ pack แยก
+  - **slot ฟอร์ม Bedrock 16 ช่อง** (`kz_gui_forms`, `kz_gui_forms_1` … `_15`) ในตัวจัดเส้นทางร่วม แต่ละชุดใส่แค่ช่องของตัวเอง ลง pack GUI หลายไฟล์พร้อมกันหน้าตาก็ไม่หาย เลือก slot ได้ในหน้า Export และบันทึกไว้กับโปรเจกต์
+  - **KaizerCore**: แต่ละชุดมีโฟลเดอร์ `gui/<namespace>/` ของตัวเอง มี `studio.yml` (font, cursor, กล้อง, เสียง) และ `menus/` แยกกัน ชุดที่สองจึงไม่ทับการตั้งค่าของชุดแรกอีก ส่วน `gui/studio.yml` + `gui/menus/` แบบเก่ายังอ่านได้
+    - `/kcore open <id>` ใช้ได้เหมือนเดิม ถ้าชื่อซ้ำกันให้ใช้ `<namespace>:<id>` ปุ่ม `open:` / back / next / prev หาในชุดเดียวกันก่อน และ `/kcore list` แสดงทีละชุด
+    - Live Sync publish ลงโฟลเดอร์ของชุดนั้น และย้ายไฟล์ export เก่าที่ namespace เดียวกันไปไว้ใน backup
+  - **แท็บใน Dialogue Studio** ใช้แบบเดียวกัน: กด **+** เพื่อเพิ่มบทสนทนาใหม่ หน้า Export เลือกได้ว่ารวมทุกแท็บหรือเฉพาะแท็บนี้
+  - **บทสนทนาที่ใช้ PNG ของตัวเอง** ได้ slot รูป Bedrock ของตัวเอง (มี 32 ช่อง) และ font Java ของตัวเอง `<ns>:skin_<id>` ก่อนหน้านี้รูปพวกนี้ไปแทนรูปของธีม สองบทเลยทับกัน แก้พร้อมกันไปด้วยว่ารูป NPC ที่อัปโหลดเองไม่ขึ้นบน Bedrock
+  - **ต้อง export** pack GUI และ DLG ใหม่ และอัปเดต KaizerCore เป็น 1.0.9
+- **Dialogue Studio บันทึกแบบโปรแกรมทั่วไป**:
+  - **File → Save (Ctrl+S)** และ **Save As (Ctrl+Shift+S)** มีปุ่ม Save บนแถบด้วย
+  - มีจุด ● บอกว่ายังไม่บันทึกที่ชื่อเรื่องและที่แท็บ และแถบสถานะด้านล่างบอกสถานะการบันทึก
+  - ถ้ายังไม่บันทึกแล้วปิดแท็บ ปิดหน้าต่าง หรือสลับ workspace จะถาม **Save / Don't Save / Cancel**
+  - **File → Auto Save** บันทึกทุกการแก้ให้อัตโนมัติ **ค่าเริ่มต้นปิด**
+- **HUD และ GUI Studio ก็มี File → Auto Save แล้ว** (ค่าเริ่มต้นปิด แต่ละ studio จำค่าแยกกัน) ถ้าเปิดไว้ โปรเจกต์ที่เคยบันทึกแล้วจะบันทึกเองประมาณ 1 วินาทีหลังแก้ ส่วนโปรเจกต์ใหม่ยังต้องกด Save ครั้งแรกเพื่อตั้งชื่อก่อน
+- **แก้บั๊ก: Dialogue Studio เซฟในแอปไม่ได้เลย** — ตัวเก็บโปรเจกต์ฝั่ง backend (dlg_projects/) ไม่เคยถูกลงทะเบียนในแอป การเซฟทุกครั้งจึงพังเงียบ ๆ (เฉพาะ preview ในเบราว์เซอร์เท่านั้นที่เซฟได้) ตอนนี้การ Save ครั้งแรกของบทสนทนาใหม่จะถาม id ก่อน (เหมือน Save As ของ GUI Studio) และถ้าเซฟพลาดจะแสดงสีแดงค้างไว้ในแถบสถานะ ไม่หายไปเงียบ ๆ อีก
+
+## v1.1.8 (2026-12-08)
+
+### English
+- Update **`KaizerCore-1.0.8.jar`** and **`KaizerExtension-1.0.3.jar`** to match `KaizerHUD Studio 1.1.8`
+- **New: Dialogue Studio (DLG workspace) — RPG NPC dialogues for Java + Bedrock**:
+  - Same layout as HUD / GUI / J2B (`shell.css`): pages list, canvas, Page / Style inspector, Template Gallery (Royal Kingdom, Warm Parchment), custom PNG overrides, LuxDialogues `.yml` importer.
+  - **Page Flow view**: every page as a card with arrows; drag a choice port onto a page to link it, drop on empty space to create a linked page, click a line + Delete to unlink, Auto Layout. Renaming a Page ID keeps every link; the page list flags the start page, broken links and unlinked pages.
+  - **WYSIWYG colored text**: fields show colors instead of codes; select text → color swatches, hex picker, gradient, bold / italic (floating bubble too); pasted `&#RRGGBB`, `<#RRGGBB>`, `&x&R&R…` (Birdflop) codes turn into colors; `</>` shows raw codes. Click any text in the preview to edit it in place.
+  - One **▶ Play** button (Canvas): play the dialogue like a player (typewriter, clickable choices, click to continue).
+  - Preview wraps text exactly like the game (186 px, Minecraft font widths, 4 lines per box); long pages show "Part 1/2".
+  - **Export window** like GUI Studio: summary, file list, Geyser server (shared with HUD / GUI), Java pack target **ItemsAdder / Nexo / Oraxen / CraftEngine / Zip only**, and problems to fix first (missing / duplicate page IDs, broken links, unlinked pages).
+- **KaizerCore 1.0.8 dialogue runtime (`/kcore dlg start|stop|list|reload`)**:
+  - Java ActionBar bitmap HUD (hotbar scroll / click / sneak) + Bedrock Hybrid typewriter HUD + bottom Choice Form, PAPI conditions, branching, actions, sounds, movement lock.
+  - **Hex colors** in text, speaker and choices (`DialogueText`): real RGB on Java; Bedrock uses BedrockHex (nearest legacy color if BedrockHex is off). `Tom & Jerry` no longer loses a character.
+  - **Long text splits into 4-line parts automatically** (after placeholders are filled in); players click to continue; choices / the Bedrock form only come with the last part, so the form never shows "…". Words wider than a line break between characters.
+- **KaizerCore no longer builds its own minimap pack** (`plugins/KaizerCore/bedrock/KaizerCore_map.mcpack`, `minimap.own-pack` removed): the map comes from HUD Studio's Minimap element and GUI Studio's Map element; `minimap.enabled` keeps it ready for them. The old file and empty `bedrock/` folder are removed on start.
+- **Display / Hologram Bridge** (`TEXT_DISPLAY`, `ITEM_DISPLAY`, `BLOCK_DISPLAY` for Bedrock, KaizerExtension 1.0.3 `DisplayEntityRegistrar`), SmallCaps fix and 70-base 128×128 BedrockHex sheets; font-based Bedrock underline / strikethrough workaround removed.
+- **J2B**: `.mcmeta` 2D animated items with `interpolate` blending (texture_meshes attachables).
+- Removed the legacy KaizerMultiBar and KaizerUI plugins (KaizerCore + KaizerExtension only).
+- Fixed: the window X / Alt+F4 did nothing on DLG and J2B after switching from HUD or GUI.
+
+### ภาษาไทย
+- อัปเดต **`KaizerCore-1.0.8.jar`** และ **`KaizerExtension-1.0.3.jar`** ให้ตรงกับ **KaizerHUD Studio 1.1.8**
+- **ใหม่: Dialogue Studio (DLG) — บทสนทนา NPC แบบ RPG ทั้ง Java และ Bedrock**:
+  - หน้าตาเดียวกับ HUD / GUI / J2B: รายการหน้า, Canvas, แท็บ Page / Style, Template Gallery (Royal Kingdom, Warm Parchment), เปลี่ยน PNG เองได้, นำเข้า LuxDialogues `.yml`
+  - **มุมมอง Flow**: ทุกหน้าเป็นการ์ดพร้อมลูกศร ลากจุด ● ไปวางบนหน้าเพื่อ link, ปล่อยที่ว่างเพื่อสร้างหน้าใหม่, คลิกเส้นแล้วกด Delete เพื่อลบ link, Auto Layout; เปลี่ยน Page ID แล้ว link ไม่พัง; รายการหน้ามีป้าย Start, link เสีย และหน้าที่ไม่มีใคร link มา
+  - **แก้ข้อความแบบเห็นสีจริง**: เลือกข้อความแล้วกดสี / hex / ไล่สี / ตัวหนา / ตัวเอียง (มีแถบลอยเหนือข้อความด้วย); paste โค้ด `&#RRGGBB`, `<#RRGGBB>`, `&x&R&R…` (Birdflop) แล้วกลายเป็นสีทันที; ปุ่ม `</>` ดูโค้ดดิบ; คลิกข้อความใน preview เพื่อแก้ตรงนั้นได้เลย
+  - ปุ่ม **▶ Play** ปุ่มเดียว: เล่นแบบผู้เล่นจริง (พิมพ์ทีละตัว, คลิก choice, คลิกเพื่อไปต่อ)
+  - Preview ตัดบรรทัดตรงกับในเกม (186 px, ความกว้างตัวอักษร Minecraft, 4 บรรทัดต่อกล่อง); หน้าที่ยาวขึ้น "Part 1/2"
+  - **หน้าต่าง Export** แบบ GUI Studio: สรุป, รายการไฟล์, Geyser server (ใช้ร่วมกับ HUD / GUI), เลือก Java pack เป็น **ItemsAdder / Nexo / Oraxen / CraftEngine / Zip only** และแจ้งปัญหาที่ต้องแก้ก่อน (Page ID หาย / ซ้ำ, link เสีย, หน้าที่ไม่มีใคร link มา)
+- **ระบบบทสนทนาใน KaizerCore 1.0.8 (`/kcore dlg start|stop|list|reload`)**:
+  - Java: กล่องบน ActionBar (เลื่อน hotbar / คลิก / ย่อตัว); Bedrock: กล่องพิมพ์ทีละตัว + หน้าต่างเลือก choice ด้านล่าง, เงื่อนไข PAPI, แตกเส้นทาง, action, เสียง, ล็อกการเดิน
+  - **สี Hex** ในข้อความ ชื่อ NPC และ choice: Java เป็น RGB จริง; Bedrock ผ่าน BedrockHex (ถ้าปิด BedrockHex จะปัดเป็นสีใกล้สุด); แก้ `Tom & Jerry` ตัวอักษรหาย
+  - **ข้อความยาวแบ่งเป็นส่วนละ 4 บรรทัดอัตโนมัติ** (หลังแทน placeholder แล้ว) ผู้เล่นคลิกเพื่อไปต่อ choice / หน้าต่าง Bedrock ขึ้นเฉพาะส่วนสุดท้าย เลยไม่ขึ้น "…" อีก; คำที่ยาวเกินบรรทัดตัดกลางคำ
+- **KaizerCore ไม่สร้าง pack มินิแมพเองแล้ว** (`plugins/KaizerCore/bedrock/KaizerCore_map.mcpack`, ตัด `minimap.own-pack`): แผนที่มาจาก Minimap element ของ HUD Studio และ Map element ของ GUI Studio; `minimap.enabled` เปิดไว้รอใช้งาน; ไฟล์เก่าและโฟลเดอร์ `bedrock/` ที่ว่างจะถูกลบตอนเปิดเซิร์ฟ
+- **Display / Hologram Bridge** (`TEXT_DISPLAY`, `ITEM_DISPLAY`, `BLOCK_DISPLAY` บน Bedrock, KaizerExtension 1.0.3 `DisplayEntityRegistrar`), แก้ SmallCaps และชีท BedrockHex 70 สีหลัก 128×128; ตัดวิธีขีดเส้นใต้ / ขีดฆ่าแบบใช้ฟอนต์บน Bedrock ออก
+- **J2B**: ไอเทม 2D อนิเมชัน `.mcmeta` พร้อม `interpolate`
+- ลบปลั๊กอินเก่า KaizerMultiBar และ KaizerUI (เหลือ KaizerCore + KaizerExtension)
+- แก้: กด X / Alt+F4 ไม่ปิดหน้าต่างในหน้า DLG และ J2B หลังสลับมาจาก HUD หรือ GUI
+
 ## v1.1.7 (2026-12-06)
 
 ### English

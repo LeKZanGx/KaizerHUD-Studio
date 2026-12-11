@@ -200,7 +200,19 @@ final class LiveSync {
     int draftCount() { return drafts.size(); }
 
     /** The draft version of a menu (only for kaizerui.live players), or null */
-    MenuDef draft(String id) { return id == null ? null : drafts.get(id); }
+    /** A draft by "set:id" or plain id (the draft of preferSet first when several sets have that id) */
+    MenuDef draft(String id, String preferSet) {
+        if (id == null || drafts.isEmpty()) return null;
+        MenuDef d = drafts.get(id);
+        if (d != null || id.indexOf(':') >= 0) return d;
+        MenuDef any = null;
+        for (MenuDef m : drafts.values()) {
+            if (!m.id.equalsIgnoreCase(id)) continue;
+            if (preferSet == null || m.set().equals(preferSet)) return m;
+            if (any == null) any = m;
+        }
+        return any;
+    }
 
     /** A player joined: testers get the draft pack, everyone the published one (zip host) */
     void onJoin(Player p) {
@@ -364,7 +376,33 @@ final class LiveSync {
         }
     }
 
+    /** The pack signature of the first GUI set (older Studios read only this one) */
     private String publishedSignature() { return plugin.studio() == null ? "" : plugin.studio().packSignature; }
+
+    /** True when sig is the published pack signature of any GUI set */
+    private boolean isPublishedSignature(String sig) {
+        for (MenuDef.Studio st : plugin.studios()) if (!st.packSignature.isEmpty() && st.packSignature.equals(sig)) return true;
+        return false;
+    }
+
+    private boolean anyPublishedSignature() {
+        for (MenuDef.Studio st : plugin.studios()) if (!st.packSignature.isEmpty()) return true;
+        return false;
+    }
+
+    /** gui/&lt;ns&gt;/ for a GUI set */
+    static String setDir(String ns) { return KaizerCorePlugin.GUI_DIR + "/" + ns; }
+
+    /** The namespace in a studio.yml text, or "" */
+    private static String namespaceOf(String studioYml) {
+        try {
+            YamlConfiguration y = new YamlConfiguration();
+            y.loadFromString(studioYml);
+            return new MenuDef.Studio(y).namespace;
+        } catch (Exception e) {
+            return "";
+        }
+    }
 
     private void status(HttpExchange ex) throws IOException {
         JsonObject out = onMain(() -> {
@@ -373,6 +411,9 @@ final class LiveSync {
             o.addProperty("server", Bukkit.getName() + " " + Bukkit.getMinecraftVersion());
             o.addProperty("plugin", plugin.getPluginMeta().getVersion());
             o.addProperty("signature", publishedSignature());
+            JsonObject sets = new JsonObject();   // namespace -> pack signature, one per GUI set
+            for (MenuDef.Studio st : plugin.studios()) sets.addProperty(st.namespace, st.packSignature);
+            o.add("sets", sets);
             o.addProperty("draftSignature", draftSignature);
             o.addProperty("drafts", drafts.size());
             o.addProperty("geyser", GeyserPacks.available());
@@ -396,12 +437,25 @@ final class LiveSync {
     /** Menu files on the server (Pull) */
     private void menus(HttpExchange ex) throws IOException {
         JsonArray arr = new JsonArray();
-        File[] fs = new File(plugin.getDataFolder(), KaizerCorePlugin.MENUS_DIR).listFiles((d, n) -> n.endsWith(".yml"));
-        if (fs != null) {
+        // every GUI set folder (gui/<ns>/menus) and the older gui/menus; each file says its set
+        File gui = new File(plugin.getDataFolder(), KaizerCorePlugin.GUI_DIR);
+        File[] dirs = gui.listFiles(f -> f.isDirectory() && !f.getName().equals("menus") && new File(f, "studio.yml").isFile());
+        List<File[]> sets = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        if (dirs != null) {
+            java.util.Arrays.sort(dirs);
+            for (File d : dirs) { sets.add(new File(d, "menus").listFiles((x, n) -> n.endsWith(".yml"))); names.add(d.getName()); }
+        }
+        sets.add(new File(plugin.getDataFolder(), KaizerCorePlugin.MENUS_DIR).listFiles((d, n) -> n.endsWith(".yml")));
+        names.add(namespaceOf(readOr(new File(plugin.getDataFolder(), KaizerCorePlugin.STUDIO_FILE))));
+        for (int i = 0; i < sets.size(); i++) {
+            File[] fs = sets.get(i);
+            if (fs == null) continue;
             java.util.Arrays.sort(fs);
             for (File f : fs) {
                 JsonObject o = new JsonObject();
                 o.addProperty("id", f.getName().replaceFirst("\\.yml$", ""));
+                o.addProperty("set", names.get(i));
                 o.addProperty("yml", Files.readString(f.toPath(), StandardCharsets.UTF_8));
                 arr.add(o);
             }
@@ -412,11 +466,15 @@ final class LiveSync {
         send(ex, 200, out);
     }
 
+    private static String readOr(File f) {
+        try { return f.isFile() ? Files.readString(f.toPath(), StandardCharsets.UTF_8) : ""; } catch (IOException e) { return ""; }
+    }
+
     /** Accepted when the menus' pictures match the published pack or the draft pack testers have */
     private boolean signatureOk(JsonObject in) {
         if (in.has("force") && in.get("force").getAsBoolean()) return true;
         String sig = in.has("signature") ? in.get("signature").getAsString() : "";
-        return !sig.isEmpty() && (sig.equals(publishedSignature()) || sig.equals(draftSignature));
+        return !sig.isEmpty() && (isPublishedSignature(sig) || sig.equals(draftSignature));
     }
 
     /** Draft: {menus: [{id, yml}], signature} — parsed in memory, shown to kaizerui.live players only */
@@ -424,7 +482,7 @@ final class LiveSync {
         JsonObject in = parse(body);
         if (in == null || !in.has("menus") || !in.get("menus").isJsonArray()) { error(ex, 400, "bad_request", "menus is missing"); return; }
         if (!signatureOk(in)) {
-            error(ex, 409, "pack_changed", publishedSignature().isEmpty() && draftSignature.isEmpty()
+            error(ex, 409, "pack_changed", !anyPublishedSignature() && draftSignature.isEmpty()
                     ? "The server's menus come from an export without a pack signature: send the pictures (or publish once)"
                     : "Pictures changed: send the pictures first");
             return;
@@ -437,13 +495,20 @@ final class LiveSync {
             String yml = mo.has("yml") ? mo.get("yml").getAsString() : "";
             if (!MENU_ID.matcher(id).matches() || yml.isBlank()) { error(ex, 400, "bad_menu", "Bad menu id \"" + id + "\""); return; }
             try {
-                parsed.put(id, MenuDef.fromYaml(yml, id));
+                MenuDef d = MenuDef.fromYaml(yml, id);
+                // the draft belongs to the GUI set named in its Bedrock title (kz:<ns>:<id>|)
+                String ns = d.titleNamespace();
+                if (ns.isEmpty() && plugin.studio() != null) ns = plugin.studio().namespace;
+                d.set = ns;
+                d.studio = plugin.studioNamed(ns);
+                parsed.put(d.key(), d);
             } catch (Exception e) {
                 error(ex, 400, "bad_yaml", "Menu \"" + id + "\" could not be read: " + e.getMessage());
                 return;
             }
         }
-        Set<String> changed = new HashSet<>(parsed.keySet());
+        Set<String> changed = new HashSet<>();
+        for (MenuDef d : parsed.values()) changed.add(d.id.toLowerCase(Locale.ROOT));
         int refreshed = onMain(() -> {
             drafts.putAll(parsed);
             return plugin.java() == null ? 0 : plugin.java().refreshOpen(false, p -> p.hasPermission("kaizerui.live"), changed);
@@ -489,6 +554,12 @@ final class LiveSync {
         if (in == null || !in.has("menus") || !in.has("studio")) { error(ex, 400, "bad_request", "menus / studio missing"); return; }
         String project = in.has("project") ? in.get("project").getAsString() : "";
         if (!PROJECT_ID.matcher(project).matches()) { error(ex, 400, "bad_project", "Bad project id"); return; }
+        // every GUI set is written to its own folder: gui/<namespace>/studio.yml + gui/<namespace>/menus/
+        String studioYml = in.get("studio").getAsString();
+        String ns = namespaceOf(studioYml);
+        if (!MENU_ID.matcher(ns).matches()) { error(ex, 400, "bad_namespace", "studio.yml has no usable namespace (a-z, 0-9, _)"); return; }
+        String menusDir = setDir(ns) + "/menus";
+        String projectKey = project + "__" + ns;
         Map<String, String> files = new LinkedHashMap<>();
         List<String> ids = new ArrayList<>();
         for (JsonElement el : in.getAsJsonArray("menus")) {
@@ -497,10 +568,10 @@ final class LiveSync {
             String yml = mo.get("yml").getAsString();
             if (!MENU_ID.matcher(id).matches() || yml.isBlank()) { error(ex, 400, "bad_menu", "Bad menu id \"" + id + "\""); return; }
             try { MenuDef.fromYaml(yml, id); } catch (Exception e) { error(ex, 400, "bad_yaml", "Menu \"" + id + "\" could not be read: " + e.getMessage()); return; }
-            files.put(KaizerCorePlugin.MENUS_DIR + "/" + id + ".yml", yml);
+            files.put(menusDir + "/" + id + ".yml", yml);
             ids.add(id);
         }
-        files.put(KaizerCorePlugin.STUDIO_FILE, in.get("studio").getAsString());
+        files.put(setDir(ns) + "/studio.yml", studioYml);
 
         Path data = plugin.getDataFolder().toPath().toAbsolutePath().normalize();
         Path serverDir = data.getParent().getParent();
@@ -513,18 +584,27 @@ final class LiveSync {
             // 1. back up what is replaced, move pages this project no longer has into the backup
             List<String> removed = new ArrayList<>();
             for (String rel : files.keySet()) copyToBackup(data, rel, backup);
-            for (String old : projectMenus(project)) {
+            for (String old : projectMenus(projectKey)) {
                 if (ids.contains(old) || !MENU_ID.matcher(old).matches()) continue;
-                Path f = data.resolve(KaizerCorePlugin.MENUS_DIR + "/" + old + ".yml");
+                Path f = data.resolve(menusDir + "/" + old + ".yml");
                 if (Files.exists(f)) {
-                    Files.createDirectories(backup.resolve(KaizerCorePlugin.MENUS_DIR));
-                    Files.move(f, backup.resolve(KaizerCorePlugin.MENUS_DIR + "/" + old + ".yml"), StandardCopyOption.REPLACE_EXISTING);
+                    Files.createDirectories(backup.resolve(menusDir));
+                    Files.move(f, backup.resolve(menusDir + "/" + old + ".yml"), StandardCopyOption.REPLACE_EXISTING);
                     removed.add(old);
                 }
             }
-            // 2. gui/menus + gui/studio.yml
+            // the older single-set layout (gui/studio.yml + gui/menus/) of this namespace moves into the backup
+            Path legacyStudio = data.resolve(KaizerCorePlugin.STUDIO_FILE);
+            if (Files.isRegularFile(legacyStudio) && ns.equals(namespaceOf(Files.readString(legacyStudio, StandardCharsets.UTF_8)))) {
+                Files.createDirectories(backup.resolve(KaizerCorePlugin.MENUS_DIR));
+                Files.move(legacyStudio, backup.resolve(KaizerCorePlugin.STUDIO_FILE), StandardCopyOption.REPLACE_EXISTING);
+                File[] olds = data.resolve(KaizerCorePlugin.MENUS_DIR).toFile().listFiles((d, n) -> n.endsWith(".yml") || n.endsWith(".yaml"));
+                if (olds != null) for (File o : olds) Files.move(o.toPath(), backup.resolve(KaizerCorePlugin.MENUS_DIR + "/" + o.getName()), StandardCopyOption.REPLACE_EXISTING);
+                out.addProperty("movedLegacy", true);
+            }
+            // 2. gui/<ns>/menus + gui/<ns>/studio.yml
             for (Map.Entry<String, String> f : files.entrySet()) writeAtomic(data.resolve(f.getKey()), f.getValue().getBytes(StandardCharsets.UTF_8));
-            setProjectMenus(project, ids);
+            setProjectMenus(projectKey, ids);
             pruneBackups(data.resolve("backups"));
             out.add("removed", gson.toJsonTree(removed));
             out.addProperty("backup", "plugins/KaizerCore/backups/" + stamp);
@@ -562,17 +642,16 @@ final class LiveSync {
 
             // 4. Bedrock pack: Geyser's packs folder + handed out at players' next join (A3)
             if (in.has("bedrock") && in.get("bedrock").isJsonObject() && in.getAsJsonObject("bedrock").has("files")) {
-                String ns = plugin.studio() == null ? "kaizerui" : plugin.studio().font.split(":")[0];
                 byte[] mcpack = zip(in.getAsJsonObject("bedrock").getAsJsonArray("files"));
                 Path packsDir = serverDir.resolve("plugins/Geyser-Spigot/packs");
                 Path mc = Files.isDirectory(packsDir) ? packsDir.resolve("KaizerUI_" + ns + ".mcpack") : data.resolve("live-pack/KaizerUI_" + ns + ".mcpack");
                 Files.createDirectories(mc.getParent());
                 writeAtomic(mc, mcpack);
-                boolean live = GeyserPacks.use(plugin, mc);
+                boolean live = GeyserPacks.use(plugin, "menus:" + ns, mc);   // one pack per GUI set
                 out.addProperty("bedrock", live ? "next join" : (Files.isDirectory(packsDir) ? "after a Geyser restart" : "saved to plugins/KaizerCore/live-pack (copy it to your proxy's Geyser packs folder)"));
             }
             ownWriteUntil = System.currentTimeMillis() + 1500;
-            log("publish", key, ex, "project=" + project + " menus=" + ids + " removed=" + removed + " host=" + hostId);
+            log("publish", key, ex, "project=" + project + " set=" + ns + " menus=" + ids + " removed=" + removed + " host=" + hostId);
         }
 
         // 5. reload, refresh everyone, apply the pack host, drop drafts and the draft pack
@@ -626,7 +705,7 @@ final class LiveSync {
         plugin.open(p, m);
         JsonObject out = new JsonObject();
         out.addProperty("ok", true);
-        out.addProperty("draft", drafts.containsKey(menuId) && p.hasPermission("kaizerui.live"));
+        out.addProperty("draft", draft(m.key(), m.set()) != null && p.hasPermission("kaizerui.live"));
         send(ex, 200, out);
     }
 
@@ -853,24 +932,29 @@ final class LiveSync {
     /* ───────────── folder watch (SFTP / panel uploads) ───────────── */
 
     private void startWatcher() {
-        Path menusDir = new File(plugin.getDataFolder(), KaizerCorePlugin.MENUS_DIR).toPath();
-        Path dataDir = new File(plugin.getDataFolder(), KaizerCorePlugin.GUI_DIR).toPath();   // gui/studio.yml
+        Path dataDir = new File(plugin.getDataFolder(), KaizerCorePlugin.GUI_DIR).toPath();   // gui/, gui/<ns>/, gui/<ns>/menus/, gui/menus/
         watcher = new Thread(() -> {
             try (WatchService ws = FileSystems.getDefault().newWatchService()) {
-                Files.createDirectories(menusDir);
-                menusDir.register(ws, StandardWatchEventKinds.ENTRY_CREATE, StandardWatchEventKinds.ENTRY_MODIFY, StandardWatchEventKinds.ENTRY_DELETE);
-                dataDir.register(ws, StandardWatchEventKinds.ENTRY_CREATE, StandardWatchEventKinds.ENTRY_MODIFY);
-                plugin.getLogger().info("Live Sync is watching plugins/KaizerCore/gui/menus/ and gui/studio.yml for uploaded files.");
+                Files.createDirectories(dataDir);
+                watchTree(ws, dataDir, 0);
+                plugin.getLogger().info("Live Sync is watching plugins/KaizerCore/gui/ (every GUI set's studio.yml and menus/) for uploaded files.");
                 while (running && !Thread.currentThread().isInterrupted()) {
                     WatchKey k = ws.poll(1, TimeUnit.SECONDS);
                     if (k == null) continue;
                     boolean relevant = false, studio = false;
+                    Path dir = (Path) k.watchable();
                     for (var ev : k.pollEvents()) {
                         String name = String.valueOf(ev.context());
+                        Path child = dir.resolve(name);
+                        if (ev.kind() == StandardWatchEventKinds.ENTRY_CREATE && Files.isDirectory(child)) {
+                            // a new GUI set folder (or its menus/) uploaded: watch it too
+                            int depth = dataDir.relativize(child).getNameCount();
+                            if (depth <= 2) { watchTree(ws, child, depth); relevant = true; }
+                            continue;
+                        }
                         if (name.endsWith(".yml") || name.endsWith(".yaml")) {
-                            if (k.watchable().equals(dataDir)) {
-                                if (name.equals("studio.yml")) { relevant = true; studio = true; }
-                            } else relevant = true;
+                            if (name.equals("studio.yml")) { relevant = true; studio = true; }
+                            else if (dir.getFileName() != null && dir.getFileName().toString().equals("menus")) relevant = true;
                         }
                     }
                     k.reset();
@@ -894,6 +978,18 @@ final class LiveSync {
         }, "KaizerCore-LiveSync-Watch");
         watcher.setDaemon(true);
         watcher.start();
+    }
+
+    /** Watches dir and its folders down to gui/&lt;ns&gt;/menus (depth 2 below gui/) */
+    private static void watchTree(WatchService ws, Path dir, int depth) throws IOException {
+        dir.register(ws, StandardWatchEventKinds.ENTRY_CREATE, StandardWatchEventKinds.ENTRY_MODIFY, StandardWatchEventKinds.ENTRY_DELETE);
+        if (depth >= 2) return;
+        try (var s = Files.list(dir)) {
+            for (Path p : (Iterable<Path>) s::iterator) {
+                String n = p.getFileName().toString();
+                if (Files.isDirectory(p) && !n.startsWith(".") && !n.equals("backups")) watchTree(ws, p, depth + 1);
+            }
+        }
     }
 
     /* ───────────── helpers ───────────── */

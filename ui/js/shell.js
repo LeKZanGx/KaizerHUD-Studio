@@ -24,6 +24,7 @@
             try { return localStorage.getItem('current_project_id') || ''; } catch (e) { return ''; }
         },
         markDirty() {
+            scheduleAutoSave();   // every change (File → Auto Save, off by default)
             if (this.dirty) return;
             this.dirty = true;
             refreshDocUi();
@@ -35,7 +36,29 @@
     };
     window.KZDoc = Doc;
 
+    /* ───────────── File → Auto Save (off by default) ─────────────
+       On: a saved project is saved again ~1 s after each change. A project never saved has no name yet,
+       so it still waits for Save (Ctrl+S). */
+    const AUTOSAVE_KEY = 'kz_hud_autosave';
+    let autoSave = false;
+    try { autoSave = localStorage.getItem(AUTOSAVE_KEY) === '1'; } catch (e) { /* ignore */ }
+    let autoTimer = null;
+    function scheduleAutoSave() {
+        if (!autoSave) return;
+        clearTimeout(autoTimer);
+        autoTimer = setTimeout(() => { autoTimer = null; if (Doc.dirty && Doc.id() && Doc.name()) quickSave(true); }, 1000);
+    }
+    function setAutoSave(on) {
+        autoSave = !!on;
+        try { localStorage.setItem(AUTOSAVE_KEY, autoSave ? '1' : '0'); } catch (e) { /* ignore */ }
+        refreshDocUi();
+        if (autoSave && Doc.dirty) scheduleAutoSave();
+        if (App.showToast) App.showToast(autoSave ? 'Auto Save on — saved projects save every change by themselves' : 'Auto Save off — save with Ctrl+S', 'info');
+    }
+
     function refreshDocUi() {
+        const chk = $('#autosave-check');
+        if (chk) chk.classList.toggle('on', autoSave);
         const name = Doc.name() || 'Untitled';
         $('#doc-title').textContent = name;
         $('#doc-tab-name').textContent = name;
@@ -46,7 +69,7 @@
         if (!Doc.id()) status = Doc.dirty ? 'Unsaved changes' : 'Not saved yet';
         else status = Doc.dirty ? 'Unsaved changes' : 'All changes saved';
         $('#project-pane-status').textContent = status;
-        $('#sb-save-state').textContent = Doc.dirty ? 'Unsaved changes' : (Doc.id() ? 'Saved' : 'Ready');
+        $('#sb-save-state').textContent = (Doc.dirty ? 'Unsaved changes' : (Doc.id() ? 'Saved' : 'Ready')) + (autoSave ? ' · Auto Save' : '');
     }
 
     function refreshSelectionUi() {
@@ -225,18 +248,20 @@
         };
     }
 
-    async function quickSave() {
+    /** Save (Ctrl+S); quiet = Auto Save (no toast, never opens the Save As window) */
+    async function quickSave(quiet) {
         const name = Doc.name();
         if (!Doc.id() || !name) {
-            click('btn-save');
+            if (!quiet) click('btn-save');
             return;
         }
         try {
             await API.saveProject(name, currentProjectData(), { updateExisting: true });
             try { localStorage.setItem('project_saved_signature', getProjectSignature()); } catch (e) { /* ignore */ }
-            App.showToast(`Saved “${name}”`, 'success');
+            if (!quiet) App.showToast(`Saved “${name}”`, 'success');
         } catch (err) {
-            alert('Save failed: ' + err.message);
+            if (quiet) App.showToast('Auto Save failed: ' + err.message, 'error');
+            else alert('Save failed: ' + err.message);
         }
     }
 
@@ -348,7 +373,8 @@
     const commands = {
         'new': newProject,
         'open': () => click('btn-load'),
-        'save': quickSave,
+        'save': () => quickSave(false),
+        'toggle-autosave': () => setAutoSave(!autoSave),
         'save-as': () => click('btn-save'),
         'projects-folder': () => click('btn-open-projects-folder'),
         'widgets': () => { openDockPane('widgets'); click('btn-upload-widgets'); },
@@ -745,7 +771,7 @@
 
     /* ───────────── misc wiring ───────────── */
     function setupMisc() {
-        $('#btn-quick-save').addEventListener('click', quickSave);
+        $('#btn-quick-save').addEventListener('click', () => quickSave(false));
         $('#load-close-x').addEventListener('click', () => click('load-cancel'));
         $('#help-close').addEventListener('click', closeHelp);
         $('#help-overlay').addEventListener('mousedown', (e) => { if (e.target.id === 'help-overlay') closeHelp(); });

@@ -1,5 +1,6 @@
 mod codegen;
 mod custom_assets;
+mod dialogue;
 mod export;
 mod guistudio;
 mod j2b;
@@ -259,6 +260,8 @@ pub fn run() {
             app.manage(AppState { storage: Mutex::new(storage) });
             // GUI Studio (gui.html) keeps its projects apart from HUD projects
             app.manage(guistudio::GuiState::new(data_dir.join("gui_projects")).map_err(|e| Box::<dyn std::error::Error>::from(e))?);
+            // Dialogue Studio (dialogue.html) projects — without this every dlg_* command fails with "state not managed"
+            app.manage(dialogue::DlgState::new(data_dir.join("dlg_projects")).map_err(|e| Box::<dyn std::error::Error>::from(e))?);
             app.manage(custom_assets::CustomAssetsState::new(data_dir.join("custom_assets")).map_err(|e| Box::<dyn std::error::Error>::from(e))?);
             app.manage(j2b::J2BState::default());
             let bridge = mcp_bridge::start_bridge(app.handle().clone(), data_dir).map_err(|e| Box::<dyn std::error::Error>::from(e))?;
@@ -317,13 +320,24 @@ pub fn run() {
             j2b::j2b_get_fonts_and_guis,
             j2b::j2b_scan_gui_configs,
             j2b::j2b_save_chest_guis,
+            j2b::j2b_get_tooltips,
+            j2b::j2b_save_tooltips,
             j2b::j2b_upsert_emoji,
             j2b::j2b_toggle_emoji,
             j2b::j2b_set_emojis_included,
             j2b::j2b_sync_emoji_batch,
             j2b::j2b_export_zip,
             j2b::j2b_merge_bedrock_packs,
-            j2b::j2b_pack_bbmodels
+            j2b::j2b_pack_bbmodels,
+            dialogue::dialogue_list_themes,
+            dialogue::dialogue_import_lux,
+            dialogue::dialogue_export_bundle,
+            dialogue::dlg_list_projects,
+            dialogue::dlg_get_project,
+            dialogue::dlg_create_project,
+            dialogue::dlg_update_project,
+            dialogue::dlg_delete_project,
+            dialogue::dlg_open_projects_folder
         ])
         .build(tauri::generate_context!())
         .expect("error while building KaizerHUD Studio")

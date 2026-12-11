@@ -1,7 +1,7 @@
 # ─────────────────────────────────────────────────────────────
 #  KaizerCore — your settings.
-#  Menus come from KaizerHUD Studio (GUI Studio): put the exported
-#  plugins/KaizerCore/gui/menus/*.yml and gui/studio.yml here, then /kcore reload.
+#  Menus come from KaizerHUD Studio (GUI Studio): every GUI set is a folder
+#  plugins/KaizerCore/gui/<namespace>/ (studio.yml + menus/*.yml). Put the export here, then /kcore reload.
 #  The Bedrock HUD (HUD Studio) is in hud/hud.yml. Studio never writes this file.
 # ─────────────────────────────────────────────────────────────
 
@@ -53,6 +53,14 @@ java:
 
 bedrock:
   enabled: true
+  # Geyser on a Velocity proxy (not on this server): install KaizerProxy on the proxy next to Geyser, and
+  # Floodgate on the proxy AND on this server (Geyser's standard proxy setup, needed for Bedrock menus/forms).
+  # Elytras, displays, models and Live Sync Bedrock packs then go through KaizerProxy.
+  proxy-link: true
+  # Extra folders with the J2B .mcpack (tooltips, Elytras, models read their manifests from it). Geyser's
+  # packs folder and plugins/KaizerCore/packs/ are always read; with Geyser on a proxy put a copy of the
+  # J2B .mcpack in plugins/KaizerCore/packs/ (the J2B export for Velocity does this).
+  pack-folders: []
   # Built-in MoreRows for Bedrock (1/2/4/5-row chests resized cleanly via KaizerHUD Studio's ui/chest_screen.json).
   # Replaces standalone GeyserMoreRows so there is zero chest_screen.json conflict. Requires PacketEvents.
   more-rows: true
@@ -64,6 +72,12 @@ bedrock:
   # and syncs `kaizer:elytra` on `minecraft:player` via KaizerExtension 1.0.2+ so custom Elytras render
   # in F5, inventory preview, and other players' views while keeping 100% native Bedrock gliding).
   custom-elytras: true
+  # Java font-art item tooltips (MMOItems / ItemsAdder / Nexo / Oraxen) drawn pixel-exact for Bedrock players.
+  # Reads kaizer_tooltips.json from the KaizerHUD Studio J2B pack (Tooltip tab). Requires PacketEvents.
+  # Only packets sent to Bedrock players are rewritten; creative-mode players are skipped.
+  custom-tooltips: true
+  # Log (first 400 lines after each /kcore reload) what the tooltip bridge sees in Bedrock item packets.
+  custom-tooltips-debug: false
   auto-detect-conflicts: true
   # Keep custom thrown tridents visible to Bedrock (Geyser) players when Java item plugins hide
   # the thrown trident entity to replace it with an ITEM_DISPLAY (which Geyser does not render yet).
@@ -83,6 +97,10 @@ bedrock:
     mode: HYBRID_GLYPH
     # Include Bedrock 1.21+ material colors (§g, §h, §i, §j, §p, §q, §s, §t, §u, §v) for smoother gradients
     use-material-colors: true
+    # Item names/lore: true = smooth hex colours drawn with J2B's own letters (vanilla Minecraft shapes, which can
+    # look bigger/bolder than the Bedrock client font); false = the client's own font with the 16 Java colours.
+    # Items never use the material colours above (Geyser 2.12 drops them in item text). /kcore reload applies it.
+    item-glyphs: true
     # Parse player-typed &x&R&R&G&G&B&B and &#RRGGBB in chat (requires kaizerui.hex.chat)
     format-player-chat-hex: true
     parse-legacy-section-hex: true
@@ -114,17 +132,15 @@ hud:
   # A HUD with several banks sends one bank every N ticks, so each lands in its own store in the pack
   bank-gap-ticks: 2
 
-# Minimap on the Bedrock HUD: the area around the player, drawn by the server, sent as the subtitle.
-# Who draws it on the screen:
+# Minimap: the area around the player, drawn by the server.
+# Who shows it on the screen (KaizerCore makes no pack of its own for it):
 #  - the HUD from HUD Studio, when it has a Minimap element (its place, size and blocks per cell come from there:
-#    hud/hud.yml says minimap.enabled), or
-#  - KaizerCore's own small pack (top-right corner) when the HUD has no Minimap element and own-pack is true.
-#    It is plugins/KaizerCore/bedrock/KaizerCore_map.mcpack (Geyser on this server hands it out at join; with Geyser
-#    on a proxy copy it into Geyser's packs folder).
+#    hud/hud.yml says minimap.enabled), and
+#  - GUI Studio menus with a Map element.
+# enabled: true just keeps the map ready for them; with neither, nothing is drawn on Bedrock.
 # Not on Folia. Players: /kcore minimap [on|off|status] (permission kaizerui.minimap).
 minimap:
   enabled: false
-  own-pack: true
   # On for players who never used /kcore minimap
   default-on: true
   # Blocks per map cell (32 x 32 cells): 1 = 32 x 32 blocks, 2 = 64, 4 = 128 (a Minimap element sets its own)

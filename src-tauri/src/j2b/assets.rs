@@ -644,6 +644,43 @@ pub struct ExtractedGlyph {
     /// True when this glyph should be packed into Bedrock `font/glyph_XX.png` as an Emoji/Icon
     pub include_as_emoji: bool,
     pub png_bytes: Vec<u8>,
+    /// Set when the Java pack draws this icon on a non-PUA codepoint (e.g. Hyronic `U+1388`, `U+4E20`):
+    /// the icon is packed on `codepoint` (a free PUA slot) instead, and KaizerCore swaps the character in
+    /// the item text it sends to Bedrock players. Writing the Java page itself would replace a whole native
+    /// Bedrock language page (Cherokee, kana, CJK).
+    pub java_codepoint: Option<u32>,
+}
+
+/// Free PUA slots for non-PUA Java icons (below CraftEngine's `U+F800..` offset characters).
+const REMAP_PUA: std::ops::RangeInclusive<u32> = 0xF000..=0xF7FF;
+
+/// Move every non-PUA small icon to a free PUA codepoint (see [`ExtractedGlyph::java_codepoint`]).
+/// Deterministic: candidates are allocated in Java codepoint order.
+fn remap_non_pua_icons(glyphs: &mut BTreeMap<u32, ExtractedGlyph>, candidates: BTreeMap<u32, ExtractedGlyph>) {
+    let mut next = *REMAP_PUA.start();
+    for (java_cp, mut g) in candidates {
+        while next <= *REMAP_PUA.end() && glyphs.contains_key(&next) {
+            next += 1;
+        }
+        if next > *REMAP_PUA.end() {
+            break;
+        }
+        g.codepoint = next;
+        g.java_codepoint = Some(java_cp);
+        glyphs.insert(next, g);
+        next += 1;
+    }
+}
+
+/// `(java_codepoint, bedrock_codepoint)` of every remapped icon that is packed as an emoji.
+pub fn glyph_remaps(glyphs: &BTreeMap<u32, ExtractedGlyph>) -> Vec<(u32, u32)> {
+    let mut v: Vec<(u32, u32)> = glyphs
+        .values()
+        .filter(|g| g.include_as_emoji)
+        .filter_map(|g| g.java_codepoint.map(|j| (j, g.codepoint)))
+        .collect();
+    v.sort();
+    v
 }
 
 #[allow(dead_code)]
@@ -667,6 +704,7 @@ pub fn extract_font_glyphs(
         std::collections::HashSet::new();
     let mut seen_missing_tex: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut decoded_grid_cache: HashMap<String, RgbaImage> = HashMap::new();
+    let mut non_pua_icons: BTreeMap<u32, ExtractedGlyph> = BTreeMap::new();
 
     for (path, bytes) in vfs.iter() {
         let low = path.to_ascii_lowercase();
@@ -770,23 +808,26 @@ pub fn extract_font_glyphs(
                         })
                         .unwrap_or((16, 16));
                     let is_gui = provider_height >= 40 || h >= 64 || w >= 120 || path_looks_gui;
-                    let allow_non_pua_gui = is_gui && (0x0080..=0xFFFF).contains(&cp);
+                    let non_pua = (0x0080..=0xFFFF).contains(&cp) && !is_pua;
+                    let allow_non_pua_gui = is_gui && non_pua;
+                    let glyph = ExtractedGlyph {
+                        codepoint: cp,
+                        name: file_stem,
+                        source_font: path.to_string(),
+                        width: w,
+                        height: h,
+                        provider_height,
+                        provider_ascent,
+                        is_gui_candidate: is_gui,
+                        include_as_emoji: !is_gui && is_pua,
+                        png_bytes: png_bytes.to_vec(),
+                        java_codepoint: None,
+                    };
                     if is_pua || allow_non_pua_gui {
-                        glyphs.insert(
-                            cp,
-                            ExtractedGlyph {
-                                codepoint: cp,
-                                name: file_stem,
-                                source_font: path.to_string(),
-                                width: w,
-                                height: h,
-                                provider_height,
-                                provider_ascent,
-                                is_gui_candidate: is_gui,
-                                include_as_emoji: !is_gui && is_pua,
-                                png_bytes: png_bytes.to_vec(),
-                            },
-                        );
+                        glyphs.insert(cp, glyph);
+                    } else if non_pua && !is_gui {
+                        // Small icon on a native language page: packed on a free PUA slot instead
+                        non_pua_icons.entry(cp).or_insert(ExtractedGlyph { include_as_emoji: true, ..glyph });
                     }
                 }
                 continue;
@@ -852,6 +893,7 @@ pub fn extract_font_glyphs(
                                 is_gui_candidate: is_gui,
                                 include_as_emoji: !is_gui,
                                 png_bytes: cell_png,
+                                java_codepoint: None,
                             },
                         );
                     }
@@ -860,6 +902,9 @@ pub fn extract_font_glyphs(
         }
     }
 
+    // A Java icon that also exists as a real PUA/GUI glyph keeps that one
+    non_pua_icons.retain(|cp, _| !glyphs.contains_key(cp));
+    remap_non_pua_icons(&mut glyphs, non_pua_icons);
     glyphs
 }
 
@@ -904,6 +949,11 @@ fn cell_has_visible_pixel(rgba: &RgbaImage, x0: u32, y0: u32, w: u32, h: u32) ->
 }
 
 /// Compile enabled Emoji glyphs into valid Bedrock 16x16 Unicode page sheets (`font/glyph_XX.png`).
+///
+/// Tested in game: Bedrock draws one sheet pixel as one GUI pixel whatever the sheet size (a 16 px icon in a
+/// 16 px cell showed 16 GUI px tall; the same icon scaled to 32 px in a 64 px cell showed ~32). So a glyph
+/// cannot be drawn smaller than its pixels without dropping pixels, and Java's `height` (which shrinks a 16 px
+/// icon to 8 GUI px) is not applied: the icons keep every source pixel.
 pub fn compile_glyph_sheets(glyphs: &BTreeMap<u32, ExtractedGlyph>) -> ConvertedFonts {
     let mut pages: BTreeMap<u8, HashMap<u8, RgbaImage>> = BTreeMap::new();
     let mut glyph_count = 0usize;
@@ -1126,4 +1176,85 @@ fn extract_after_assets(path: &str, marker: &str) -> Option<(String, String)> {
     let m_idx = with_slash.to_ascii_lowercase().find(marker)?;
     let sub = &with_slash[m_idx + marker.len()..];
     Some((ns.to_ascii_lowercase(), sub.to_string()))
+}
+
+
+#[cfg(test)]
+mod remap_tests {
+    use super::*;
+
+    fn icon(cp: u32) -> ExtractedGlyph {
+        ExtractedGlyph {
+            codepoint: cp,
+            name: format!("i{:X}", cp),
+            source_font: "t".into(),
+            width: 8,
+            height: 8,
+            provider_height: 8,
+            provider_ascent: 7,
+            is_gui_candidate: false,
+            include_as_emoji: true,
+            png_bytes: Vec::new(),
+            java_codepoint: None,
+        }
+    }
+
+    #[test]
+    fn non_pua_icons_move_to_free_pua_slots_and_never_touch_native_pages() {
+        let mut glyphs = BTreeMap::new();
+        glyphs.insert(0xF000, icon(0xF000)); // already taken by the pack
+        let mut cand = BTreeMap::new();
+        cand.insert(0x1388, icon(0x1388));
+        cand.insert(0x4E20, icon(0x4E20));
+        remap_non_pua_icons(&mut glyphs, cand);
+        assert_eq!(glyphs[&0xF001].java_codepoint, Some(0x1388));
+        assert_eq!(glyphs[&0xF002].java_codepoint, Some(0x4E20));
+        assert_eq!(glyph_remaps(&glyphs), vec![(0x1388, 0xF001), (0x4E20, 0xF002)]);
+        let sheets = compile_glyph_sheets(&glyphs);
+        assert!(!sheets.glyph_sheets.keys().any(|k| k == "font/glyph_13.png" || k == "font/glyph_4E.png"));
+        glyphs.get_mut(&0xF002).unwrap().include_as_emoji = false;
+        assert_eq!(glyph_remaps(&glyphs), vec![(0x1388, 0xF001)], "a disabled icon is not swapped");
+    }
+
+    fn solid_icon(cp: u32, px: u32, java_height: i32) -> ExtractedGlyph {
+        let img: RgbaImage = ImageBuffer::from_pixel(px, px, Rgba([200, 50, 50, 255]));
+        ExtractedGlyph {
+            width: px,
+            height: px,
+            provider_height: java_height,
+            png_bytes: encode_rgba_png(&img).unwrap(),
+            ..icon(cp)
+        }
+    }
+
+    /// Opaque rows of the glyph in cell `slot` of a decoded sheet with `cell` px cells: (first, count)
+    fn opaque_rows(sheet: &RgbaImage, cell: u32, slot: u32) -> (u32, u32, u32) {
+        let (gx, gy) = ((slot % 16) * cell, (slot / 16) * cell);
+        let (mut first, mut count, mut width) = (None, 0, 0);
+        for y in 0..cell {
+            let row: Vec<u32> = (0..cell).filter(|&x| sheet.get_pixel(gx + x, gy + y)[3] > 0).collect();
+            if !row.is_empty() {
+                first.get_or_insert(y);
+                count += 1;
+                width = width.max(row.last().unwrap() + 1);
+            }
+        }
+        (first.unwrap_or(0), count, width)
+    }
+
+    #[test]
+    fn icons_keep_one_sheet_pixel_per_source_pixel() {
+        // Bedrock shows one sheet pixel as one GUI pixel: scaling a 16 px icon up (to shrink it via a bigger
+        // sheet) made it 2x BIGGER in game. Java `height` must not change the sheet.
+        let mut glyphs = BTreeMap::new();
+        glyphs.insert(0xF001, solid_icon(0xF001, 16, 8));
+        glyphs.insert(0xF002, solid_icon(0xF002, 16, 12));
+        let sheets = compile_glyph_sheets(&glyphs);
+        let sheet = image::load_from_memory(&sheets.glyph_sheets["font/glyph_F0.png"]).unwrap().to_rgba8();
+        assert_eq!(sheet.width(), 256, "16 px icons stay on a 256 px sheet");
+        for slot in [1u32, 2] {
+            let (_, rows, width) = opaque_rows(&sheet, 16, slot);
+            assert_eq!((rows, width), (16, 16), "glyph {} keeps its 16x16 source pixels", slot);
+        }
+    }
 }

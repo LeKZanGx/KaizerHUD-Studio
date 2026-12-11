@@ -159,33 +159,8 @@ async function extractChanges(release) {
   }
 }
 
-function formatAssets(assets, releaseUrl, releaseBody) {
-  const list = (Array.isArray(assets) ? assets : [])
-    .filter(a => !/(\.sig|\.app\.tar\.gz|^latest\.json)$/i.test(String(a?.name || '')));
-  if (!list.length) {
-    return [`- [View Release Files](${releaseUrl})`];
-  }
-
-  const body = String(releaseBody || '');
-  const coreUpdated = /KaizerCore-[^`\]]+\.jar[^|\n]*Updated in/i.test(body);
-  const hasMarkers = coreUpdated || /No changes since/i.test(body);
-
-  const labelFor = (name) => {
-    if (/\.dmg$/i.test(name)) return { rank: 1, label: 'macOS Installer (Recommended - In-App Auto-Updater)' };
-    if (/^KaizerCore-.*\.jar$/i.test(name)) {
-      const tag = hasMarkers ? (coreUpdated ? 'Updated!' : 'Unchanged') : 'Update Required';
-      return { rank: 4, label: `Server Plugin - HUD + GUI (${tag})` };
-    }
-    return { rank: 7, label: '' };
-  };
-
-  list.sort((a, b) => labelFor(a.name).rank - labelFor(b.name).rank);
-
-  return list.map(a => {
-    const { label } = labelFor(a.name);
-    const suffix = label ? ` - ${label}` : '';
-    return `- [${a.name}](${a.browser_download_url}) (${fmtBytes(a.size)})${suffix}`;
-  });
+function formatDownloadsLink(tag, releaseUrl) {
+  return `- [Download on GitHub Releases (${tag})](${releaseUrl})`;
 }
 
 function buildPayload(release, changes) {
@@ -207,7 +182,7 @@ function buildPayload(release, changes) {
     fields: [
       {
         name: 'Downloads',
-        value: clip(formatAssets(release.assets, releaseUrl, release.body).join('\n'), 1024),
+        value: clip(formatDownloadsLink(tag, releaseUrl), 1024),
         inline: false,
       },
     ],

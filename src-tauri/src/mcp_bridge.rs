@@ -26,6 +26,9 @@ const BUNDLED_MCP_FILES: &[(&str, &[u8])] = &[
     ("storage.mjs", include_bytes!("../../mcp-server/storage.mjs")),
     ("studio_bridge.mjs", include_bytes!("../../mcp-server/studio_bridge.mjs")),
     ("studio_export.mjs", include_bytes!("../../mcp-server/studio_export.mjs")),
+    ("dlg_bridge.mjs", include_bytes!("../../mcp-server/dlg_bridge.mjs")),
+    // Dialogue Studio's bundled example projects, loaded by dlg_bridge.mjs in Node
+    ("studio_js/dialogue_examples.js", include_bytes!("../../ui/js/dialogue_examples.js")),
     // GUI Studio's exporter, run by studio_export.mjs so MCP writes the same plugin YAML as the app
     ("studio_js/gs_motion.js", include_bytes!("../../ui/js/guistudio/gs_motion.js")),
     ("studio_js/gs_model.js", include_bytes!("../../ui/js/guistudio/gs_model.js")),
@@ -383,6 +386,31 @@ fn handle_rust_fastpath(method: &str, params: &Value) -> Option<Result<Value, St
                 });
             Some(res)
         }
+        "rust.dlg_export_bundle" => {
+            let payload_v = params.get("payload").cloned().unwrap_or_else(|| json!({}));
+            let payload: crate::dialogue::DialogueExportPayload = match serde_json::from_value(payload_v) {
+                Ok(p) => p,
+                Err(e) => return Some(Err(format!("Invalid dialogue export payload: {}", e))),
+            };
+            let Some(out_path) = params.get("outputPath").and_then(|v| v.as_str()) else {
+                return Some(Err("Missing outputPath".into()));
+            };
+            let path = PathBuf::from(out_path);
+            let Some(parent) = path.parent() else {
+                return Some(Err("Invalid outputPath".into()));
+            };
+            if let Err(e) = fs::create_dir_all(parent) {
+                return Some(Err(format!("Could not create directory: {}", e)));
+            }
+            let res = crate::dialogue::build_dialogue_bundle_zip(&payload)
+                .and_then(|bytes| {
+                    let len = bytes.len();
+                    fs::write(&path, bytes)
+                        .map(|_| json!({ "outputPath": out_path, "bytes": len }))
+                        .map_err(|e| format!("Could not write zip: {}", e))
+                });
+            Some(res)
+        }
         _ => None,
     }
 }
@@ -391,6 +419,7 @@ fn handle_rust_fastpath(method: &str, params: &Value) -> Option<Result<Value, St
 pub fn mcp_bridge_hello(state: State<Arc<McpBridgeState>>, workspace: String) -> Result<Value, String> {
     let ws = match workspace.trim().to_ascii_lowercase().as_str() {
         "gui" => "gui".to_string(),
+        "dlg" => "dlg".to_string(),
         _ => "hud".to_string(),
     };
     if let Ok(mut guard) = state.active_workspace.lock() {

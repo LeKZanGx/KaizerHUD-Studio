@@ -3,12 +3,7 @@ package kz.kaizercore;
 import kz.kaizercore.api.event.MenuCloseEvent;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
-import org.geysermc.cumulus.form.CustomForm;
-import org.geysermc.cumulus.form.Form;
-import org.geysermc.cumulus.form.SimpleForm;
-import org.geysermc.cumulus.util.FormImage;
 
-import java.util.Arrays;
 import java.util.UUID;
 
 /**
@@ -22,7 +17,8 @@ final class BedrockMenus {
     /** Floodgate or Geyser, whichever is installed on this server */
     interface Bridge {
         boolean isBedrock(UUID id);
-        boolean send(UUID id, Form form);
+        boolean send(UUID id, Object form);
+        default boolean canSendForms() { return true; }
         String name();
     }
 
@@ -35,6 +31,7 @@ final class BedrockMenus {
         try {
             if (Bukkit.getPluginManager().isPluginEnabled("floodgate")) b = new FloodgateBridge();
             else if (Bukkit.getPluginManager().isPluginEnabled("Geyser-Spigot")) b = new GeyserBridge();
+            else if (ProxyLink.get() != null) b = new ProxyBridge(plugin);
         } catch (Throwable t) {
             plugin.getLogger().warning("Bedrock support is off: " + t);
         }
@@ -43,6 +40,8 @@ final class BedrockMenus {
     }
 
     boolean available() { return bridge != null; }
+
+    boolean canSendForms() { return bridge != null && bridge.canSendForms(); }
 
     boolean isBedrock(Player p) {
         return p != null && isBedrock(p.getUniqueId());
@@ -56,83 +55,18 @@ final class BedrockMenus {
         }
     }
 
-    /** Sends the menu as a form. Any thread is fine; results come back on the player's thread. */
-    void open(Player p, MenuDef menu) {
-        if (!plugin.fireOpenEvent(p, menu, true)) return;
-        plugin.setBedrockMenu(p.getUniqueId(), menu.id);
-        plugin.hudMap().openedMenu(p);
-        SimpleForm.Builder b = SimpleForm.builder()
-                .title(menu.bedrockTitle)
-                .content("");
-        addMenuSlotButtons(b, p, menu);
-        b.validResultHandler(res -> {
-            int id = res.clickedButtonId();
-            Sched.entity(plugin, p, () -> clicked(p, menu, id));
-        });
-        b.closedOrInvalidResultHandler(() -> Sched.entity(plugin, p, () -> {
-            plugin.fireCloseEvent(p, menu.id, MenuCloseEvent.Reason.BEDROCK_DISMISSED, true);
-            plugin.clearBedrockSession(p.getUniqueId());
-        }));
-        Form form = b.build();
-        if (!bridge.send(p.getUniqueId(), form)) {
-            plugin.getLogger().warning("Could not send menu " + menu.id + " to Bedrock player " + p.getName());
-            plugin.clearBedrockSession(p.getUniqueId());
-            return;
-        }
-        Actions.playSound(p, menu.openSound);
+    /** Send any Cumulus form (used by DialogueManager Hybrid Choice Forms as well as GUI Studio). */
+    boolean sendForm(UUID id, Object form) {
+        return bridge != null && id != null && form != null && bridge.send(id, form);
     }
 
-    private void addMenuSlotButtons(SimpleForm.Builder b, Player p, MenuDef menu) {
-        String[] slots = new String[Math.max(0, menu.bedrockSlots)];
-        String[] slotImages = new String[slots.length];
-        for (int i = 0; i < slots.length; i++) slots[i] = String.format("kzs%02d|", i);
-        for (MenuDef.Element e : menu.elements) {
-            if (e.bedrockSlot < 0 || e.bedrockSlot >= slots.length) continue;
-            if (!ConditionEval.all(plugin, p, e.visibility)) {
-                slots[e.bedrockSlot] = String.format("kzh%02d|", e.bedrockSlot);
-                continue;
-            }
-            if (e.type == MenuDef.Type.MAP) {
-                // the map's letters (KaizerCore HudMap): the pack draws the picture from them
-                slots[e.bedrockSlot] = String.format("kzs%02d|", e.bedrockSlot)
-                        + ("world".equalsIgnoreCase(e.mapMode) ? plugin.hudMap().worldSnapshot(p, e) : plugin.hudMap().snapshot(p, e));
-                continue;
-            }
-            if (e.type == MenuDef.Type.ITEM) {
-                slots[e.bedrockSlot] = String.format("kzs%02d|", e.bedrockSlot);
-                slotImages[e.bedrockSlot] = !e.bedrockTexture.isEmpty() ? e.bedrockTexture : Items.bedrockTextureOf(plugin, p, e.item);
-                continue;
-            }
-            if (e.type != MenuDef.Type.BUTTON && e.type != MenuDef.Type.TEXT && e.type != MenuDef.Type.INPUT) {
-                slots[e.bedrockSlot] = String.format("kzs%02d|", e.bedrockSlot);
-                continue;
-            }
-            String dyn = plugin.dynamicText(p, e.id);
-            String raw;
-            if (e.type == MenuDef.Type.INPUT) {
-                String cur = plugin.getSessionVar(p.getUniqueId(), e.varName, e.defaultValue);
-                raw = dyn != null ? dyn : ((e.prefix != null ? e.prefix : "") + cur + (e.suffix != null ? e.suffix : ""));
-            } else {
-                raw = dyn != null ? dyn : (e.type == MenuDef.Type.BUTTON ? e.label : e.text);
-            }
-            // "kzs03|text": the pack shows each form button at its own element by this marker
-            String elCol = e.type == MenuDef.Type.BUTTON ? e.labelColor
-                    : (e.type == MenuDef.Type.INPUT ? e.textColor : e.color);
-            String resolved = safeBedrockText(Texts.section(plugin.resolveText(p, raw)), elCol);
-            if (e.type == MenuDef.Type.BUTTON && e.isToggle()) {
-                boolean isOn = plugin.getToggle(p, e);
-                slots[e.bedrockSlot] = String.format("kzs%02d:%d|", e.bedrockSlot, isOn ? 1 : 0) + resolved;
-            } else {
-                slots[e.bedrockSlot] = String.format("kzs%02d|", e.bedrockSlot) + resolved;
-            }
+    /** Sends the menu as a form. Any thread is fine; results come back on the player's thread. */
+    void open(Player p, MenuDef menu) {
+        if (!canSendForms()) {
+            if (bridge != null) bridge.send(p.getUniqueId(), null);
+            return;
         }
-        for (int i = 0; i < slots.length; i++) {
-            if (slotImages[i] != null && !slotImages[i].isBlank()) {
-                b.button(slots[i], FormImage.of(FormImage.Type.PATH, slotImages[i]));
-            } else {
-                b.button(slots[i]);
-            }
-        }
+        CumulusForms.open(this, p, menu);
     }
 
     /** Prevents Bedrock JSON UI strtod() / #property expression parsing from swallowing labels starting with #, $, symbols, or digits. */
@@ -197,128 +131,222 @@ final class BedrockMenus {
 
     /** Native Bedrock Cumulus CustomForm dialog for interactive number / slider / text inputs. */
     void openInputForm(Player p, MenuDef menu, MenuDef.Element el) {
-        if (!p.isOnline() || bridge == null) return;
-        String title = Texts.section(plugin.resolveText(p, el.promptTitle != null && !el.promptTitle.isBlank() ? el.promptTitle : menu.title));
-        String curVal = plugin.getSessionVar(p.getUniqueId(), el.varName, el.defaultValue);
-        String fieldLabel = Texts.section(plugin.resolveText(p, (el.name != null && !el.name.isBlank() ? el.name : el.varName)));
-        boolean sliderMode = "slider".equals(el.inputType);
-
-        CustomForm.Builder cb = CustomForm.builder().title(title);
-        if (sliderMode) {
-            float min = (float) el.inputMin;
-            float max = (float) Math.max(el.inputMin + 1, el.inputMax);
-            float step = (float) Math.max(0.01, el.inputStep);
-            float defNum = min;
-            try { defNum = Math.max(min, Math.min(max, Float.parseFloat(curVal))); } catch (NumberFormatException ignored) {}
-            cb.slider(fieldLabel, min, max, step, defNum);
-        } else {
-            cb.input(fieldLabel, Texts.section(el.placeholder != null ? el.placeholder : ""), curVal != null ? curVal : "");
-        }
-
-        cb.validResultHandler(res -> Sched.entity(plugin, p, () -> {
-            String out;
-            if (sliderMode) {
-                float fv = res.asSlider(0);
-                out = KaizerCorePlugin.formatNumber(fv);
-            } else {
-                String rawIn = res.asInput(0);
-                String trimmed = rawIn == null ? "" : rawIn.trim();
-                if (!"text".equals(el.inputType)) {
-                    try {
-                        double n = Double.parseDouble(trimmed.replace(",", ""));
-                        n = Math.max(el.inputMin, Math.min(el.inputMax, n));
-                        out = KaizerCorePlugin.formatNumber(n);
-                    } catch (NumberFormatException ex) {
-                        out = curVal;
-                    }
-                } else {
-                    out = trimmed;
-                }
-            }
-            plugin.setSessionVar(p.getUniqueId(), el.varName, out);
-            if (el.actions != null && !el.actions.isEmpty()) {
-                Actions.After after = Actions.run(plugin, p, menu, el, true);
-                if (after == Actions.After.CLOSE) {
-                    plugin.fireCloseEvent(p, menu.id, MenuCloseEvent.Reason.BUTTON_CLOSE, true);
-                    plugin.clearBedrockSession(p.getUniqueId());
-                    return;
-                } else if (after == Actions.After.OPENED_OTHER) {
-                    return;
-                }
-            }
-            Sched.entityLater(plugin, p, 1, () -> open(p, menu));
-        }));
-
-        cb.closedOrInvalidResultHandler(() -> Sched.entityLater(plugin, p, 1, () -> open(p, menu)));
-        if (!bridge.send(p.getUniqueId(), cb.build())) {
-            Sched.entityLater(plugin, p, 1, () -> open(p, menu));
-        }
+        if (!p.isOnline() || !canSendForms()) return;
+        CumulusForms.openInputForm(this, p, menu, el);
     }
 
     /** Opens an in-place animated crate spin on the same Bedrock menu page and awards the server-rolled outcome. */
     void openSpinForm(Player p, MenuDef menu, MenuDef.Element rouletteEl) {
-        if (!p.isOnline() || bridge == null || rouletteEl.rewards.isEmpty()) return;
-        boolean isWin = RoulettePart.rollIsWin(rouletteEl);
-        MenuDef.Reward winner = RoulettePart.rollWinner(rouletteEl.rewards);
-        MenuDef.Reward shown = isWin ? winner : RoulettePart.MISS_CARD;
-        String winnerTex = Items.bedrockTextureOf(plugin, p, shown.item());
-        String ns = plugin.studio() != null ? plugin.studio().font.split(":")[0] : "kaizerui";
-        String title = "kz:" + ns + ":spin:" + menu.id + ":" + rouletteEl.id + (isWin ? "|" : "|MISS");
+        if (!p.isOnline() || !canSendForms() || rouletteEl.rewards.isEmpty()) return;
+        CumulusForms.openSpinForm(this, p, menu, rouletteEl);
+    }
 
-        java.util.concurrent.atomic.AtomicBoolean granted = new java.util.concurrent.atomic.AtomicBoolean(false);
-        Runnable grant = () -> {
-            if (!granted.compareAndSet(false, true)) return;
-            if (isWin) {
-                plugin.setSessionVar(p.getUniqueId(), "reward_id", winner.id());
-                plugin.setSessionVar(p.getUniqueId(), "reward_name", winner.name());
-                plugin.setSessionVar(p.getUniqueId(), "reward_item", winner.item());
-                Actions.playSound(p, rouletteEl.winSound);
-                Actions.runList(plugin, p, menu, winner.actions(), true);
-            } else {
-                plugin.setSessionVar(p.getUniqueId(), "reward_id", "miss");
-                plugin.setSessionVar(p.getUniqueId(), "reward_name", "MISS");
-                plugin.setSessionVar(p.getUniqueId(), "reward_item", "");
-                Actions.playSound(p, rouletteEl.loseSound);
-                if (rouletteEl.loseMessage != null && !rouletteEl.loseMessage.isBlank()) {
-                    p.sendMessage(Texts.component(plugin.resolveText(p, rouletteEl.loseMessage)));
+    /** Isolated Cumulus form builder (never loaded when neither Floodgate nor Geyser-Spigot is on this server). */
+    private static final class CumulusForms {
+        static void open(BedrockMenus bm, Player p, MenuDef menu) {
+            KaizerCorePlugin plugin = bm.plugin;
+            if (!plugin.fireOpenEvent(p, menu, true)) return;
+            plugin.setBedrockMenu(p.getUniqueId(), menu.id);
+            plugin.hudMap().openedMenu(p);
+            org.geysermc.cumulus.form.SimpleForm.Builder b = org.geysermc.cumulus.form.SimpleForm.builder()
+                    .title(menu.bedrockTitle)
+                    .content("");
+            addMenuSlotButtons(bm, b, p, menu);
+            b.validResultHandler(res -> {
+                int id = res.clickedButtonId();
+                Sched.entity(plugin, p, () -> bm.clicked(p, menu, id));
+            });
+            b.closedOrInvalidResultHandler(() -> Sched.entity(plugin, p, () -> {
+                plugin.fireCloseEvent(p, menu.id, MenuCloseEvent.Reason.BEDROCK_DISMISSED, true);
+                plugin.clearBedrockSession(p.getUniqueId());
+            }));
+            org.geysermc.cumulus.form.Form form = b.build();
+            if (!bm.bridge.send(p.getUniqueId(), form)) {
+                plugin.getLogger().warning("Could not send menu " + menu.id + " to Bedrock player " + p.getName());
+                plugin.clearBedrockSession(p.getUniqueId());
+                return;
+            }
+            Actions.playSound(p, menu.openSound);
+        }
+
+        private static void addMenuSlotButtons(BedrockMenus bm, org.geysermc.cumulus.form.SimpleForm.Builder b, Player p, MenuDef menu) {
+            KaizerCorePlugin plugin = bm.plugin;
+            String[] slots = new String[Math.max(0, menu.bedrockSlots)];
+            String[] slotImages = new String[slots.length];
+            for (int i = 0; i < slots.length; i++) slots[i] = String.format("kzs%02d|", i);
+            for (MenuDef.Element e : menu.elements) {
+                if (e.bedrockSlot < 0 || e.bedrockSlot >= slots.length) continue;
+                if (!ConditionEval.all(plugin, p, e.visibility)) {
+                    slots[e.bedrockSlot] = String.format("kzh%02d|", e.bedrockSlot);
+                    continue;
+                }
+                if (e.type == MenuDef.Type.MAP) {
+                    slots[e.bedrockSlot] = String.format("kzs%02d|", e.bedrockSlot)
+                            + ("world".equalsIgnoreCase(e.mapMode) ? plugin.hudMap().worldSnapshot(p, e) : plugin.hudMap().snapshot(p, e));
+                    continue;
+                }
+                if (e.type == MenuDef.Type.ITEM) {
+                    slots[e.bedrockSlot] = String.format("kzs%02d|", e.bedrockSlot);
+                    slotImages[e.bedrockSlot] = !e.bedrockTexture.isEmpty() ? e.bedrockTexture : Items.bedrockTextureOf(plugin, p, e.item);
+                    continue;
+                }
+                if (e.type != MenuDef.Type.BUTTON && e.type != MenuDef.Type.TEXT && e.type != MenuDef.Type.INPUT) {
+                    slots[e.bedrockSlot] = String.format("kzs%02d|", e.bedrockSlot);
+                    continue;
+                }
+                String dyn = plugin.dynamicText(p, e.id);
+                String raw;
+                if (e.type == MenuDef.Type.INPUT) {
+                    String cur = plugin.getSessionVar(p.getUniqueId(), e.varName, e.defaultValue);
+                    raw = dyn != null ? dyn : ((e.prefix != null ? e.prefix : "") + cur + (e.suffix != null ? e.suffix : ""));
+                } else {
+                    raw = dyn != null ? dyn : (e.type == MenuDef.Type.BUTTON ? e.label : e.text);
+                }
+                String elCol = e.type == MenuDef.Type.BUTTON ? e.labelColor
+                        : (e.type == MenuDef.Type.INPUT ? e.textColor : e.color);
+                String resolved = safeBedrockText(Texts.section(plugin.resolveText(p, raw)), elCol);
+                if (e.type == MenuDef.Type.BUTTON && e.isToggle()) {
+                    boolean isOn = plugin.getToggle(p, e);
+                    slots[e.bedrockSlot] = String.format("kzs%02d:%d|", e.bedrockSlot, isOn ? 1 : 0) + resolved;
+                } else {
+                    slots[e.bedrockSlot] = String.format("kzs%02d|", e.bedrockSlot) + resolved;
                 }
             }
-        };
-
-        long ticks = Math.max(20L, Math.round(rouletteEl.durationSec * 20.0));
-        double[] tickFracs = {0.10, 0.22, 0.36, 0.52, 0.70, 0.86};
-        for (int i = 0; i < tickFracs.length; i++) {
-            final float mul = 0.85f + i * 0.11f;
-            long dt = Math.max(2L, Math.round(ticks * tickFracs[i]));
-            Sched.entityLater(plugin, p, dt, () -> {
-                if (p.isOnline() && !granted.get()) Actions.playSoundPitch(p, rouletteEl.tickSound, mul);
-            });
+            for (int i = 0; i < slots.length; i++) {
+                if (slotImages[i] != null && !slotImages[i].isBlank()) {
+                    b.button(slots[i], org.geysermc.cumulus.util.FormImage.of(org.geysermc.cumulus.util.FormImage.Type.PATH, slotImages[i]));
+                } else {
+                    b.button(slots[i]);
+                }
+            }
         }
-        Sched.entityLater(plugin, p, ticks, () -> { if (p.isOnline()) grant.run(); });
 
-        SimpleForm.Builder b = SimpleForm.builder().title(title).content("");
-        addMenuSlotButtons(b, p, menu);
-        int winSlot = Math.max(0, menu.bedrockSlots);
-        String rawResult = isWin ? ("&a&l" + winner.name()) : "&c&lMISS! Try Again";
-        String resHex = isWin ? "#55ff55" : "#ff5555";
-        String btnText = String.format("kzs%02d|", winSlot) + safeBedrockText(Texts.section(rawResult), resHex);
-        if (winnerTex != null && !winnerTex.isBlank()) b.button(btnText, FormImage.of(FormImage.Type.PATH, winnerTex));
-        else b.button(btnText);
+        static void openInputForm(BedrockMenus bm, Player p, MenuDef menu, MenuDef.Element el) {
+            KaizerCorePlugin plugin = bm.plugin;
+            String title = Texts.section(plugin.resolveText(p, el.promptTitle != null && !el.promptTitle.isBlank() ? el.promptTitle : menu.title));
+            String curVal = plugin.getSessionVar(p.getUniqueId(), el.varName, el.defaultValue);
+            String fieldLabel = Texts.section(plugin.resolveText(p, (el.name != null && !el.name.isBlank() ? el.name : el.varName)));
+            boolean sliderMode = "slider".equals(el.inputType);
 
-        b.validResultHandler(res -> Sched.entity(plugin, p, () -> {
-            grant.run();
-            int id = res.clickedButtonId();
-            if (id >= 0 && id < menu.bedrockSlots) clicked(p, menu, id);
-            else open(p, menu);
-        }));
-        b.closedOrInvalidResultHandler(() -> Sched.entity(plugin, p, () -> {
-            grant.run();
-            plugin.fireCloseEvent(p, menu.id, MenuCloseEvent.Reason.BEDROCK_DISMISSED, true);
-            plugin.clearBedrockSession(p.getUniqueId());
-        }));
-        if (!bridge.send(p.getUniqueId(), b.build())) {
-            grant.run();
-            Sched.entityLater(plugin, p, 1, () -> open(p, menu));
+            org.geysermc.cumulus.form.CustomForm.Builder cb = org.geysermc.cumulus.form.CustomForm.builder().title(title);
+            if (sliderMode) {
+                float min = (float) el.inputMin;
+                float max = (float) Math.max(el.inputMin + 1, el.inputMax);
+                float step = (float) Math.max(0.01, el.inputStep);
+                float defNum = min;
+                try { defNum = Math.max(min, Math.min(max, Float.parseFloat(curVal))); } catch (NumberFormatException ignored) {}
+                cb.slider(fieldLabel, min, max, step, defNum);
+            } else {
+                cb.input(fieldLabel, Texts.section(el.placeholder != null ? el.placeholder : ""), curVal != null ? curVal : "");
+            }
+
+            cb.validResultHandler(res -> Sched.entity(plugin, p, () -> {
+                String out;
+                if (sliderMode) {
+                    float fv = res.asSlider(0);
+                    out = KaizerCorePlugin.formatNumber(fv);
+                } else {
+                    String rawIn = res.asInput(0);
+                    String trimmed = rawIn == null ? "" : rawIn.trim();
+                    if (!"text".equals(el.inputType)) {
+                        try {
+                            double n = Double.parseDouble(trimmed.replace(",", ""));
+                            n = Math.max(el.inputMin, Math.min(el.inputMax, n));
+                            out = KaizerCorePlugin.formatNumber(n);
+                        } catch (NumberFormatException ex) {
+                            out = curVal;
+                        }
+                    } else {
+                        out = trimmed;
+                    }
+                }
+                plugin.setSessionVar(p.getUniqueId(), el.varName, out);
+                if (el.actions != null && !el.actions.isEmpty()) {
+                    Actions.After after = Actions.run(plugin, p, menu, el, true);
+                    if (after == Actions.After.CLOSE) {
+                        plugin.fireCloseEvent(p, menu.id, MenuCloseEvent.Reason.BUTTON_CLOSE, true);
+                        plugin.clearBedrockSession(p.getUniqueId());
+                        return;
+                    } else if (after == Actions.After.OPENED_OTHER) {
+                        return;
+                    }
+                }
+                Sched.entityLater(plugin, p, 1, () -> bm.open(p, menu));
+            }));
+
+            cb.closedOrInvalidResultHandler(() -> Sched.entityLater(plugin, p, 1, () -> bm.open(p, menu)));
+            if (!bm.bridge.send(p.getUniqueId(), cb.build())) {
+                Sched.entityLater(plugin, p, 1, () -> bm.open(p, menu));
+            }
+        }
+
+        static void openSpinForm(BedrockMenus bm, Player p, MenuDef menu, MenuDef.Element rouletteEl) {
+            KaizerCorePlugin plugin = bm.plugin;
+            boolean isWin = RoulettePart.rollIsWin(rouletteEl);
+            MenuDef.Reward winner = RoulettePart.rollWinner(rouletteEl.rewards);
+            MenuDef.Reward shown = isWin ? winner : RoulettePart.MISS_CARD;
+            String winnerTex = Items.bedrockTextureOf(plugin, p, shown.item());
+            String ns = !menu.titleNamespace().isEmpty() ? menu.titleNamespace() : plugin.studioOf(menu).namespace;
+            String title = "kz:" + ns + ":spin:" + menu.id + ":" + rouletteEl.id + (isWin ? "|" : "|MISS");
+
+            java.util.concurrent.atomic.AtomicBoolean granted = new java.util.concurrent.atomic.AtomicBoolean(false);
+            Runnable grant = () -> {
+                if (!granted.compareAndSet(false, true)) return;
+                if (isWin) {
+                    plugin.setSessionVar(p.getUniqueId(), "reward_id", winner.id());
+                    plugin.setSessionVar(p.getUniqueId(), "reward_name", winner.name());
+                    plugin.setSessionVar(p.getUniqueId(), "reward_item", winner.item());
+                    Actions.playSound(p, rouletteEl.winSound);
+                    Actions.runList(plugin, p, menu, winner.actions(), true);
+                } else {
+                    plugin.setSessionVar(p.getUniqueId(), "reward_id", "miss");
+                    plugin.setSessionVar(p.getUniqueId(), "reward_name", "MISS");
+                    plugin.setSessionVar(p.getUniqueId(), "reward_item", "");
+                    Actions.playSound(p, rouletteEl.loseSound);
+                    if (rouletteEl.loseMessage != null && !rouletteEl.loseMessage.isBlank()) {
+                        p.sendMessage(Texts.component(plugin.resolveText(p, rouletteEl.loseMessage)));
+                    }
+                }
+            };
+
+            long ticks = Math.max(20L, Math.round(rouletteEl.durationSec * 20.0));
+            double[] tickFracs = {0.10, 0.22, 0.36, 0.52, 0.70, 0.86};
+            for (int i = 0; i < tickFracs.length; i++) {
+                final float mul = 0.85f + i * 0.11f;
+                long dt = Math.max(2L, Math.round(ticks * tickFracs[i]));
+                Sched.entityLater(plugin, p, dt, () -> {
+                    if (p.isOnline() && !granted.get()) Actions.playSoundPitch(p, rouletteEl.tickSound, mul);
+                });
+            }
+            Sched.entityLater(plugin, p, ticks, () -> { if (p.isOnline()) grant.run(); });
+
+            org.geysermc.cumulus.form.SimpleForm.Builder b = org.geysermc.cumulus.form.SimpleForm.builder().title(title).content("");
+            addMenuSlotButtons(bm, b, p, menu);
+            int winSlot = Math.max(0, menu.bedrockSlots);
+            String rawResult = isWin ? ("&a&l" + winner.name()) : "&c&lMISS! Try Again";
+            String resHex = isWin ? "#55ff55" : "#ff5555";
+            String btnText = String.format("kzs%02d|", winSlot) + safeBedrockText(Texts.section(rawResult), resHex);
+            if (winnerTex != null && !winnerTex.isBlank()) {
+                b.button(btnText, org.geysermc.cumulus.util.FormImage.of(org.geysermc.cumulus.util.FormImage.Type.PATH, winnerTex));
+            } else {
+                b.button(btnText);
+            }
+
+            b.validResultHandler(res -> Sched.entity(plugin, p, () -> {
+                grant.run();
+                int id = res.clickedButtonId();
+                if (id >= 0 && id < menu.bedrockSlots) bm.clicked(p, menu, id);
+                else bm.open(p, menu);
+            }));
+            b.closedOrInvalidResultHandler(() -> Sched.entity(plugin, p, () -> {
+                grant.run();
+                plugin.fireCloseEvent(p, menu.id, MenuCloseEvent.Reason.BEDROCK_DISMISSED, true);
+                plugin.clearBedrockSession(p.getUniqueId());
+            }));
+            if (!bm.bridge.send(p.getUniqueId(), b.build())) {
+                grant.run();
+                Sched.entityLater(plugin, p, 1, () -> bm.open(p, menu));
+            }
         }
     }
 
@@ -326,13 +354,42 @@ final class BedrockMenus {
 
     static final class FloodgateBridge implements Bridge {
         public boolean isBedrock(UUID id) { return org.geysermc.floodgate.api.FloodgateApi.getInstance().isFloodgatePlayer(id); }
-        public boolean send(UUID id, Form form) { return org.geysermc.floodgate.api.FloodgateApi.getInstance().sendForm(id, form); }
+        public boolean send(UUID id, Object form) { return org.geysermc.floodgate.api.FloodgateApi.getInstance().sendForm(id, (org.geysermc.cumulus.form.Form) form); }
         public String name() { return "Floodgate"; }
     }
 
     static final class GeyserBridge implements Bridge {
         public boolean isBedrock(UUID id) { return org.geysermc.geyser.api.GeyserApi.api().isBedrockPlayer(id); }
-        public boolean send(UUID id, Form form) { return org.geysermc.geyser.api.GeyserApi.api().sendForm(id, form); }
+        public boolean send(UUID id, Object form) { return org.geysermc.geyser.api.GeyserApi.api().sendForm(id, (org.geysermc.cumulus.form.Form) form); }
         public String name() { return "Geyser"; }
+    }
+
+    /**
+     * Geyser on the proxy and no Floodgate here: KaizerProxy says who is a Bedrock player, but forms need
+     * Floodgate on this server (Geyser's own proxy setup: Floodgate on the proxy AND every backend). Sending
+     * "succeeds" so callers do not retry in a loop; the console says what is missing once.
+     */
+    static final class ProxyBridge implements Bridge {
+        private final KaizerCorePlugin plugin;
+        private volatile boolean warned;
+
+        ProxyBridge(KaizerCorePlugin plugin) {
+            this.plugin = plugin;
+        }
+
+        public boolean isBedrock(UUID id) { return ProxyLink.isBedrock(id); }
+
+        public boolean canSendForms() { return false; }
+
+        public boolean send(UUID id, Object form) {
+            if (!warned) {
+                warned = true;
+                plugin.getLogger().warning("A Bedrock menu/form could not open: Geyser runs on the proxy and Floodgate is not on this server."
+                        + " Install Floodgate on this server too (with the proxy's key.pem) - Geyser's standard proxy setup.");
+            }
+            return true;
+        }
+
+        public String name() { return "KaizerProxy (no Floodgate here: forms off)"; }
     }
 }

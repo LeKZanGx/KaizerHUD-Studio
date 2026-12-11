@@ -45,6 +45,7 @@
             <div class="menu-sep"></div>
             <button data-cmd="to-hud"><span>Switch to HUD Editor</span></button>
             <button data-cmd="to-gui"><span>Switch to GUI Studio</span></button>
+            <button data-cmd="to-dlg"><span>Switch to Dialogue Studio</span></button>
             <button data-cmd="exit"><span>Exit</span><kbd>Alt+F4</kbd></button>
           </div>
         </div>
@@ -69,6 +70,7 @@
         <button data-ws="hud" title="HUD editor">HUD</button>
         <button data-ws="gui" title="GUI Studio">GUI</button>
         <button data-ws="j2b" class="active" title="J2B Pack Converter">J2B</button>
+        <button data-ws="dlg" title="Dialogue Studio">DLG</button>
       </div>
     </div>
     <div class="tb-title">
@@ -244,6 +246,7 @@
         <div class="j2b-tabs" id="j2b-tabs">
           <button class="doc-tab active" data-tab="items"><span>Items</span><span class="badge" id="tab-count-items">0</span></button>
           <button class="doc-tab" data-tab="chestgui"><span>Chest GUI</span><span class="badge" id="tab-count-gui">0</span></button>
+          <button class="doc-tab" data-tab="tooltip"><span>Tooltip</span><span class="badge" id="tab-count-tooltip">0</span></button>
           <button class="doc-tab" data-tab="emoji"><span>Emoji / Fonts</span><span class="badge" id="tab-count-emoji">0</span></button>
           <button class="doc-tab" data-tab="armor"><span>Armor</span><span class="badge" id="tab-count-armor">0</span></button>
           <button class="doc-tab" data-tab="report"><span>Report</span><span class="badge" id="tab-count-warn">0</span></button>
@@ -375,6 +378,88 @@
             <details class="cgui-json-details">
               <summary>Preview generated <code>ui/chest_screen.json</code></summary>
               <pre class="j2b-code-view" id="cgui-json-preview" style="max-height:180px">// Configure a Chest GUI above to preview ui/chest_screen.json</pre>
+            </details>
+          </div>
+        </div>
+      </div>
+
+      <!-- CUSTOM ITEM TOOLTIPS (Java font-art tooltips rebuilt for Bedrock) -->
+      <div class="j2b-pane" data-pane="tooltip">
+        <div class="cgui-layout">
+          <div class="cgui-left">
+            <div class="cgui-head">
+              <span>Tooltip Parts</span>
+              <label class="j2b-toggle" title="Export the Bedrock tooltip (needs KaizerCore BedrockTooltipBridge on the server)"><input type="checkbox" id="tt-enabled" /> <span>Enabled</span></label>
+            </div>
+            <div class="cgui-cfg-row">
+              <button class="j2b-btn small ghost" id="tt-load-configs" title="Load plugin config folders (MMOItems, ItemsAdder/contents, Nexo, Oraxen) to read item lore samples and font_images">+ Item Configs…</button>
+              <span class="cgui-cfg-status" id="tt-cfg-status">0 samples</span>
+            </div>
+            <div class="cgui-list tt-part-list" id="tt-parts">
+              <div class="j2b-muted" style="padding:8px">Scan a pack that draws tooltips with font glyphs (MMOItems / ItemsAdder / Nexo / Oraxen).</div>
+            </div>
+            <div class="cgui-head" style="margin-top:4px"><span>Sample Items</span><span class="badge" id="tt-sample-count">0</span></div>
+            <input type="search" id="tt-sample-search" class="cgui-cand-search" placeholder="Filter items…" />
+            <div class="cgui-candidates tt-sample-list" id="tt-samples"></div>
+          </div>
+
+          <div class="cgui-stage-col">
+            <div class="cgui-controls-bar">
+              <label>View
+                <select id="tt-view">
+                  <option value="both">Java + Bedrock</option>
+                  <option value="java">Java</option>
+                  <option value="bedrock">Bedrock</option>
+                </select>
+              </label>
+              <div class="cgui-zoom-group">
+                <button class="j2b-btn small ghost" id="tt-zoom-out" title="Zoom Out">−</button>
+                <span id="tt-zoom-label">300%</span>
+                <button class="j2b-btn small ghost" id="tt-zoom-in" title="Zoom In">+</button>
+              </div>
+              <label title="Draw the Bedrock row boxes and text origin"><input type="checkbox" id="tt-guides" /> Guides</label>
+              <button class="j2b-btn small ghost" id="tt-auto" title="Re-detect parts, positions and rows from the pack and configs">Auto Detect</button>
+              <span class="tt-cost" id="tt-cost"></span>
+            </div>
+
+            <div class="cgui-canvas-wrap tt-canvas-wrap" id="tt-canvas-wrap">
+              <canvas id="tt-canvas" width="900" height="600"></canvas>
+              <div class="cgui-hint">Java = how the Java client draws the font art per line · Bedrock = what the exported JSON UI draws from KaizerCore's row header</div>
+            </div>
+
+            <div class="cgui-form-grid tt-form" id="tt-form">
+              <label>Rows (max lines) <input type="number" id="tt-rows" min="1" max="48" step="1" /></label>
+              <label>Text X <input type="number" id="tt-text-x" step="1" /></label>
+              <label>Text Y <input type="number" id="tt-text-y" step="1" /></label>
+              <label>Line Height <input type="number" id="tt-line-height" min="1" step="1" /></label>
+              <label>First Line Gap <input type="number" id="tt-gap" step="1" /></label>
+              <label title="Bedrock label line_padding — calibrate in game until Bedrock lines are 10px apart">Bedrock Line Padding <input type="number" id="tt-line-padding" step="0.5" /></label>
+              <label title="Width of a space on Bedrock (KaizerCore rebuilds Java text indents with spaces)">Space Width <input type="number" id="tt-space" min="1" step="1" /></label>
+              <label>Cursor X <input type="number" id="tt-cursor-x" step="1" /></label>
+              <label>Cursor Y <input type="number" id="tt-cursor-y" step="1" /></label>
+              <label>Touch X <input type="number" id="tt-touch-x" step="1" /></label>
+              <label>Touch Y <input type="number" id="tt-touch-y" step="1" /></label>
+              <label>Part Glyph X <input type="number" id="tt-part-x" step="1" /></label>
+              <label>Part Role
+                <select id="tt-part-role">
+                  <option value="top">top</option>
+                  <option value="middle">middle</option>
+                  <option value="section">section</option>
+                  <option value="bottom">bottom</option>
+                </select>
+              </label>
+              <label class="j2b-toggle"><input type="checkbox" id="tt-shadow" /> <span>Bake Java text shadow</span></label>
+              <label class="j2b-toggle"><input type="checkbox" id="tt-bg" /> <span>Java tooltip background</span></label>
+              <label class="j2b-toggle"><input type="checkbox" id="tt-touch" /> <span>Touch / controller popup</span></label>
+              <label class="j2b-toggle" title="Export only for testing: the card is always shown and two lines print what Bedrock received (section signs removed)"><input type="checkbox" id="tt-debug" /> <span>In-game debug overlay</span></label>
+              <div class="cgui-sync-wrap" style="grid-column:span 2">
+                <span class="j2b-sync-pill ok" id="tt-sync-status">Auto-synced</span>
+              </div>
+            </div>
+
+            <details class="cgui-json-details">
+              <summary>Preview generated <code>ui/ui_common.json</code> &amp; <code>kaizer_tooltips.json</code></summary>
+              <pre class="j2b-code-view" id="tt-json-preview" style="max-height:220px">// Enable a tooltip above to preview the generated files</pre>
             </details>
           </div>
         </div>
@@ -527,7 +612,8 @@
       </div>
       <p class="j2b-modal-desc">
         Put your plugin's generated pack and its config folder in one zip. The config folder gives your items their real base item, display names, armor layers, and Chest GUI offsets on Bedrock. Keep the plugin's name on the folder.<br />
-        <strong>ModelEngine 4 / BetterModel 3D Mobs:</strong> Include <code>ModelEngine/resource pack.zip</code> (or the <code>resource pack/</code> folder) / <code>BetterModel/build/</code> in the same zip or merge it into your Java RP pack so all 3D mob bones convert for <code>KaizerCore + KaizerExtension</code>.
+        <strong>ModelEngine 4 / BetterModel 3D Mobs:</strong> Include <code>ModelEngine/resource pack.zip</code> (or the <code>resource pack/</code> folder) / <code>BetterModel/build/</code> in the same zip or merge it into your Java RP pack so all 3D mob bones convert for <code>KaizerCore + KaizerExtension</code>.<br />
+        <strong>Custom Item Tooltips (MMOItems / ItemsAdder / Nexo / Oraxen):</strong> Include the whole <code>plugins/MMOItems/</code> folder (everything inside it) alongside your Java RP pack — or add it via <code>+ Folder</code> / Tooltip tab's <code>+ Item Configs…</code> — so J2B auto-detects exact tooltip glyph positions, text indents, row counts, and sample previews.
       </p>
       <div class="j2b-guide-grid">
         <div class="j2b-guide-box">
@@ -567,6 +653,11 @@
 └── BetterModel/
     └── build/              ← or build.zip (assets/bettermodel/…)</pre>
         </div>
+        <div class="j2b-guide-box" style="grid-column:1 / -1">
+          <h4>Custom Item Tooltips — MMOItems (works with any plugin above)</h4>
+          <pre>upload.zip  (or add plugins/MMOItems/ directly via + Folder / + Item Configs…)
+└── MMOItems/               ← whole folder (everything inside — recommended!)</pre>
+        </div>
       </div>
       <div class="j2b-modal-foot">
         <span class="j2b-muted">You can also add each <code>.zip</code> and folder separately via <code>+ Pack (.zip)</code> and <code>+ Folder</code>.</span>
@@ -579,6 +670,7 @@
   <script src="js/geyser_platforms.js"></script>
   <script src="js/j2b/j2b_renderer.js"></script>
   <script src="js/j2b/j2b_gui_emoji.js"></script>
+  <script src="js/j2b/j2b_tooltip.js"></script>
   <script src="js/j2b/j2b_app.js"></script>
 </body>
 

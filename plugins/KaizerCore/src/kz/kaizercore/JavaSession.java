@@ -1974,9 +1974,10 @@ final class JavaSession {
         lastScrollMs = now;
         String target = dir > 0 ? menu.nextPage : menu.prevPage;
         if (target == null || target.isEmpty()) return;
-        MenuDef next = plugin.menuFor(player, target);
+        MenuDef next = plugin.menuFor(player, target, menu.set());
         if (next == null) return;
         Actions.playSound(player, studio.clickSound);
+        if (plugin.studioOf(next) != studio) { plugin.open(player, next, false); return; }   // another GUI set: new session
         switchTo(next);
     }
 

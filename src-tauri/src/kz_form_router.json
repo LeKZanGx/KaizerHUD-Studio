@@ -1,0 +1,54 @@
+{
+  "main_screen_content": {
+    "type": "panel",
+    "size": ["100%", "100%"],
+    "controls": [
+      {
+        "server_form_factory": {
+          "type": "factory",
+          "control_ids": { "long_form": "@server_form.kz_form_router", "custom_form": "@server_form.custom_form" }
+        }
+      }
+    ]
+  },
+  "kz_form_router": {
+    "type": "panel",
+    "size": ["100%", "100%"],
+    "controls": [
+      {
+        "kz_form_vanilla": {
+          "type": "panel",
+          "size": ["100%", "100%"],
+          "visible": false,
+          "bindings": [
+            { "binding_name": "#title_text", "binding_condition": "once" },
+            {
+              "binding_type": "view",
+              "source_property_name": "(((#title_text - 'kz:') = #title_text) and ((#title_text - 'kzdlg|') = #title_text))",
+              "target_property_name": "#visible",
+              "binding_condition": "once"
+            }
+          ],
+          "controls": [{ "long_form@server_form.long_form": {} }]
+        }
+      },
+      { "kz_gui_forms@server_form.kz_gui_forms": {} },
+      { "kz_gui_forms_1@server_form.kz_gui_forms_1": {} },
+      { "kz_gui_forms_2@server_form.kz_gui_forms_2": {} },
+      { "kz_gui_forms_3@server_form.kz_gui_forms_3": {} },
+      { "kz_gui_forms_4@server_form.kz_gui_forms_4": {} },
+      { "kz_gui_forms_5@server_form.kz_gui_forms_5": {} },
+      { "kz_gui_forms_6@server_form.kz_gui_forms_6": {} },
+      { "kz_gui_forms_7@server_form.kz_gui_forms_7": {} },
+      { "kz_gui_forms_8@server_form.kz_gui_forms_8": {} },
+      { "kz_gui_forms_9@server_form.kz_gui_forms_9": {} },
+      { "kz_gui_forms_10@server_form.kz_gui_forms_10": {} },
+      { "kz_gui_forms_11@server_form.kz_gui_forms_11": {} },
+      { "kz_gui_forms_12@server_form.kz_gui_forms_12": {} },
+      { "kz_gui_forms_13@server_form.kz_gui_forms_13": {} },
+      { "kz_gui_forms_14@server_form.kz_gui_forms_14": {} },
+      { "kz_gui_forms_15@server_form.kz_gui_forms_15": {} },
+      { "kz_dlg_forms@server_form.kz_dlg_forms": {} }
+    ]
+  }
+}

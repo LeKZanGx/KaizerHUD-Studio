@@ -51,15 +51,22 @@ final class JavaMenus implements Listener {
     void open(Player p, MenuDef menu) {
         if (!plugin.fireOpenEvent(p, menu, false)) return;
         JavaSession cur = sessions.get(p.getUniqueId());
+        MenuDef.Studio studio = plugin.studioOf(menu);
+        if (cur != null && !cur.closed && cur.studio != studio) {
+            // a page of another GUI set: its own font, cursor and camera settings need a fresh session
+            sessions.remove(p.getUniqueId());
+            cur.closeForInput();
+            cur = null;
+        }
         if (cur != null && !cur.closed) {
             cur.switchTo(menu);
         } else {
-            boolean lock = plugin.studio().cameraLock && CameraHook.available();
-            JavaSession s = new JavaSession(plugin, p, menu, plugin.studio(), lock);
+            boolean lock = studio.cameraLock && CameraHook.available();
+            JavaSession s = new JavaSession(plugin, p, menu, studio, lock);
             sessions.put(p.getUniqueId(), s);
             s.start();
             plugin.fovHintOnce(p);
-            if (plugin.studio().cameraLock && !CameraHook.available() && p.hasPermission("kaizerui.admin")) {
+            if (studio.cameraLock && !CameraHook.available() && p.hasPermission("kaizerui.admin")) {
                 p.sendMessage(plugin.msg("no-packetevents"));
             }
         }
@@ -94,7 +101,7 @@ final class JavaMenus implements Listener {
             Player p = s.player;
             if (who != null && !who.test(p)) continue;
             if (ids != null && !ids.contains(s.menu.id.toLowerCase(java.util.Locale.ROOT))) continue;
-            MenuDef next = plugin.menuFor(p, s.menu.id);
+            MenuDef next = plugin.menuFor(p, s.menu.key(), s.menu.set());
             n++;
             Sched.entity(plugin, p, () -> {
                 if (!p.isOnline() || s.closed) return;

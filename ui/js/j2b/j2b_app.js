@@ -224,6 +224,7 @@
                 setProgress(true, 22, 'Step 1/3 · Auto-positioning detected Chest GUIs…');
                 await window.J2BGuiEmoji.refresh({ autoPopulate: true });
             }
+            if (window.J2BTooltip) await window.J2BTooltip.refresh();
             scanOk = true;
             if (!autoConvert) {
                 setStatus(`Scanned ${res.stats.totalFiles} files — ${state.items.length} valid items`);
@@ -253,6 +254,7 @@
         if (window.J2BGuiEmoji && window.J2BGuiEmoji.flushPending) {
             await window.J2BGuiEmoji.flushPending();
         }
+        if (window.J2BTooltip) await window.J2BTooltip.flushPending();
         const opts = readOptions();
         state.busy = true;
         syncActionButtons();
@@ -310,6 +312,7 @@
 
             renderItemGrid();
             if (window.J2BGuiEmoji) await window.J2BGuiEmoji.refresh();
+            if (window.J2BTooltip) await window.J2BTooltip.refresh();
             if (state.selectedKey) {
                 await selectItem(state.selectedKey);
             }
@@ -334,6 +337,7 @@
             if (window.J2BGuiEmoji && window.J2BGuiEmoji.flushPending) {
                 await window.J2BGuiEmoji.flushPending();
             }
+            if (window.J2BTooltip) await window.J2BTooltip.flushPending();
             setStatus('Packaging Geyser server bundle (.zip)…');
             const res = await invoke('j2b_export_zip');
             if (res && !res.cancelled) {
@@ -524,8 +528,14 @@
                 const a = b.dataset.wc;
                 if (a === 'min') appWindow.minimize();
                 else if (a === 'max') appWindow.toggleMaximize();
-                else if (a === 'close') appWindow.close();
+                else if (a === 'close') {
+                    appWindow.close().catch(() => {});
+                    setTimeout(() => { appWindow.destroy?.().catch(() => {}); }, 600);
+                }
             }));
+            // HUD / GUI Studio register onCloseRequested; after switching pages that handler is gone and
+            // Tauri waits forever for it. Our own (no-op) handler lets X / Alt+F4 close the window again.
+            if (appWindow.onCloseRequested) appWindow.onCloseRequested(() => {}).catch(() => {});
         }
 
         // Menubar dropdowns
@@ -544,6 +554,7 @@
             if (!b) return;
             if (b.dataset.ws === 'hud') window.location.href = 'index.html';
             else if (b.dataset.ws === 'gui') window.location.href = 'gui.html';
+            else if (b.dataset.ws === 'dlg') window.location.href = 'dialogue.html';
         });
 
         function switchMainTab(tab) {
@@ -566,7 +577,8 @@
             else if (cmd.startsWith('tab-')) switchMainTab(cmd.slice(4));
             else if (cmd === 'to-hud') window.location.href = 'index.html';
             else if (cmd === 'to-gui') window.location.href = 'gui.html';
-            else if (cmd === 'exit' && appWindow) appWindow.close();
+            else if (cmd === 'to-dlg') window.location.href = 'dialogue.html';
+            else if (cmd === 'exit' && appWindow) { appWindow.close().catch(() => {}); setTimeout(() => { appWindow.destroy?.().catch(() => {}); }, 600); }
         });
 
         $$('#toolstrip [data-tool-tab]').forEach(b => b.addEventListener('click', () => {
@@ -666,6 +678,7 @@
             if ($('#btn-toggle-anim')) $('#btn-toggle-anim').hidden = true;
             if (state.orbit) await state.orbit.setModel(null);
             if (window.J2BGuiEmoji && window.J2BGuiEmoji.reset) window.J2BGuiEmoji.reset();
+            if (window.J2BTooltip) window.J2BTooltip.reset();
 
             renderSources();
             renderItemGrid();
@@ -778,6 +791,7 @@
         // Inspector actions
         state.orbit = window.J2BRenderer ? new window.J2BRenderer.OrbitPreview($('#j2b-orbit-canvas')) : null;
         if (window.J2BGuiEmoji) window.J2BGuiEmoji.init({ invoke, toast });
+        if (window.J2BTooltip) window.J2BTooltip.init({ invoke, toast });
         $('#btn-reset-cam').addEventListener('click', () => state.orbit && state.orbit.resetCamera());
         const toggleAnimBtn = $('#btn-toggle-anim');
         if (toggleAnimBtn) {

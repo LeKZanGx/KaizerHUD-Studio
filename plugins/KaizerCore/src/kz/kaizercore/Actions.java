@@ -79,7 +79,7 @@ public final class Actions {
                 case "event" -> { /* handled by MenuClickEvent above */ }
                 case "back" -> {
                     String prevId = plugin.popHistory(p.getUniqueId());
-                    MenuDef prev = prevId != null ? plugin.menuFor(p, prevId) : null;
+                    MenuDef prev = prevId != null ? plugin.menuFor(p, prevId, menu.set()) : null;
                     if (prev != null) {
                         after = After.OPENED_OTHER;
                         if (bedrock) Sched.entityLater(plugin, p, 1, () -> plugin.open(p, prev, false));
@@ -89,7 +89,7 @@ public final class Actions {
                     }
                 }
                 case "next" -> {
-                    MenuDef next = !menu.nextPage.isEmpty() ? plugin.menuFor(p, menu.nextPage) : null;
+                    MenuDef next = !menu.nextPage.isEmpty() ? plugin.menuFor(p, menu.nextPage, menu.set()) : null;
                     if (next != null) {
                         after = After.OPENED_OTHER;
                         if (bedrock) Sched.entityLater(plugin, p, 1, () -> plugin.open(p, next, false));
@@ -97,7 +97,7 @@ public final class Actions {
                     }
                 }
                 case "prev" -> {
-                    MenuDef prev = !menu.prevPage.isEmpty() ? plugin.menuFor(p, menu.prevPage) : null;
+                    MenuDef prev = !menu.prevPage.isEmpty() ? plugin.menuFor(p, menu.prevPage, menu.set()) : null;
                     if (prev != null) {
                         after = After.OPENED_OTHER;
                         if (bedrock) Sched.entityLater(plugin, p, 1, () -> plugin.open(p, prev, false));
@@ -231,9 +231,9 @@ public final class Actions {
                     int q = arg.indexOf('?');
                     String menuId = plugin.resolveText(p, (q < 0 ? arg : arg.substring(0, q))).trim();
                     if (q >= 0) applyQueryParams(plugin, p, arg.substring(q + 1));
-                    MenuDef next = plugin.menuFor(p, menuId);
+                    MenuDef next = plugin.menuFor(p, menuId, menu.set());
                     if (next != null) {
-                        plugin.pushHistory(p.getUniqueId(), menu.id);
+                        plugin.pushHistory(p.getUniqueId(), menu.key());
                         after = After.OPENED_OTHER;
                         if (bedrock) Sched.entityLater(plugin, p, 1, () -> plugin.open(p, next, false));
                         else plugin.open(p, next, false);

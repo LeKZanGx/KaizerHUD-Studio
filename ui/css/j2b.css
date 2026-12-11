@@ -1113,3 +1113,25 @@ body.is-busy #sb-dot {
 .j2b-guide-box h4 { margin-bottom: 6px; font-size: 12px; font-weight: 600; color: var(--blue-hi); }
 .j2b-guide-box pre { font-family: Consolas, monospace; font-size: 11px; line-height: 1.45; color: #d6e4f0; white-space: pre; overflow-x: auto; }
 .j2b-modal-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+
+/* ---------- Custom item tooltips tab ---------- */
+.tt-part { gap: 6px; }
+.tt-part input[type="checkbox"] { margin: 0; flex-shrink: 0; }
+.tt-part img { width: 64px; height: 26px; }
+.tt-part.is-off { opacity: 0.5; }
+.tt-role {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 8px;
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--text-2, #aaa);
+  background: var(--s-0);
+  vertical-align: middle;
+}
+.tt-cost { margin-left: auto; font-size: 11px; color: var(--text-2, #aaa); white-space: nowrap; }
+.tt-canvas-wrap { overflow: auto; align-items: flex-start; justify-content: flex-start; cursor: default; }
+.tt-canvas-wrap canvas { image-rendering: pixelated; flex-shrink: 0; }
+.tt-sample-list { max-height: 220px; }
+.tt-form select { height: 22px; font-size: 11px; }

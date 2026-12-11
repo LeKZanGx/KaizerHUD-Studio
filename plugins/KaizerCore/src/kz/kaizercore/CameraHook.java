@@ -223,14 +223,20 @@ final class CameraHook {
                 @Override
                 public void onPacketReceive(PacketReceiveEvent e) {
                     if (e.getUser() == null || e.getUser().getUUID() == null) return;
-                    if (e.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY) {
+                    if (e.getPacketType() == PacketType.Play.Client.INTERACT_ENTITY
+                            || e.getPacketType() == PacketType.Play.Client.ATTACK) {
                         // the camera is away from the player during a menu, so their own body can be under the
                         // crosshair: a click on it is "interact with self", which the server kicks for
                         // ("Cannot interact with self!"). Dropped here; the arm swing still clicks the menu.
+                        // 26.x clients send a left click on an entity as its own ATTACK packet.
                         Object pl = e.getPlayer();
-                        if (pl instanceof org.bukkit.entity.Player p
-                                && new com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientInteractEntity(e).getEntityId() == p.getEntityId()) {
-                            e.setCancelled(true);
+                        if (pl instanceof org.bukkit.entity.Player p) {
+                            int target = e.getPacketType() == PacketType.Play.Client.ATTACK
+                                    ? new com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientAttack(e).getEntityId()
+                                    : new com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientInteractEntity(e).getEntityId();
+                            if (target == p.getEntityId()) {
+                                e.setCancelled(true);
+                            }
                         }
                         return;
                     }

@@ -61,7 +61,8 @@ fn check_path(p: &str, ext: &str) -> Result<String, String> {
 
 /// Builds the GUI export zip:
 /// ```text
-/// plugins/KaizerCore/gui/menus/*.yml, plugins/KaizerCore/gui/studio.yml, README_KaizerCore.txt   (root)
+/// plugins/KaizerCore/gui/<ns>/menus/*.yml, plugins/KaizerCore/gui/<ns>/studio.yml (one folder per GUI set),
+/// README_KaizerCore.txt   (root)
 /// <java_pack_name>                      nested zip = Java resource pack (only when not merged into a pack plugin)
 /// <bedrock_pack_path> (.mcpack)         nested zip = Bedrock resource pack
 /// ```

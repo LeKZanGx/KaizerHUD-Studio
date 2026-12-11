@@ -27,12 +27,6 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerQuitEvent;
-import org.geysermc.geyser.api.GeyserApi;
-import org.geysermc.geyser.api.connection.GeyserConnection;
-import org.geysermc.geyser.api.entity.data.GeyserEntityDataTypes;
-import org.geysermc.geyser.api.entity.property.GeyserEntityProperty;
-import org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty;
-import org.geysermc.geyser.api.entity.type.GeyserEntity;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -129,6 +123,10 @@ final class BedrockModelBridge implements Listener {
         final NativeModelSpec spec;
         final Object modeledEntity;
         final Object activeModel;
+        /** BetterModel {@code EntityTracker} (null for ModelEngine models) */
+        final Object bmTracker;
+        /** BetterModel {@code BaseEntity} of {@link #bmTracker} */
+        final Object bmBase;
         final int proxyId;
         final UUID proxyUuid;
         final Map<UUID, ViewerSyncState> viewers = new ConcurrentHashMap<>();
@@ -146,10 +144,17 @@ final class BedrockModelBridge implements Listener {
         float curScale = 1.0f;
 
         TrackedModel(String instanceKey, NativeModelSpec spec, Object modeledEntity, Object activeModel) {
+            this(instanceKey, spec, modeledEntity, activeModel, null, null);
+        }
+
+        TrackedModel(String instanceKey, NativeModelSpec spec, Object modeledEntity, Object activeModel,
+                     Object bmTracker, Object bmBase) {
             this.instanceKey = instanceKey;
             this.spec = spec;
             this.modeledEntity = modeledEntity;
             this.activeModel = activeModel;
+            this.bmTracker = bmTracker;
+            this.bmBase = bmBase;
             this.proxyId = spec.allocateProxyId();
             this.proxyUuid = UUID.randomUUID();
             this.curAnimWords = new int[spec.animWords];
@@ -162,6 +167,7 @@ final class BedrockModelBridge implements Listener {
     private volatile boolean started;
     private volatile boolean yieldedToGme;
     private volatile boolean modelEngineAvailable;
+    private volatile boolean usedLocalGeyser;
     private volatile ScheduledTask tickTask;
     private long tickCounter;
 
@@ -211,6 +217,27 @@ final class BedrockModelBridge implements Listener {
     private Method mAddEventGetTarget, mAddEventGetModel;
     private Method mRemoveEventGetTarget, mRemoveEventGetModel;
 
+    // ModelEngine 4 hooked (reflection + events)
+    private volatile boolean meHooked;
+    // BetterModel 3.x hooked (reflection + model event bus)
+    private volatile boolean bmHooked;
+    // Cached reflection handles for BetterModel API (kr.toxicity.model.api)
+    private Class<?> clsBmEntityTracker;
+    private Method mBmTrackerName, mBmTrackerIsClosed, mBmTrackerBones, mBmTrackerScaler, mBmTrackerModifier;
+    private Method mBmTrackerRemovePlayer, mBmScalerScale, mBmModifierDamageTint;
+    private Method mBmEntityTrackerSource, mBmEntityTrackerTintValue;
+    private Method mBmBaseId, mBmBaseDead, mBmBaseDamageTick, mBmBaseBodyYaw, mBmBaseHeadYaw, mBmBasePitch;
+    private Method mBmBasePlatform, mBmPlatformUuid, mBmPlatformLocation;
+    private Method mBmLocX, mBmLocY, mBmLocZ;
+    private Method mBmBoneRunning, mBmRunningName;
+    private Method mBmRegistries, mBmRegistryTrackers;
+    private Method mBmAdaptPlayer, mBmOfflinePlayerUuid;
+    private final List<Object> bmListeners = new ArrayList<>();
+    // Java entity ids of BetterModel base mobs rendered natively: kept invisible (still hittable) for Bedrock,
+    // because cancelling BetterModel's spawn for Bedrock also skips its own base-entity hiding.
+    private final Set<Integer> bmBaseIds = ConcurrentHashMap.newKeySet();
+    private com.github.retrooper.packetevents.event.PacketListenerCommon bmBaseListener;
+
     BedrockModelBridge(KaizerCorePlugin plugin) {
         this.plugin = plugin;
     }
@@ -226,21 +253,41 @@ final class BedrockModelBridge implements Listener {
         if (specsByModelId.isEmpty()) {
             return;
         }
-        if (!initModelEngineReflection()) {
+        meHooked = initModelEngineReflection();
+        bmHooked = initBetterModelReflection();
+        if (!meHooked && !bmHooked) {
             return;
         }
         modelEngineAvailable = true;
-        Bukkit.getPluginManager().registerEvents(this, plugin);
-        registerModelEngineEvents();
-        tickTask = Bukkit.getGlobalRegionScheduler().runAtFixedRate(plugin, t -> tick(), 1L, 1L);
         started = true;
-        plugin.getLogger().info("BedrockModelBridge active (" + specsByModelId.size()
-                + " native 1-entity ModelEngine models: " + String.join(", ", new TreeMap<>(specsByModelId).keySet()) + ").");
+        Bukkit.getPluginManager().registerEvents(this, plugin);
+        if (meHooked) registerModelEngineEvents();
+        if (bmHooked) registerBetterModelEvents();
+        tickTask = Bukkit.getGlobalRegionScheduler().runAtFixedRate(plugin, t -> tick(), 1L, 1L);
+        List<String> sources = new ArrayList<>();
+        if (meHooked) sources.add("ModelEngine");
+        if (bmHooked) sources.add("BetterModel");
+        plugin.getLogger().info("BedrockModelBridge active for " + String.join(" + ", sources) + " ("
+                + specsByModelId.size() + " native 1-entity models: "
+                + String.join(", ", new TreeMap<>(specsByModelId).keySet()) + ").");
     }
 
     void stop() {
         if (!started) return;
         started = false;
+        for (Object l : bmListeners) {
+            try {
+                l.getClass().getMethod("unregister").invoke(l);
+            } catch (Throwable ignored) {}
+        }
+        bmListeners.clear();
+        if (bmBaseListener != null) {
+            try {
+                PacketEvents.getAPI().getEventManager().unregisterListener(bmBaseListener);
+            } catch (Throwable ignored) {}
+            bmBaseListener = null;
+        }
+        bmBaseIds.clear();
         if (tickTask != null) {
             try {
                 tickTask.cancel();
@@ -251,7 +298,9 @@ final class BedrockModelBridge implements Listener {
             destroyForAll(tm);
         }
         activeModels.clear();
-        GeyserPropHook.clearCache();
+        if (usedLocalGeyser) {
+            try { GeyserPropHook.clearCache(); } catch (Throwable ignored) {}
+        }
     }
 
     boolean isActive() {
@@ -288,8 +337,19 @@ final class BedrockModelBridge implements Listener {
         }
     }
 
+    /** KaizerProxy linked: the proxy's Geyser extensions are known now */
+    void onProxyLinked() {
+        detectGeyserModelEngine();
+    }
+
     private void detectGeyserModelEngine() {
         yieldedToGme = false;
+        for (String ext : ProxyLink.extensions()) {
+            if (ext.contains("geysermodelengine")) {
+                yieldedToGme = true;
+                return;
+            }
+        }
         try {
             Class<?> apiClass = Class.forName("org.geysermc.geyser.api.GeyserApi");
             Object api = apiClass.getMethod("api").invoke(null);
@@ -312,10 +372,8 @@ final class BedrockModelBridge implements Listener {
     private void loadManifests() {
         specsByModelId.clear();
         TreeMap<String, List<String>[]> rawModels = new TreeMap<>();
-        Path pluginsDir = plugin.getDataFolder().toPath().getParent();
-        if (pluginsDir != null) {
-            scanPacksDir(pluginsDir.resolve("Geyser-Spigot").resolve("packs"), rawModels);
-            scanPacksDir(pluginsDir.resolve("Geyser-Spigot").resolve("extensions").resolve("kaizerextension").resolve("packs"), rawModels);
+        for (Path dir : PackDirs.all(plugin)) {
+            scanPacksDir(dir, rawModels);
         }
         Path loose = plugin.getDataFolder().toPath().resolve("kaizer_models.json");
         if (Files.isRegularFile(loose)) {
@@ -527,6 +585,337 @@ final class BedrockModelBridge implements Listener {
         }
     }
 
+    // ------------------------------------------------------------------------------------------------
+    // BetterModel 3.x (kr.toxicity.model.api) — soft reflection, zero compile-time dependency
+    // ------------------------------------------------------------------------------------------------
+
+    private boolean initBetterModelReflection() {
+        if (Bukkit.getPluginManager().getPlugin("BetterModel") == null) return false;
+        try {
+            Class<?> trackerCls = Class.forName("kr.toxicity.model.api.tracker.Tracker");
+            clsBmEntityTracker = Class.forName("kr.toxicity.model.api.tracker.EntityTracker");
+            Class<?> registryCls = Class.forName("kr.toxicity.model.api.tracker.EntityTrackerRegistry");
+            Class<?> baseCls = Class.forName("kr.toxicity.model.api.entity.BaseEntity");
+            Class<?> platEntCls = Class.forName("kr.toxicity.model.api.platform.PlatformEntity");
+            Class<?> platLocCls = Class.forName("kr.toxicity.model.api.platform.PlatformLocation");
+            Class<?> boneCls = Class.forName("kr.toxicity.model.api.bone.RenderedBone");
+            Class<?> runningCls = Class.forName("kr.toxicity.model.api.animation.RunningAnimation");
+            Class<?> scalerCls = Class.forName("kr.toxicity.model.api.tracker.ModelScaler");
+            Class<?> modifierCls = Class.forName("kr.toxicity.model.api.tracker.TrackerModifier");
+            Class<?> platPlayerCls = Class.forName("kr.toxicity.model.api.platform.PlatformPlayer");
+            Class<?> offlineCls = Class.forName("kr.toxicity.model.api.platform.PlatformOfflinePlayer");
+            Class<?> adapterCls = Class.forName("kr.toxicity.model.api.bukkit.platform.BukkitAdapter");
+
+            mBmTrackerName = trackerCls.getMethod("name");
+            mBmTrackerIsClosed = trackerCls.getMethod("isClosed");
+            mBmTrackerBones = trackerCls.getMethod("bones");
+            mBmTrackerScaler = trackerCls.getMethod("scaler");
+            mBmTrackerModifier = trackerCls.getMethod("modifier");
+            mBmTrackerRemovePlayer = trackerCls.getMethod("remove", platPlayerCls);
+            mBmScalerScale = scalerCls.getMethod("scale", trackerCls);
+            mBmModifierDamageTint = modifierCls.getMethod("damageTint");
+            mBmEntityTrackerSource = clsBmEntityTracker.getMethod("sourceEntity");
+            mBmEntityTrackerTintValue = clsBmEntityTracker.getMethod("damageTintValue");
+            mBmBaseId = baseCls.getMethod("id");
+            mBmBaseDead = baseCls.getMethod("dead");
+            mBmBaseDamageTick = baseCls.getMethod("damageTick");
+            mBmBaseBodyYaw = baseCls.getMethod("bodyYaw");
+            mBmBaseHeadYaw = baseCls.getMethod("headYaw");
+            mBmBasePitch = baseCls.getMethod("pitch");
+            mBmBasePlatform = baseCls.getMethod("platform");
+            mBmPlatformUuid = platEntCls.getMethod("uuid");
+            mBmPlatformLocation = platEntCls.getMethod("location");
+            mBmLocX = platLocCls.getMethod("x");
+            mBmLocY = platLocCls.getMethod("y");
+            mBmLocZ = platLocCls.getMethod("z");
+            mBmBoneRunning = boneCls.getMethod("runningAnimation");
+            mBmRunningName = runningCls.getMethod("name");
+            mBmRegistries = registryCls.getMethod("registries");
+            mBmRegistryTrackers = registryCls.getMethod("trackers");
+            mBmAdaptPlayer = adapterCls.getMethod("adapt", Player.class);
+            mBmOfflinePlayerUuid = offlineCls.getMethod("uuid");
+            return true;
+        } catch (Throwable t) {
+            plugin.getLogger().warning("BedrockModelBridge could not hook BetterModel API: " + t);
+            return false;
+        }
+    }
+
+    /**
+     * Subscribes to BetterModel's own event bus (its events are not Bukkit events):
+     * tracker create/close to follow models, and spawn/show to stop BetterModel from sending its
+     * per-bone ITEM_DISPLAY packets to Bedrock players for models KaizerCore renders natively.
+     */
+    private void registerBetterModelEvents() {
+        try {
+            Class<?> bmBukkit = Class.forName("kr.toxicity.model.api.bukkit.BetterModelBukkit");
+            Object platform = bmBukkit.getMethod("platform").invoke(null);
+            Object bus = null;
+            for (Method m : platform.getClass().getMethods()) {
+                if (m.getName().equals("eventBus") && m.getParameterCount() == 0
+                        && m.getReturnType().getName().equals("kr.toxicity.model.api.bukkit.BukkitModelEventBus")) {
+                    bus = m.invoke(platform);
+                    break;
+                }
+            }
+            if (bus == null) bus = bmBukkit.getMethod("eventBus").invoke(platform);
+            Class<?> busCls = Class.forName("kr.toxicity.model.api.bukkit.BukkitModelEventBus");
+            Method subscribe = busCls.getMethod("subscribe", org.bukkit.plugin.Plugin.class, Class.class,
+                    java.util.function.Consumer.class);
+
+            Class<?> createCls = Class.forName("kr.toxicity.model.api.event.CreateEntityTrackerEvent");
+            Class<?> closeCls = Class.forName("kr.toxicity.model.api.event.CloseTrackerEvent");
+            Class<?> spawnCls = Class.forName("kr.toxicity.model.api.event.ModelSpawnAtPlayerEvent");
+            Class<?> showCls = Class.forName("kr.toxicity.model.api.event.PlayerShowTrackerEvent");
+            Class<?> cancellableCls = Class.forName("kr.toxicity.model.api.event.CancellableEvent");
+            Method createTracker = createCls.getMethod("tracker");
+            Method closeTracker = closeCls.getMethod("tracker");
+            Method spawnTracker = spawnCls.getMethod("getTracker");
+            Method spawnPlayer = spawnCls.getMethod("getPlayer");
+            Method showTracker = showCls.getMethod("getTracker");
+            Method showPlayer = showCls.getMethod("getPlayer");
+            Method setCancelled = cancellableCls.getMethod("setCancelled", boolean.class);
+
+            java.util.function.Consumer<Object> onCreate = ev -> {
+                if (!started) return;
+                try {
+                    trackBetterModel(createTracker.invoke(ev));
+                } catch (Throwable ignored) {}
+            };
+            java.util.function.Consumer<Object> onClose = ev -> {
+                if (!started) return;
+                try {
+                    untrackBetterModel(closeTracker.invoke(ev));
+                } catch (Throwable ignored) {}
+            };
+            java.util.function.Consumer<Object> onSpawn = ev -> {
+                if (!started) return;
+                try {
+                    if (shouldHideFromPlayer(spawnTracker.invoke(ev), spawnPlayer.invoke(ev))) {
+                        setCancelled.invoke(ev, true);
+                    }
+                } catch (Throwable ignored) {}
+            };
+            java.util.function.Consumer<Object> onShow = ev -> {
+                if (!started) return;
+                try {
+                    if (shouldHideFromPlayer(showTracker.invoke(ev), showPlayer.invoke(ev))) {
+                        setCancelled.invoke(ev, true);
+                    }
+                } catch (Throwable ignored) {}
+            };
+            bmListeners.add(subscribe.invoke(bus, plugin, createCls, onCreate));
+            bmListeners.add(subscribe.invoke(bus, plugin, closeCls, onClose));
+            bmListeners.add(subscribe.invoke(bus, plugin, spawnCls, onSpawn));
+            bmListeners.add(subscribe.invoke(bus, plugin, showCls, onShow));
+            registerBaseInvisibilityListener();
+
+            // Models created before KaizerCore started (reload / late start)
+            discoverBetterModelTrackers(true);
+        } catch (Throwable t) {
+            plugin.getLogger().warning("BedrockModelBridge BetterModel events unavailable (polling only): " + t);
+        }
+    }
+
+    /** Forces the invisible flag on BetterModel base mobs in entity metadata sent to Bedrock players. */
+    private void registerBaseInvisibilityListener() {
+        bmBaseListener = new com.github.retrooper.packetevents.event.PacketListenerAbstract(
+                com.github.retrooper.packetevents.event.PacketListenerPriority.HIGH) {
+            @Override
+            public void onPacketSend(com.github.retrooper.packetevents.event.PacketSendEvent event) {
+                if (!started || bmBaseIds.isEmpty()) return;
+                if (event.getPacketType() != com.github.retrooper.packetevents.protocol.packettype.PacketType.Play.Server.ENTITY_METADATA) return;
+                User user = event.getUser();
+                if (user == null || user.getUUID() == null || !plugin.isBedrock(user.getUUID())) return;
+                try {
+                    WrapperPlayServerEntityMetadata w = new WrapperPlayServerEntityMetadata(event);
+                    if (!bmBaseIds.contains(w.getEntityId())) return;
+                    boolean changed = false;
+                    for (EntityData<?> d : w.getEntityMetadata()) {
+                        if (d.getIndex() == IDX_FLAGS && d.getValue() instanceof Byte b && (b & 0x20) == 0) {
+                            @SuppressWarnings("unchecked")
+                            EntityData<Byte> flags = (EntityData<Byte>) d;
+                            flags.setValue((byte) (b | 0x20));
+                            changed = true;
+                        }
+                    }
+                    if (changed) {
+                        w.setEntityMetadata(w.getEntityMetadata());
+                        event.markForReEncode(true);
+                    }
+                } catch (Throwable ignored) {}
+            }
+        };
+        PacketEvents.getAPI().getEventManager().registerListener(bmBaseListener);
+    }
+
+    /** Sends the base mob's flags with the invisible bit to one Bedrock viewer (hitbox stays). */
+    private void sendBaseInvisible(TrackedModel tm, Player viewer) {
+        try {
+            int baseId = ((Number) mBmBaseId.invoke(tm.bmBase)).intValue();
+            bmBaseIds.add(baseId);
+            Object platform = mBmBasePlatform.invoke(tm.bmBase);
+            UUID uuid = platform != null ? (UUID) mBmPlatformUuid.invoke(platform) : null;
+            Entity ent = uuid != null ? Bukkit.getEntity(uuid) : null;
+            byte flags = 0x20;
+            if (ent != null) {
+                if (ent.getFireTicks() > 0) flags |= 0x01;
+                if (ent.isGlowing()) flags |= 0x40;
+            }
+            User user = PacketEvents.getAPI().getPlayerManager().getUser(viewer);
+            if (user == null) return;
+            user.sendPacketSilently(new WrapperPlayServerEntityMetadata(baseId, List.of(
+                    new EntityData<>(IDX_FLAGS, EntityDataTypes.BYTE, flags))));
+        } catch (Throwable ignored) {}
+    }
+
+    /** True for a Bedrock player and a model that J2B compiled into a native {@code kaizer_meg:*} entity. */
+    private boolean shouldHideFromPlayer(Object tracker, Object platformPlayer) {
+        if (tracker == null || platformPlayer == null || !clsBmEntityTracker.isInstance(tracker)) return false;
+        try {
+            UUID uuid = (UUID) mBmOfflinePlayerUuid.invoke(platformPlayer);
+            if (uuid == null || !plugin.isBedrock(uuid)) return false;
+            String modelId = String.valueOf(mBmTrackerName.invoke(tracker)).toLowerCase(Locale.ROOT);
+            return specsByModelId.containsKey(modelId);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private void trackBetterModel(Object tracker) {
+        if (tracker == null || !clsBmEntityTracker.isInstance(tracker)) return;
+        try {
+            String modelId = String.valueOf(mBmTrackerName.invoke(tracker)).toLowerCase(Locale.ROOT);
+            NativeModelSpec spec = specsByModelId.get(modelId);
+            if (spec == null) return;
+            Object base = mBmEntityTrackerSource.invoke(tracker);
+            if (base == null) return;
+            int baseId = ((Number) mBmBaseId.invoke(base)).intValue();
+            String key = baseId + ":" + modelId;
+            liveNativeModelIds.add(modelId);
+            bmBaseIds.add(baseId);
+            activeModels.computeIfAbsent(key, k -> new TrackedModel(k, spec, null, null, tracker, base));
+        } catch (Throwable ignored) {}
+    }
+
+    private void untrackBetterModel(Object tracker) {
+        if (tracker == null) return;
+        for (Map.Entry<String, TrackedModel> e : activeModels.entrySet()) {
+            if (e.getValue().bmTracker == tracker) {
+                activeModels.remove(e.getKey());
+                destroyForAll(e.getValue());
+                try {
+                    bmBaseIds.remove(((Number) mBmBaseId.invoke(e.getValue().bmBase)).intValue());
+                } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    /**
+     * Picks up trackers that already exist. With {@code hideFromBedrock}, also despawns BetterModel's
+     * displays already sent to online Bedrock players (from before KaizerCore hooked in).
+     */
+    private void discoverBetterModelTrackers(boolean hideFromBedrock) {
+        try {
+            Object regs = mBmRegistries.invoke(null);
+            if (!(regs instanceof Iterable<?> registries)) return;
+            for (Object reg : registries) {
+                Object trackers = mBmRegistryTrackers.invoke(reg);
+                if (!(trackers instanceof Iterable<?> list)) continue;
+                for (Object tracker : list) {
+                    trackBetterModel(tracker);
+                    if (!hideFromBedrock) continue;
+                    for (Player p : Bukkit.getOnlinePlayers()) {
+                        if (!plugin.isBedrock(p.getUniqueId())) continue;
+                        Object pp = mBmAdaptPlayer.invoke(null, p);
+                        if (shouldHideFromPlayer(tracker, pp)) {
+                            mBmTrackerRemovePlayer.invoke(tracker, pp);
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private boolean isBetterModelDead(TrackedModel tm) {
+        try {
+            if (Boolean.TRUE.equals(mBmTrackerIsClosed.invoke(tm.bmTracker))) return true;
+            return Boolean.TRUE.equals(mBmBaseDead.invoke(tm.bmBase));
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    /** World, position and rotations of a BetterModel base entity (null if it is gone). */
+    private Location betterModelLocation(TrackedModel tm) throws Exception {
+        Object platform = mBmBasePlatform.invoke(tm.bmBase);
+        if (platform == null) return null;
+        UUID uuid = (UUID) mBmPlatformUuid.invoke(platform);
+        Entity ent = uuid != null ? Bukkit.getEntity(uuid) : null;
+        if (ent == null || !ent.isValid()) return null;
+        Location loc = ent.getLocation();
+        Object ploc = mBmPlatformLocation.invoke(platform);
+        if (ploc != null) {
+            loc.setX(((Number) mBmLocX.invoke(ploc)).doubleValue());
+            loc.setY(((Number) mBmLocY.invoke(ploc)).doubleValue());
+            loc.setZ(((Number) mBmLocZ.invoke(ploc)).doubleValue());
+        }
+        return loc;
+    }
+
+    private void computeBetterModelState(TrackedModel tm) {
+        // Animations: BetterModel resolves priority per bone, so the union of every bone's running animation
+        // is exactly what is visible (no idle+walk stacking).
+        Arrays.fill(tm.curAnimWords, 0);
+        try {
+            Object bonesObj = mBmTrackerBones.invoke(tm.bmTracker);
+            if (bonesObj instanceof Iterable<?> bones) {
+                Set<String> playing = new HashSet<>();
+                for (Object bone : bones) {
+                    Object ra = mBmBoneRunning.invoke(bone);
+                    if (ra == null) continue;
+                    Object name = mBmRunningName.invoke(ra);
+                    if (name != null) {
+                        playing.add(String.valueOf(name).trim().toLowerCase(Locale.ROOT).replace(' ', '_'));
+                    }
+                }
+                List<String> specAnims = tm.spec.animations;
+                for (int i = 0; i < specAnims.size(); i++) {
+                    if (playing.contains(specAnims.get(i))) {
+                        tm.curAnimWords[i / 24] |= (1 << (i % 24));
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+
+        // BetterModel keeps every bone visible unless a plugin swaps items: show all
+        if (tm.spec.boneWords > 0) Arrays.fill(tm.curBoneWords, BITMASK_ALL);
+
+        // Hurt red flash: entity hurt ticks + the tracker's damage tint colour (if damage tint is enabled)
+        try {
+            boolean tintOn = Boolean.TRUE.equals(mBmModifierDamageTint.invoke(mBmTrackerModifier.invoke(tm.bmTracker)));
+            boolean hurt = tintOn && ((Number) mBmBaseDamageTick.invoke(tm.bmBase)).floatValue() > 0f;
+            int packed = 0;
+            if (hurt) {
+                int rgb = ((Number) mBmEntityTrackerTintValue.invoke(tm.bmTracker)).intValue() & 0xFFFFFF;
+                packed = BedrockDisplayBridge.packTint(rgb);
+                if (packed == 0) packed = BedrockDisplayBridge.packTint(0xFF6666);
+            }
+            tm.curTint = packed;
+        } catch (Throwable ignored) {
+            tm.curTint = 0;
+        }
+
+        // Model scale
+        try {
+            Object scaler = mBmTrackerScaler.invoke(tm.bmTracker);
+            if (scaler != null) {
+                float s = ((Number) mBmScalerScale.invoke(scaler, tm.bmTracker)).floatValue();
+                tm.curScale = Math.max(0.05f, Math.min(16.0f, s));
+            }
+        } catch (Throwable ignored) {}
+    }
+
     private void trackActiveModel(Object modeledEntity, Object activeModel) {
         if (modeledEntity == null || activeModel == null) return;
         try {
@@ -593,15 +982,13 @@ final class BedrockModelBridge implements Listener {
 
         // Periodically discover any modeled entities spawned before join/reload
         if ((tickCounter % 10L) == 1L && !bedrockPlayers.isEmpty()) {
-            discoverNearbyModeledEntities(bedrockPlayers);
+            if (meHooked) discoverNearbyModeledEntities(bedrockPlayers);
+            if (bmHooked) discoverBetterModelTrackers(false);
         }
 
         if (activeModels.isEmpty()) return;
 
-        GeyserApi geyserApi = null;
-        try {
-            geyserApi = GeyserApi.api();
-        } catch (Throwable ignored) {}
+        boolean localGeyser = Bukkit.getPluginManager().isPluginEnabled("Geyser-Spigot");
 
         for (Map.Entry<String, TrackedModel> entry : activeModels.entrySet()) {
             TrackedModel tm = entry.getValue();
@@ -609,18 +996,24 @@ final class BedrockModelBridge implements Listener {
                 if (isModelDead(tm)) {
                     activeModels.remove(entry.getKey());
                     destroyForAll(tm);
+                    if (tm.bmTracker != null) {
+                        try {
+                            bmBaseIds.remove(((Number) mBmBaseId.invoke(tm.bmBase)).intValue());
+                        } catch (Throwable ignored) {}
+                    }
                     continue;
                 }
                 if (bedrockPlayers.isEmpty()) {
                     if (!tm.viewers.isEmpty()) destroyForAll(tm);
                     continue;
                 }
-                syncModelTick(tm, bedrockPlayers, geyserApi);
+                syncModelTick(tm, bedrockPlayers, localGeyser);
             } catch (Throwable ignored) {}
         }
     }
 
     private boolean isModelDead(TrackedModel tm) {
+        if (tm.bmTracker != null) return isBetterModelDead(tm);
         try {
             if (Boolean.TRUE.equals(mModeledIsDestroyed.invoke(tm.modeledEntity))) return true;
             if (Boolean.TRUE.equals(mActiveIsDestroyed.invoke(tm.activeModel))) return true;
@@ -633,18 +1026,28 @@ final class BedrockModelBridge implements Listener {
         }
     }
 
-    private void syncModelTick(TrackedModel tm, List<Player> bedrockPlayers, GeyserApi geyserApi) throws Exception {
-        Object base = mModeledGetBase.invoke(tm.modeledEntity);
-        Location loc = (Location) mBaseGetLocation.invoke(base);
-        if (loc == null || loc.getWorld() == null) return;
+    private void syncModelTick(TrackedModel tm, List<Player> bedrockPlayers, boolean localGeyser) throws Exception {
+        Location loc;
+        float bodyYaw, headYaw, pitch;
+        if (tm.bmTracker != null) {
+            loc = betterModelLocation(tm);
+            if (loc == null || loc.getWorld() == null) return;
+            bodyYaw = ((Number) mBmBaseBodyYaw.invoke(tm.bmBase)).floatValue();
+            headYaw = ((Number) mBmBaseHeadYaw.invoke(tm.bmBase)).floatValue();
+            pitch = ((Number) mBmBasePitch.invoke(tm.bmBase)).floatValue();
+        } else {
+            Object base = mModeledGetBase.invoke(tm.modeledEntity);
+            loc = (Location) mBaseGetLocation.invoke(base);
+            if (loc == null || loc.getWorld() == null) return;
+            bodyYaw = ((Number) mBaseGetYBodyRot.invoke(base)).floatValue();
+            headYaw = ((Number) mBaseGetYHeadRot.invoke(base)).floatValue();
+            pitch = ((Number) mBaseGetXHeadRot.invoke(base)).floatValue();
+        }
 
         World world = loc.getWorld();
         double x = loc.getX();
         double y = loc.getY();
         double z = loc.getZ();
-        float bodyYaw = ((Number) mBaseGetYBodyRot.invoke(base)).floatValue();
-        float headYaw = ((Number) mBaseGetYHeadRot.invoke(base)).floatValue();
-        float pitch = ((Number) mBaseGetXHeadRot.invoke(base)).floatValue();
 
         boolean moved = !tm.hasLoc || tm.lastWorld != world
                 || sq(x - tm.lastX) + sq(y - tm.lastY) + sq(z - tm.lastZ) > 1e-5
@@ -671,6 +1074,7 @@ final class BedrockModelBridge implements Listener {
                 inRange.add(uid);
                 if (!tm.viewers.containsKey(uid)) {
                     spawnForViewer(tm, p, x, y, z, bodyYaw, headYaw, pitch);
+                    if (tm.bmTracker != null) sendBaseInvisible(tm, p);
                     tm.viewers.put(uid, new ViewerSyncState());
                 } else if (moved || headMoved) {
                     moveForViewer(tm, p, x, y, z, bodyYaw, headYaw, pitch, moved, headMoved);
@@ -686,20 +1090,60 @@ final class BedrockModelBridge implements Listener {
                 }
             }
         }
-        if (tm.viewers.isEmpty() || geyserApi == null) return;
+        if (tm.viewers.isEmpty()) return;
+        boolean viaProxy = !localGeyser && ProxyLink.active();
+        if (!localGeyser && !viaProxy) return;
 
         // 2. Compute live animations, bone visibility, hurt/tint, and scale ONCE per model per tick
         computeModelState(tm);
 
-        // 3. Push delta MoLang properties to each viewer via official Geyser 2.12+ API
+        // 3. Push delta MoLang properties to each viewer via official Geyser 2.12+ API (or KaizerProxy)
+        if (localGeyser) {
+            usedLocalGeyser = true;
+            if (GeyserPropHook.pushAll(tm)) return;
+            if (!ProxyLink.active()) return;
+        }
         for (Map.Entry<UUID, ViewerSyncState> ve : tm.viewers.entrySet()) {
-            GeyserConnection conn = geyserApi.connectionByUuid(ve.getKey());
-            if (conn == null) continue;
-            GeyserPropHook.pushDelta(conn, tm, ve.getValue());
+            pushDeltaViaProxy(ve.getKey(), tm, ve.getValue());
+        }
+    }
+
+    /**
+     * Geyser on the proxy: the delta of {@link GeyserPropHook#pushDelta} sent to KaizerProxy, which waits for the
+     * Bedrock entity to exist and only applies it to our {@code NAMESPACE:} model entities.
+     */
+    private static void pushDeltaViaProxy(UUID viewer, TrackedModel tm, ViewerSyncState vs) {
+        if (!vs.propsReady) {
+            vs.lastAnimWords = new int[tm.spec.animWords];
+            vs.lastBoneWords = new int[tm.spec.boneWords];
+            Arrays.fill(vs.lastBoneWords, BITMASK_ALL);
+            vs.lastTint = 0;
+            vs.lastScale = 1.0f;
+        }
+        ProxyLink.Op op = ProxyLink.op(viewer).javaId(tm.proxyId).requireDefinition(NAMESPACE + ":");
+        for (int w = 0; w < tm.spec.animWords; w++) {
+            if (tm.curAnimWords[w] != vs.lastAnimWords[w]) op.i("kaizer:a" + w, tm.curAnimWords[w]);
+        }
+        for (int w = 0; w < tm.spec.boneWords; w++) {
+            if (tm.curBoneWords[w] != vs.lastBoneWords[w]) op.i("kaizer:b" + w, tm.curBoneWords[w]);
+        }
+        if (tm.curTint != vs.lastTint) op.i("kaizer:tint", tm.curTint);
+        if (Math.abs(tm.curScale - vs.lastScale) > 0.002f) op.scale(tm.curScale);
+        if (op.empty() || op.send()) {
+            System.arraycopy(tm.curAnimWords, 0, vs.lastAnimWords, 0, tm.spec.animWords);
+            if (tm.spec.boneWords > 0) System.arraycopy(tm.curBoneWords, 0, vs.lastBoneWords, 0, tm.spec.boneWords);
+            vs.lastTint = tm.curTint;
+            vs.lastScale = tm.curScale;
+            vs.propsReady = true;
+            vs.retryTicks = 0;
         }
     }
 
     private void computeModelState(TrackedModel tm) {
+        if (tm.bmTracker != null) {
+            computeBetterModelState(tm);
+            return;
+        }
         // Animations bitmask (24 bits per word) — mirrors ModelEngine priority & prevents Bedrock
         // from double-adding overlapping bone rotations (e.g. idle + walk or LERPOUT + PLAY).
         Arrays.fill(tm.curAnimWords, 0);
@@ -989,11 +1433,15 @@ final class BedrockModelBridge implements Listener {
     /** Isolated Geyser 2.12+ property pusher for {@code kaizer_meg:*} native custom entities. */
     private static final class GeyserPropHook {
         private static final class ModelProps {
-            final GeyserIntEntityProperty[] animProps;
-            final GeyserIntEntityProperty[] boneProps;
-            final GeyserIntEntityProperty tintProp;
+            final org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty[] animProps;
+            final org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty[] boneProps;
+            final org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty tintProp;
 
-            ModelProps(GeyserIntEntityProperty[] animProps, GeyserIntEntityProperty[] boneProps, GeyserIntEntityProperty tintProp) {
+            ModelProps(
+                    org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty[] animProps,
+                    org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty[] boneProps,
+                    org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty tintProp
+            ) {
                 this.animProps = animProps;
                 this.boneProps = boneProps;
                 this.tintProp = tintProp;
@@ -1006,9 +1454,23 @@ final class BedrockModelBridge implements Listener {
             CACHE.clear();
         }
 
-        static void pushDelta(GeyserConnection conn, TrackedModel tm, ViewerSyncState vs) {
+        static boolean pushAll(TrackedModel tm) {
+            org.geysermc.geyser.api.GeyserApi geyserApi = null;
             try {
-                GeyserEntity entity = conn.entities().byJavaId(tm.proxyId);
+                geyserApi = org.geysermc.geyser.api.GeyserApi.api();
+            } catch (Throwable ignored) {}
+            if (geyserApi == null) return false;
+            for (Map.Entry<UUID, ViewerSyncState> ve : tm.viewers.entrySet()) {
+                org.geysermc.geyser.api.connection.GeyserConnection conn = geyserApi.connectionByUuid(ve.getKey());
+                if (conn == null) continue;
+                pushDelta(conn, tm, ve.getValue());
+            }
+            return true;
+        }
+
+        static void pushDelta(org.geysermc.geyser.api.connection.GeyserConnection conn, TrackedModel tm, ViewerSyncState vs) {
+            try {
+                org.geysermc.geyser.api.entity.type.GeyserEntity entity = conn.entities().byJavaId(tm.proxyId);
                 if (entity == null) {
                     vs.retryTicks++;
                     return;
@@ -1071,7 +1533,7 @@ final class BedrockModelBridge implements Listener {
 
                 if (Math.abs(tm.curScale - vs.lastScale) > 0.002f) {
                     vs.lastScale = tm.curScale;
-                    entity.override(GeyserEntityDataTypes.SCALE, tm.curScale);
+                    entity.override(org.geysermc.geyser.api.entity.data.GeyserEntityDataTypes.SCALE, tm.curScale);
                 }
 
                 vs.propsReady = true;
@@ -1079,21 +1541,23 @@ final class BedrockModelBridge implements Listener {
             } catch (Throwable ignored) {}
         }
 
-        private static ModelProps resolve(String defId, GeyserEntity entity, NativeModelSpec spec) {
+        private static ModelProps resolve(String defId, org.geysermc.geyser.api.entity.type.GeyserEntity entity, NativeModelSpec spec) {
             ModelProps cached = CACHE.get(defId);
             if (cached != null) return cached;
-            Map<String, GeyserIntEntityProperty> map = new HashMap<>();
-            for (GeyserEntityProperty<?> p : entity.definition().properties()) {
-                if (p instanceof GeyserIntEntityProperty ip) {
+            Map<String, org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty> map = new HashMap<>();
+            for (org.geysermc.geyser.api.entity.property.GeyserEntityProperty<?> p : entity.definition().properties()) {
+                if (p instanceof org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty ip) {
                     map.put(p.identifier().toString(), ip);
                 }
             }
             if (map.isEmpty()) return null;
-            GeyserIntEntityProperty[] anims = new GeyserIntEntityProperty[spec.animWords];
+            org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty[] anims =
+                    new org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty[spec.animWords];
             for (int w = 0; w < spec.animWords; w++) anims[w] = map.get("kaizer:a" + w);
-            GeyserIntEntityProperty[] bones = new GeyserIntEntityProperty[spec.boneWords];
+            org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty[] bones =
+                    new org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty[spec.boneWords];
             for (int w = 0; w < spec.boneWords; w++) bones[w] = map.get("kaizer:b" + w);
-            GeyserIntEntityProperty tint = map.get("kaizer:tint");
+            org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty tint = map.get("kaizer:tint");
             ModelProps built = new ModelProps(anims, bones, tint);
             CACHE.put(defId, built);
             return built;

@@ -414,12 +414,14 @@ pub fn inject_kaizer_display_entity_assets(entries: &mut IndexMap<String, Vec<u8
             },
             "bones": [
                 { "name": "root", "pivot": [0, 0, 0] },
-                { "name": "trans", "parent": "root", "pivot": [0, 0, 0] },
+                { "name": "bb", "parent": "root", "pivot": [0, 0, 0] },
+                { "name": "trans", "parent": "bb", "pivot": [0, 0, 0] },
                 { "name": "left", "parent": "trans", "pivot": [0, 0, 0] },
                 { "name": "scale", "parent": "left", "pivot": [0, 0, 0] },
                 { "name": "right", "parent": "scale", "pivot": [0, 0, 0] },
-                { "name": "head", "parent": "right", "pivot": [0, 0, 0] },
-                { "name": "rightArm", "parent": "right", "pivot": [0, 0, 0] },
+                { "name": "mode_adj", "parent": "right", "pivot": [0, 0, 0] },
+                { "name": "head", "parent": "mode_adj", "pivot": [0, 0, 0] },
+                { "name": "rightArm", "parent": "mode_adj", "pivot": [0, 0, 0] },
                 { "name": "rightItem", "parent": "rightArm", "pivot": [0, 0, 0] }
             ]
         }]
@@ -435,6 +437,13 @@ pub fn inject_kaizer_display_entity_assets(entries: &mut IndexMap<String, Vec<u8
             "animation.kaizer.item_display.transform": {
                 "loop": true,
                 "bones": {
+                    "bb": {
+                        "rotation": [
+                            "(q.property('kaizer:bb') == 2 || q.property('kaizer:bb') == 3) ? -q.camera_rotation(0) : 0.0",
+                            "(q.property('kaizer:bb') == 1 || q.property('kaizer:bb') == 3) ? (q.camera_rotation(1) + 180.0) : 0.0",
+                            0.0
+                        ]
+                    },
                     "trans": {
                         "position": [
                             "q.property('kaizer:tx') * 16.0",
@@ -463,11 +472,31 @@ pub fn inject_kaizer_display_entity_assets(entries: &mut IndexMap<String, Vec<u8
                             "q.property('kaizer:rrz')"
                         ]
                     },
+                    "mode_adj": {
+                        "rotation": [
+                            "q.property('kaizer:mode') == 1 ? -35.0 : 0.0",
+                            "q.property('kaizer:mode') == 1 ? -45.0 : 0.0",
+                            "q.property('kaizer:mode') == 3 ? 45.0 : 0.0"
+                        ],
+                        "scale": [
+                            "q.property('kaizer:mode') == 1 ? 2.0 : (q.property('kaizer:mode') == 2 ? 1.35 : 1.0)",
+                            "q.property('kaizer:mode') == 1 ? 2.0 : (q.property('kaizer:mode') == 2 ? 1.35 : 1.0)",
+                            "q.property('kaizer:mode') == 1 ? 2.0 : (q.property('kaizer:mode') == 2 ? 1.35 : 1.0)"
+                        ]
+                    },
                     "rightArm": {
-                        "rotation": [-90.0, 0.0, 0.0]
+                        "rotation": [
+                            "q.property('kaizer:mode') == 1 ? 0.0 : -90.0",
+                            0.0,
+                            0.0
+                        ]
                     },
                     "rightItem": {
-                        "position": [0.0, 3.0, 3.0]
+                        "position": [
+                            0.0,
+                            "q.property('kaizer:mode') == 1 ? 0.0 : 3.0",
+                            "q.property('kaizer:mode') == 1 ? 0.0 : 3.0"
+                        ]
                     }
                 }
             }
@@ -596,6 +625,11 @@ pub fn zip_entries(entries: &IndexMap<String, Vec<u8>>, deflate: bool) -> Result
 }
 
 /// Compute the Geyser `custom_mappings` folder matching the selected Geyser server platform.
+/// Geyser runs on a proxy (not next to KaizerCore on the game server)
+pub fn is_proxy_platform(platform: Option<&str>) -> bool {
+    matches!(platform.unwrap_or("spigot").trim().to_ascii_lowercase().as_str(), "velocity" | "bungeecord")
+}
+
 pub fn geyser_mappings_dir(platform: Option<&str>) -> &'static str {
     match platform.unwrap_or("spigot").trim().to_ascii_lowercase().as_str() {
         "velocity" => "plugins/geyser-velocity/custom_mappings",
@@ -633,6 +667,13 @@ pub fn build_server_bundle_zip(
     let mcpack_path = format!("{}/{}.mcpack", packs_dir, slug);
     let item_map_path = format!("{}/geyser_item_mappings.json", map_dir);
     bundle.insert(mcpack_path.clone(), mcpack_bytes.to_vec());
+    // Geyser on a proxy: KaizerCore on each backend reads the J2B manifests (tooltips, Elytras, models) from
+    // its own copy of the pack, since Geyser's packs folder is on the proxy.
+    let on_proxy = is_proxy_platform(plat);
+    let backend_pack_path = format!("plugins/KaizerCore/packs/{}.mcpack", slug);
+    if on_proxy {
+        bundle.insert(backend_pack_path.clone(), mcpack_bytes.to_vec());
+    }
     bundle.insert(
         item_map_path.clone(),
         serde_json::to_vec_pretty(item_mappings).map_err(|e| e.to_string())?,
@@ -665,6 +706,19 @@ pub fn build_server_bundle_zip(
     } else {
         "3. Restart Geyser and join from Bedrock Edition.\n"
     };
+    let proxy_note = if on_proxy {
+        format!(
+            "\nGeyser on a proxy:\n\
+             - On the PROXY: the `plugins/geyser-*` folders above, KaizerProxy in its plugins/ folder,\n\
+               KaizerExtension in Geyser's extensions/ folder, and Floodgate (`send-floodgate-data: true`\n\
+               in `plugins/floodgate/config.yml`).\n\
+             - On EVERY backend server: `plugins/KaizerCore/` (incl. `{}`), KaizerCore, and Floodgate\n\
+               (copy `plugins/floodgate/key.pem` from the proxy to every backend) - then restart.\n",
+            backend_pack_path
+        )
+    } else {
+        String::new()
+    };
     let readme = format!(
         "KaizerHUD Studio — Java-to-Bedrock Converter Bundle\n\
          ===================================================\n\
@@ -675,8 +729,9 @@ pub fn build_server_bundle_zip(
          Install:\n\
          1. Copy `{}` into your Geyser server folder.\n\
          2. Copy `{}` (and block mappings if present) into Geyser's custom_mappings folder.\n\
-         {}",
-        opts.pack_name, opts.namespace, opts.mapping_version, opts.geyser_platform, mcpack_path, item_map_path, hex_note
+         {}{}",
+        opts.pack_name, opts.namespace, opts.mapping_version, opts.geyser_platform, mcpack_path, item_map_path, hex_note,
+        proxy_note
     );
     bundle.insert("README_J2B.txt".into(), readme.into_bytes());
 

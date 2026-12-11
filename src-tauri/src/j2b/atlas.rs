@@ -154,9 +154,10 @@ pub fn build_atlases(
             if convert_animations && count > 1 {
                 let mut frame_pngs = Vec::with_capacity(count as usize);
                 let mut frame_imgs = Vec::with_capacity(count as usize);
-                for f in 0..count {
-                    let sub = image::imageops::crop_imm(&rgba, 0, f * fh, fw, fh).to_image();
-                    if let Some(png) = encode_rgba_png(&sub) {
+                let subs: Vec<RgbaImage> = (0..count).map(|f| image::imageops::crop_imm(&rgba, 0, f * fh, fw, fh).to_image()).collect();
+                let pngs = encode_rgba_pngs(&subs);
+                for (sub, png) in subs.into_iter().zip(pngs) {
+                    if let Some(png) = png {
                         frame_pngs.push(png);
                         frame_imgs.push(sub);
                     }
@@ -296,15 +297,9 @@ pub fn build_atlases(
             let (aw, ah, asprites) = layout_2d_shelf_padded(anim_refs, decoded_frames);
             let strip_slice: Vec<&AnimatedStrip> = anim_refs.iter().map(|r| &animated_strips[r]).collect();
             let (timeline, step_ticks) = compute_combined_timeline(&strip_slice);
-            let mut combo_to_path: HashMap<Vec<usize>, String> = HashMap::new();
             let mut hash_to_path: HashMap<(u64, usize), String> = HashMap::new();
-            let mut anim_frame_paths = Vec::with_capacity(timeline.len());
             let mut unique_counter = 0usize;
-            for frame_combo in timeline {
-                if let Some(existing_path) = combo_to_path.get(&frame_combo) {
-                    anim_frame_paths.push(existing_path.clone());
-                    continue;
-                }
+            let render = |frame_combo: &[usize]| {
                 let mut frame_canvas: RgbaImage = ImageBuffer::from_pixel(aw, ah, Rgba([0, 0, 0, 0]));
                 for (ai, tref) in anim_refs.iter().enumerate() {
                     if let (Some(frames_rgba), Some(rect)) = (decoded_strip_frames.get(tref), asprites.get(tref)) {
@@ -320,20 +315,19 @@ pub fn build_atlases(
                         }
                     }
                 }
-                let png = encode_rgba_png(&frame_canvas).unwrap_or_default();
+                frame_canvas
+            };
+            let anim_frame_paths = bake_frame_combos(&timeline, render, |png| {
                 let key = (fnv1a64(&png), png.len());
-                let fpath = if let Some(existing) = hash_to_path.get(&key) {
-                    existing.clone()
-                } else {
-                    let p = format!("textures/zmodels/a_{}_f{}", aid, unique_counter);
-                    unique_counter += 1;
-                    sheet_files.push((format!("{}.png", p), png));
-                    hash_to_path.insert(key, p.clone());
-                    p
-                };
-                combo_to_path.insert(frame_combo, fpath.clone());
-                anim_frame_paths.push(fpath);
-            }
+                if let Some(existing) = hash_to_path.get(&key) {
+                    return existing.clone();
+                }
+                let p = format!("textures/zmodels/a_{}_f{}", aid, unique_counter);
+                unique_counter += 1;
+                sheet_files.push((format!("{}.png", p), png));
+                hash_to_path.insert(key, p.clone());
+                p
+            });
             (aw, ah, asprites, anim_frame_paths, step_ticks)
         };
         anim_sheet_cache.insert(akey, res.clone());
@@ -512,16 +506,9 @@ pub fn build_atlases(
 
             let strip_slice: Vec<&AnimatedStrip> = anim_refs.iter().map(|r| &animated_strips[r]).collect();
             let (timeline, step_ticks) = compute_combined_timeline(&strip_slice);
-            let mut combo_to_path: HashMap<Vec<usize>, String> = HashMap::new();
             let mut hash_to_path: HashMap<(u64, usize), String> = HashMap::new();
-            let mut anim_frame_paths = Vec::with_capacity(timeline.len());
             let mut unique_counter = 0usize;
-
-            for frame_combo in timeline {
-                if let Some(existing_path) = combo_to_path.get(&frame_combo) {
-                    anim_frame_paths.push(existing_path.clone());
-                    continue;
-                }
+            let render = |frame_combo: &[usize]| {
                 let mut frame_canvas = base_canvas.clone();
                 for (ai, tref) in anim_refs.iter().enumerate() {
                     if let (Some(frames_rgba), Some(rect)) = (decoded_strip_frames.get(tref), sprites.get(tref)) {
@@ -537,20 +524,19 @@ pub fn build_atlases(
                         }
                     }
                 }
-                let png = encode_rgba_png(&frame_canvas).unwrap_or_default();
+                frame_canvas
+            };
+            let anim_frame_paths = bake_frame_combos(&timeline, render, |png| {
                 let key = (fnv1a64(&png), png.len());
-                let fpath = if let Some(existing) = hash_to_path.get(&key) {
-                    existing.clone()
-                } else {
-                    let p = format!("textures/zmodels/s_{}_f{}", sheet_idx, unique_counter);
-                    unique_counter += 1;
-                    sheet_files.push((format!("{}.png", p), png));
-                    hash_to_path.insert(key, p.clone());
-                    p
-                };
-                combo_to_path.insert(frame_combo, fpath.clone());
-                anim_frame_paths.push(fpath);
-            }
+                if let Some(existing) = hash_to_path.get(&key) {
+                    return existing.clone();
+                }
+                let p = format!("textures/zmodels/s_{}_f{}", sheet_idx, unique_counter);
+                unique_counter += 1;
+                sheet_files.push((format!("{}.png", p), png));
+                hash_to_path.insert(key, p.clone());
+                p
+            });
 
             let bed_path = anim_frame_paths
                 .first()
@@ -837,7 +823,172 @@ fn fnv1a64(bytes: &[u8]) -> u64 {
 ///   instead of `CompressionType::Fast/NoFilter` (cuts atlas PNG size by 80-95% losslessly!).
 /// - Encodes fully-opaque images as `Rgb8` (3 bytes/px) and zeros RGB of `alpha == 0` pixels
 ///   so transparent gutter/padding compresses to near-zero bytes.
+/// - Images with at most 256 distinct RGBA colours are ALSO tried as an indexed (palette + `tRNS`) PNG,
+///   which stores the exact same pixels in 1 byte/px (or 1/2/4 bits); the smaller file wins.
+///   No colour is ever quantized or changed (images above 256 colours keep true-colour).
 pub fn encode_rgba_png(img: &RgbaImage) -> Option<Vec<u8>> {
+    // Both encodings of a large image run side by side (they only read img)
+    let (truecolor, indexed) = if (img.width() as u64) * (img.height() as u64) >= 256 * 256 {
+        std::thread::scope(|s| {
+            let ix = s.spawn(|| encode_indexed_png(img));
+            let tc = encode_truecolor_png(img);
+            (tc, ix.join().ok().flatten())
+        })
+    } else {
+        (encode_truecolor_png(img), encode_indexed_png(img))
+    };
+    let truecolor = truecolor?;
+    match indexed {
+        Some(indexed) if indexed.len() < truecolor.len() => Some(indexed),
+        _ => Some(truecolor),
+    }
+}
+
+/// Renders every distinct frame combination of an animation timeline once, encodes them on all cores in
+/// bounded batches and returns one texture path per timeline step. `assign` sees the PNGs in first-appearance
+/// order (exactly like a sequential loop), so naming and content dedup stay deterministic.
+fn bake_frame_combos(
+    timeline: &[Vec<usize>],
+    render: impl Fn(&[usize]) -> RgbaImage,
+    mut assign: impl FnMut(Vec<u8>) -> String,
+) -> Vec<String> {
+    let mut unique: Vec<&Vec<usize>> = Vec::new();
+    let mut seen: std::collections::HashSet<&Vec<usize>> = std::collections::HashSet::new();
+    for combo in timeline {
+        if seen.insert(combo) {
+            unique.push(combo);
+        }
+    }
+    let mut combo_to_path: HashMap<&Vec<usize>, String> = HashMap::with_capacity(unique.len());
+    for batch in unique.chunks(32) {
+        let canvases: Vec<RgbaImage> = batch.iter().map(|c| render(c)).collect();
+        for (combo, png) in batch.iter().zip(encode_rgba_pngs(&canvases)) {
+            combo_to_path.insert(*combo, assign(png.unwrap_or_default()));
+        }
+    }
+    timeline.iter().map(|c| combo_to_path[c].clone()).collect()
+}
+
+/// [`encode_rgba_png`] for many images on all CPU cores; results keep the input order.
+pub fn encode_rgba_pngs(imgs: &[RgbaImage]) -> Vec<Option<Vec<u8>>> {
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16);
+    if imgs.len() < 2 || threads == 1 {
+        return imgs.iter().map(encode_rgba_png).collect();
+    }
+    let chunk = imgs.len().div_ceil(threads);
+    std::thread::scope(|s| {
+        let handles: Vec<_> = imgs
+            .chunks(chunk)
+            .map(|part| s.spawn(move || part.iter().map(encode_rgba_png).collect::<Vec<_>>()))
+            .collect();
+        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+    })
+}
+
+/// Exact palette encoding (`None` when the image has more than 256 distinct colours).
+/// Fully transparent pixels share one palette entry (their RGB is invisible, same as the true-colour path).
+fn encode_indexed_png(img: &RgbaImage) -> Option<Vec<u8>> {
+    let w = img.width();
+    let h = img.height();
+    if w == 0 || h == 0 {
+        return None;
+    }
+    // Hot path (hundreds of Mpx on big packs): u32 keys, a cache for runs of equal pixels and a small
+    // open-addressing table instead of a SipHash HashMap per pixel. Palette order = first appearance, as before.
+    const SLOTS: usize = 1024;
+    let mut table_key = [0u32; SLOTS];
+    let mut table_idx = [0u16; SLOTS]; // 0 = empty, else palette index + 1
+    let mut palette: Vec<[u8; 4]> = Vec::with_capacity(256);
+    let mut indices: Vec<u8> = Vec::with_capacity((w as usize) * (h as usize));
+    let mut last_key = u32::MAX;
+    let mut last_idx = 0u8;
+    for px in img.as_raw().chunks_exact(4) {
+        let key = if px[3] == 0 { 0 } else { u32::from_le_bytes([px[0], px[1], px[2], px[3]]) };
+        if key != last_key || palette.is_empty() {
+            let mut slot = (key.wrapping_mul(0x9E37_79B1) >> 22) as usize & (SLOTS - 1);
+            loop {
+                let e = table_idx[slot];
+                if e == 0 {
+                    if palette.len() == 256 {
+                        return None;
+                    }
+                    let i = palette.len() as u8;
+                    table_key[slot] = key;
+                    table_idx[slot] = i as u16 + 1;
+                    palette.push(key.to_le_bytes());
+                    last_idx = i;
+                    break;
+                }
+                if table_key[slot] == key {
+                    last_idx = (e - 1) as u8;
+                    break;
+                }
+                slot = (slot + 1) & (SLOTS - 1);
+            }
+            last_key = key;
+        }
+        indices.push(last_idx);
+    }
+
+    // Translucent entries first so the `tRNS` chunk stays short (remap indices accordingly)
+    let mut order: Vec<usize> = (0..palette.len()).collect();
+    order.sort_by_key(|&i| (palette[i][3] == 255, i));
+    let mut remap = vec![0u8; palette.len()];
+    for (new_i, &old_i) in order.iter().enumerate() {
+        remap[old_i] = new_i as u8;
+    }
+    let plte: Vec<u8> = order.iter().flat_map(|&i| [palette[i][0], palette[i][1], palette[i][2]]).collect();
+    let trns: Vec<u8> = order
+        .iter()
+        .map(|&i| palette[i][3])
+        .take_while(|&a| a < 255)
+        .collect();
+
+    let depth: u8 = match palette.len() {
+        0..=2 => 1,
+        3..=4 => 2,
+        5..=16 => 4,
+        _ => 8,
+    };
+    let per_byte = (8 / depth) as usize;
+    let row_bytes = ((w as usize) + per_byte - 1) / per_byte;
+    let packed: Vec<u8> = if depth == 8 {
+        indices.iter().map(|&i| remap[i as usize]).collect()
+    } else {
+        let mut packed = vec![0u8; row_bytes * h as usize];
+        let d = depth as usize;
+        for (y, row) in indices.chunks_exact(w as usize).enumerate() {
+            let out = &mut packed[y * row_bytes..(y + 1) * row_bytes];
+            for (x, &i) in row.iter().enumerate() {
+                out[x / per_byte] |= remap[i as usize] << (8 - d * (x % per_byte + 1));
+            }
+        }
+        packed
+    };
+
+    let mut buf = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut buf, w, h);
+        enc.set_color(png::ColorType::Indexed);
+        enc.set_depth(match depth {
+            1 => png::BitDepth::One,
+            2 => png::BitDepth::Two,
+            4 => png::BitDepth::Four,
+            _ => png::BitDepth::Eight,
+        });
+        enc.set_palette(plte);
+        if !trns.is_empty() {
+            enc.set_trns(trns);
+        }
+        enc.set_compression(png::Compression::High);
+        let mut writer = enc.write_header().ok()?;
+        writer.write_image_data(&packed).ok()?;
+        writer.finish().ok()?;
+    }
+    Some(buf)
+}
+
+fn encode_truecolor_png(img: &RgbaImage) -> Option<Vec<u8>> {
     let w = img.width();
     let h = img.height();
     let raw = img.as_raw();
@@ -887,6 +1038,161 @@ pub fn png_dimensions_fast(bytes: &[u8]) -> Option<(u32, u32)> {
     let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
     let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
     Some((w, h))
+}
+
+pub struct Baked2dAnim {
+    pub frame_paths: Vec<String>,
+    pub step_ticks: u32,
+    pub frame_width: u32,
+    pub frame_height: u32,
+}
+
+/// Slice a `.png.mcmeta`-animated 2D item texture into deduplicated per-frame PNGs
+/// (supporting custom `frames` order, `frametime`, and smooth `interpolate: true` cross-fading).
+/// Returns `None` if the texture has no `.mcmeta` or `<= 1` frame.
+pub fn bake_2d_animated_frames(
+    vfs: &PackVfs,
+    tex_ref: &str,
+    out_prefix: &str,
+    rp_entries: &mut indexmap::IndexMap<String, Vec<u8>>,
+) -> Option<Baked2dAnim> {
+    if !vfs.has_texture_mcmeta(tex_ref) {
+        return None;
+    }
+    let (_, bytes) = vfs.get_texture(tex_ref)?;
+    let img = image::load_from_memory(bytes).ok()?;
+    let (w, h) = img.dimensions();
+    let meta = parse_animation_meta(vfs, tex_ref, w, h)?;
+    let fw = meta.frame_width.unwrap_or(w).min(w).max(1);
+    let fh = meta.frame_height.unwrap_or(w).min(h).max(1);
+    let count = (h / fh).max(1);
+    if count <= 1 {
+        return None;
+    }
+
+    let rgba = img.to_rgba8();
+    let mut raw_frames: Vec<RgbaImage> = Vec::with_capacity(count as usize);
+    for f in 0..count {
+        raw_frames.push(image::imageops::crop_imm(&rgba, 0, f * fh, fw, fh).to_image());
+    }
+
+    let max_idx = raw_frames.len().saturating_sub(1);
+    let key_seq: Vec<(usize, u32)> = if meta.frame_ticks.is_empty() {
+        (0..raw_frames.len()).map(|i| (i, 1)).collect()
+    } else {
+        meta.frame_ticks
+            .iter()
+            .map(|&(fi, t)| ((fi as usize).min(max_idx), t.clamp(1, 200)))
+            .collect()
+    };
+
+    // If `interpolate: true` and keyframes hold for >= 4 ticks, emit smooth blended sub-frames
+    let mut hash_to_path: HashMap<(u64, usize), String> = HashMap::new();
+    let mut frame_paths: Vec<String> = Vec::new();
+    let mut unique_counter = 0usize;
+
+    let mut push_image = |img_buf: &RgbaImage| -> Option<String> {
+        let png = encode_rgba_png(img_buf)?;
+        let key = (fnv1a64(&png), png.len());
+        if let Some(existing) = hash_to_path.get(&key) {
+            return Some(existing.clone());
+        }
+        let rel = format!("{}_f{}", out_prefix, unique_counter);
+        unique_counter += 1;
+        rp_entries.insert(format!("{}.png", rel), png);
+        hash_to_path.insert(key, rel.clone());
+        Some(rel)
+    };
+
+    let step_ticks: u32;
+    if meta.interpolate && key_seq.len() >= 2 && key_seq.iter().any(|&(_, t)| t >= 4) {
+        let total_ticks: u32 = key_seq.iter().map(|&(_, t)| t).sum::<u32>().max(1);
+        let desired_steps = (total_ticks / 2).clamp(key_seq.len() as u32, 64);
+        step_ticks = (total_ticks / desired_steps).max(1);
+        let steps = (total_ticks / step_ticks).clamp(2, 64);
+
+        // Build cumulative tick offsets for keyframe lookup
+        let mut cum: Vec<u32> = Vec::with_capacity(key_seq.len() + 1);
+        cum.push(0);
+        for &(_, t) in &key_seq {
+            cum.push(cum.last().unwrap() + t);
+        }
+
+        for s in 0..steps {
+            let tick = (s * step_ticks) % total_ticks;
+            let mut ki = 0usize;
+            while ki + 1 < key_seq.len() && tick >= cum[ki + 1] {
+                ki += 1;
+            }
+            let next_ki = (ki + 1) % key_seq.len();
+            let a_idx = key_seq[ki].0;
+            let b_idx = key_seq[next_ki].0;
+            let span = key_seq[ki].1.max(1) as f32;
+            let alpha_t = ((tick - cum[ki]) as f32 / span).clamp(0.0, 1.0);
+
+            let img_buf = if a_idx == b_idx || alpha_t <= 0.02 {
+                raw_frames[a_idx].clone()
+            } else if alpha_t >= 0.98 {
+                raw_frames[b_idx].clone()
+            } else {
+                blend_rgba_frames(&raw_frames[a_idx], &raw_frames[b_idx], alpha_t)
+            };
+            if let Some(p) = push_image(&img_buf) {
+                frame_paths.push(p);
+            }
+        }
+    } else {
+        let strip = AnimatedStrip {
+            tex_ref: tex_ref.to_string(),
+            frames: Vec::new(),
+            frame_width: fw,
+            frame_height: fh,
+            meta: meta.clone(),
+        };
+        // Expand using raw frame indices without needing encoded PNGs up front
+        let mut fake_frames = vec![Vec::new(); raw_frames.len()];
+        let mut strip_with_len = strip;
+        std::mem::swap(&mut strip_with_len.frames, &mut fake_frames);
+        let (timeline, st) = compute_combined_timeline(&[&strip_with_len]);
+        step_ticks = st;
+        let mut idx_to_path: HashMap<usize, String> = HashMap::new();
+        for step in timeline {
+            let fidx = step[0].min(max_idx);
+            let p = if let Some(existing) = idx_to_path.get(&fidx) {
+                existing.clone()
+            } else {
+                let np = push_image(&raw_frames[fidx])?;
+                idx_to_path.insert(fidx, np.clone());
+                np
+            };
+            frame_paths.push(p);
+        }
+    }
+
+    if frame_paths.len() <= 1 {
+        return None;
+    }
+
+    Some(Baked2dAnim {
+        frame_paths,
+        step_ticks,
+        frame_width: fw,
+        frame_height: fh,
+    })
+}
+
+fn blend_rgba_frames(a: &RgbaImage, b: &RgbaImage, t: f32) -> RgbaImage {
+    let (w, h) = a.dimensions();
+    let inv = 1.0 - t;
+    ImageBuffer::from_fn(w, h, |x, y| {
+        let pa = a.get_pixel(x, y);
+        let pb = b.get_pixel(x, y);
+        let r = (pa[0] as f32 * inv + pb[0] as f32 * t).round().clamp(0.0, 255.0) as u8;
+        let g = (pa[1] as f32 * inv + pb[1] as f32 * t).round().clamp(0.0, 255.0) as u8;
+        let bl = (pa[2] as f32 * inv + pb[2] as f32 * t).round().clamp(0.0, 255.0) as u8;
+        let al = (pa[3] as f32 * inv + pb[3] as f32 * t).round().clamp(0.0, 255.0) as u8;
+        Rgba([r, g, bl, al])
+    })
 }
 
 pub fn slice_frame0_png(bytes: &[u8], vfs: &PackVfs, tex_ref: &str) -> Option<Vec<u8>> {
@@ -969,5 +1275,28 @@ pub fn apply_tint_to_uv_rects(img: &mut RgbaImage, rects: &[[f32; 4]], rgb: [u8;
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod encode_bench {
+    use super::*;
+
+    #[test]
+    #[ignore]
+    fn png_encode_bench() {
+        // 1024x1024 pixel-art-like image: 64 colours in 8x8 blocks, a quarter transparent
+        let mut img = RgbaImage::new(1024, 1024);
+        for (x, y, p) in img.enumerate_pixels_mut() {
+            let c = (((x / 8) * 7 + (y / 8) * 13) % 64) as u8;
+            *p = if (x / 64 + y / 64) % 4 == 0 { Rgba([0, 0, 0, 0]) } else { Rgba([c * 4, 255 - c * 3, c * 2, 255]) };
+        }
+        let t = std::time::Instant::now();
+        let a = encode_truecolor_png(&img).unwrap();
+        let tc = t.elapsed();
+        let t = std::time::Instant::now();
+        let b = encode_indexed_png(&img).unwrap();
+        let ix = t.elapsed();
+        eprintln!("truecolor {:?} ({} B)   indexed {:?} ({} B)", tc, a.len(), ix, b.len());
     }
 }

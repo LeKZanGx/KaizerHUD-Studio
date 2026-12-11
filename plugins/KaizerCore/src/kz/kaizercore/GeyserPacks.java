@@ -9,8 +9,8 @@ import java.nio.file.Path;
  * join, without restarting Geyser. Geyser reads its packs folder only at start-up, so the file written there is
  * for later restarts; until then {@code SessionLoadResourcePacksEvent} swaps the old pack (same UUID) for the new one.
  *
- * Only {@link Impl} touches the Geyser API (Geyser-Spigot on this server). With Geyser on a proxy, or none,
- * {@link #available()} is false and the published pack must be copied to the proxy by hand.
+ * Only {@link Impl} touches the Geyser API (Geyser-Spigot on this server). With Geyser on a Velocity proxy the
+ * pack goes to KaizerProxy over {@link ProxyLink}, which hands it out there the same way.
  */
 final class GeyserPacks {
 
@@ -78,7 +78,11 @@ final class GeyserPacks {
     /** Another pack (the HUD) handed out the same way, under its own name */
     static boolean use(KaizerCorePlugin plugin, String name, Path mcpack) {
         PACKS.put(name, mcpack);
-        if (!available()) return false;
+        if (!available()) {
+            // Geyser on the proxy: KaizerProxy hands the pack out there (it waits for KaizerProxy's hello)
+            ProxyLink link = ProxyLink.get();
+            return link != null && link.sendPack(name, mcpack);
+        }
         if (subscribed) return true;
         try {
             Impl.subscribe(plugin);

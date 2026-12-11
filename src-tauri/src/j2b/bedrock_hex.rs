@@ -14,7 +14,7 @@
 //! with extra perceptual weight on bright/pastel gradients and luminance-preserving CIELAB (`wL = 1.5`),
 //! eliminating muddy dark dips and banding along smooth gradients.
 
-use crate::j2b::atlas::encode_rgba_png;
+use crate::j2b::atlas::encode_rgba_pngs;
 use crate::j2b::vfs::PackVfs;
 use image::{GenericImageView, ImageBuffer, Rgba, RgbaImage};
 use indexmap::IndexMap;
@@ -101,11 +101,20 @@ const CANDIDATE_PAGES: &[(u8, &[(u32, u32)])] = &[
         (0x1FC2, 0x1FC4), (0x1FC6, 0x1FCC), (0x1FD0, 0x1FD3), (0x1FD6, 0x1FDB),
         (0x1FE0, 0x1FEC), (0x1FF2, 0x1FF4), (0x1FF6, 0x1FFC),
     ]),
+    (0x1E, &[(0x1E00, 0x1EFF)]),
+    (0x22, &[(0x2200, 0x22FF)]), // Mathematical Operators (256 clean narrow proportional LTR slots)
+    (0x23, &[(0x2300, 0x2319), (0x231C, 0x2328), (0x232B, 0x23E8)]), // Narrow Misc Technical (skips wide emojis)
     (0x24, &[(0x2400, 0x2426), (0x2440, 0x244A), (0x2460, 0x24FF)]),
+    (0xA4, &[(0xA4D0, 0xA4FF)]), // Lisu (48 clean narrow LTR; skips Yi Radicals A490..A4C6 which are Fullwidth)
     (0xA6, &[(0xA600, 0xA62B), (0xA640, 0xA66E), (0xA680, 0xA69D)]),
     (0xAB, &[
         (0xAB01, 0xAB06), (0xAB09, 0xAB0E), (0xAB11, 0xAB16), (0xAB20, 0xAB26),
-        (0xAB28, 0xAB2E), (0xAB30, 0xAB5A), (0xAB5C, 0xAB5F),
+        (0xAB28, 0xAB2E), (0xAB30, 0xAB5A), (0xAB5C, 0xAB5F), (0xAB70, 0xABBF),
+    ]),
+    (0x05, &[(0x0531, 0x0556), (0x0561, 0x0587)]), // Armenian only (skips Cyrillic Supp & Hebrew RTL)
+    (0x10, &[
+        // Georgian only (skips Myanmar 1000..109F which triggers complex shaping / wide spacing on Bedrock)
+        (0x10A0, 0x10C5), (0x10D0, 0x10FA),
     ]),
     // Tier 2: Strictly Lo/Nd/So LTR pages (auto-skipped if occupied in pack)
     (0x16, &[(0x1600, 0x167F), (0x1681, 0x169A), (0x16A0, 0x16EA)]),
@@ -132,7 +141,7 @@ const CANDIDATE_PAGES: &[(u8, &[(u32, u32)])] = &[
         (0x1C00, 0x1C23), (0x1C40, 0x1C49), (0x1C4D, 0x1C77), (0x1CE9, 0x1CEC),
         (0x1CEE, 0x1CF1), (0x1CF5, 0x1CF6),
     ]),
-    (0x2B, &[(0x2B00, 0x2B4C), (0x2B50, 0x2B59)]),
+    (0x2B, &[(0x2B00, 0x2B1A), (0x2B1D, 0x2B4C)]), // Skips wide emoji squares/stars 2B1B..2B1C, 2B50, 2B55
     (0x2C, &[
         (0x2C00, 0x2C2E), (0x2C30, 0x2C5E), (0x2C60, 0x2CE4), (0x2CEB, 0x2CEE),
         (0x2CF2, 0x2CF3),
@@ -151,24 +160,19 @@ const CANDIDATE_PAGES: &[(u8, &[(u32, u32)])] = &[
         (0xA800, 0xA801), (0xA803, 0xA805), (0xA807, 0xA80A), (0xA80C, 0xA822),
         (0xA840, 0xA873), (0xA882, 0xA8B3), (0xA8D0, 0xA8D9), (0xA8F2, 0xA8F7),
     ]),
+    // Skips Hangul Jamo Extended-A (A960..A97F = Fullwidth) & Myanmar Extended-B (A9E0..A9FE)
     (0xA9, &[
-        (0xA900, 0xA925), (0xA930, 0xA946), (0xA960, 0xA97C), (0xA984, 0xA9B2),
-        (0xA9D0, 0xA9D9), (0xA9E0, 0xA9E4), (0xA9E7, 0xA9FE),
+        (0xA900, 0xA925), (0xA930, 0xA946), (0xA984, 0xA9B2),
+        (0xA9D0, 0xA9D9),
     ]),
+    // Skips Myanmar Extended-A (AA60..AA7F)
     (0xAA, &[
         (0xAA00, 0xAA28), (0xAA40, 0xAA42), (0xAA44, 0xAA4B), (0xAA50, 0xAA59),
-        (0xAA60, 0xAA6F), (0xAA71, 0xAA76), (0xAA7A, 0xAA7A), (0xAA7E, 0xAAAF),
-        (0xAAB1, 0xAAB1), (0xAAB5, 0xAAB6), (0xAAB9, 0xAABD), (0xAAC0, 0xAAC0),
-        (0xAAC2, 0xAAC2), (0xAADB, 0xAADC), (0xAAE0, 0xAAEA), (0xAAF2, 0xAAF2),
+        (0xAA80, 0xAAAF), (0xAAB1, 0xAAB1), (0xAAB5, 0xAAB6), (0xAAB9, 0xAABD),
+        (0xAAC0, 0xAAC0), (0xAAC2, 0xAAC2), (0xAADB, 0xAADC), (0xAAE0, 0xAAEA),
+        (0xAAF2, 0xAAF2),
     ]),
-    // Tier 3: Additional clean LTR script pages (boosts Core ASCII up to 64 base colors / ~1,380+ shades!)
-    (0x05, &[(0x0531, 0x0556), (0x0561, 0x0587)]), // Armenian only (skips Cyrillic Supp & Hebrew RTL)
-    (0x10, &[
-        (0x1000, 0x102A), (0x103F, 0x1055), (0x105A, 0x105D), (0x1061, 0x1061),
-        (0x1065, 0x1066), (0x106E, 0x1070), (0x1075, 0x1081), (0x1090, 0x1099),
-        (0x10A0, 0x10C5), (0x10D0, 0x10FA),
-    ]),
-    (0x1E, &[(0x1E00, 0x1EFF)]),
+    // Tier 3: Additional clean LTR Indic fallback pages (only used when many Tier 1/2 pages are occupied)
     (0x09, &[
         (0x0904, 0x0939), (0x0958, 0x0961), (0x0966, 0x096F), (0x0985, 0x098C),
         (0x098F, 0x0990), (0x0993, 0x09A8), (0x09AA, 0x09B0), (0x09B2, 0x09B2),
@@ -323,7 +327,7 @@ pub fn inject_bedrock_hex(
         ));
     }
 
-    // 3. Compute dynamic 3-tier base-color budgets that fit cleanly into `avail` slots
+    // 3. Compute dynamic 3-tier base-color budgets that fit cleanly into `avail`
     let (core_bases, smallcaps_bases, symbols_bases) = compute_tier_budgets(
         avail,
         core_chars.len(),
@@ -333,7 +337,19 @@ pub fn inject_bedrock_hex(
     let max_bases = core_bases.max(smallcaps_bases).max(symbols_bases);
 
     // 4. Optimize `max_bases` High-Key Bright-Shell base colors in luminance-weighted CIELAB
-    let (base_colors, unique_shades) = build_optimal_base_colors(max_bases);
+    // Pure function of `max_bases` and slow (greedy search): computed once per app run
+    static BASES: std::sync::Mutex<Option<(usize, (Vec<[u8; 3]>, usize))>> = std::sync::Mutex::new(None);
+    let (base_colors, unique_shades) = {
+        let mut memo = BASES.lock().unwrap_or_else(|e| e.into_inner());
+        match memo.as_ref() {
+            Some((n, r)) if *n == max_bases => r.clone(),
+            _ => {
+                let r = build_optimal_base_colors(max_bases);
+                *memo = Some((max_bases, r.clone()));
+                r
+            }
+        }
+    };
 
     // 5. Load base 8x8 glyph masks (native vanilla 128x128 sheet resolution — prevents Bedrock MCPE-184059
     //    RGB channel-splitting bug when downscaling 256x256 sheets at GUI Scale 1x / windowed mode, and uses 4x less VRAM)
@@ -446,11 +462,34 @@ pub fn inject_bedrock_hex(
         }));
     }
 
-    let mut used_pages: Vec<String> = Vec::with_capacity(page_sheets.len());
-    for (page, sheet) in &page_sheets {
-        let key = format!("font/glyph_{:02X}.png", page);
-        if let Some(png) = encode_rgba_png(sheet) {
-            rp_entries.insert(key, png);
+    // A BedrockHex sheet replaces Bedrock's whole native page, so the source characters that live on one of those
+    // pages (small caps ꜰ U+A730 / ꜱ U+A731 on page A7; their slots are kept free) are drawn back untinted.
+    // Seen in game: plain white "ꜰʀᴏᴢᴇɴ" showed as "ROZEN" and "ᴘʀᴇᴅᴀᴛᴏʀ'ꜱ" lost its S.
+    for (&ch, mask) in &mask_cache {
+        let cp = ch as u32;
+        if cp > 0xFFFF {
+            continue;
+        }
+        if let Some(sheet) = page_sheets.get_mut(&(((cp >> 8) & 0xFF) as u8)) {
+            let local = cp & 0xFF;
+            let (dst_x, dst_y) = ((local & 0x0F) * 8, ((local >> 4) & 0x0F) * 8);
+            for y in 0..8u32 {
+                for x in 0..8u32 {
+                    let px = *mask.get_pixel(x, y);
+                    if px[3] > 0 {
+                        sheet.put_pixel(dst_x + x, dst_y + y, px);
+                    }
+                }
+            }
+        }
+    }
+
+    let sheets_added = page_sheets.len();
+    let mut used_pages: Vec<String> = Vec::with_capacity(sheets_added);
+    let (pages, sheets): (Vec<u8>, Vec<RgbaImage>) = page_sheets.into_iter().unzip();
+    for (page, png) in pages.iter().zip(encode_rgba_pngs(&sheets)) {
+        if let Some(png) = png {
+            rp_entries.insert(format!("font/glyph_{:02X}.png", page), png);
             used_pages.push(format!("{:02X}", page));
         }
     }
@@ -478,7 +517,7 @@ pub fn inject_bedrock_hex(
 
     Ok(BedrockHexResult {
         manifest_json,
-        sheets_added: page_sheets.len(),
+        sheets_added,
         base_colors_count: core_bases,
         unique_shades,
         mapped_chars_count: total_mapped_chars,
@@ -650,30 +689,50 @@ fn build_optimal_base_colors(target_count: usize) -> (Vec<[u8; 3]>, usize) {
         update_best(&mut best_dist_sq, &sample_labs, &cand_labs[white_idx]);
     }
 
+    let gain_of = |pls: &[[f32; 3]; 26], best_dist_sq: &[f32]| -> f32 {
+        let mut gain = 0.0f32;
+        for (si, &(sl, weight)) in sample_labs.iter().enumerate() {
+            let cur = best_dist_sq[si];
+            let mut m = cur;
+            for pl in pls {
+                let dl = sl[0] - pl[0];
+                let da = sl[1] - pl[1];
+                let db = sl[2] - pl[2];
+                let d = dl * dl + da * da + db * db;
+                if d < m {
+                    m = d;
+                }
+            }
+            gain += (cur - m) * weight;
+        }
+        gain
+    };
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16);
+    let chunk = cand_labs.len().div_ceil(threads);
+
     while chosen.len() < target_count {
+        // Every candidate's gain is computed exactly as before (just on all cores); the pick below keeps the
+        // sequential rule (first strictly larger gain wins), so the chosen colours are identical.
+        let gains: Vec<f32> = std::thread::scope(|s| {
+            let handles: Vec<_> = cand_labs
+                .chunks(chunk)
+                .enumerate()
+                .map(|(k, part)| {
+                    let (used_cand, best_dist_sq, gain_of) = (&used_cand, &best_dist_sq, &gain_of);
+                    s.spawn(move || {
+                        part.iter()
+                            .enumerate()
+                            .map(|(j, pls)| if used_cand[k * chunk + j] { f32::NAN } else { gain_of(pls, best_dist_sq) })
+                            .collect::<Vec<f32>>()
+                    })
+                })
+                .collect();
+            handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+        });
         let mut best_idx = None;
         let mut best_gain = -1.0f32;
-
-        for (ci, pls) in cand_labs.iter().enumerate() {
-            if used_cand[ci] {
-                continue;
-            }
-            let mut gain = 0.0f32;
-            for (si, &(sl, weight)) in sample_labs.iter().enumerate() {
-                let cur = best_dist_sq[si];
-                let mut m = cur;
-                for pl in pls {
-                    let dl = sl[0] - pl[0];
-                    let da = sl[1] - pl[1];
-                    let db = sl[2] - pl[2];
-                    let d = dl * dl + da * da + db * db;
-                    if d < m {
-                        m = d;
-                    }
-                }
-                gain += (cur - m) * weight;
-            }
-            if gain > best_gain {
+        for (ci, &gain) in gains.iter().enumerate() {
+            if !used_cand[ci] && gain > best_gain {
                 best_gain = gain;
                 best_idx = Some(ci);
             }
@@ -788,5 +847,27 @@ mod tests {
         assert!(res.unique_shades >= 1300, "expected >=1300 unique shades, got {}", res.unique_shades);
         let sheet14 = image::load_from_memory(rp.get("font/glyph_14.png").unwrap()).unwrap();
         assert_eq!(sheet14.dimensions(), (128, 128), "BedrockHex sheets must be native 128x128");
+        // Verify no Hangul Jamo Extended-A (A960..A97F) or Myanmar (1000..109F) slots are allocated
+        for tier in res.manifest_json["tiers"].as_array().unwrap() {
+            for r in tier["ranges"].as_array().unwrap() {
+                let s = r[0].as_u64().unwrap() as u32;
+                let e = r[1].as_u64().unwrap() as u32;
+                assert!(e < 0xA960 || s > 0xA97F, "must not allocate Hangul Jamo Fullwidth {:X}..{:X}", s, e);
+                assert!(e < 0x1000 || s > 0x109F, "must not allocate Myanmar {:X}..{:X}", s, e);
+            }
+        }
+    }
+
+    #[test]
+    fn native_small_caps_on_a_replaced_page_are_drawn_back() {
+        let mut rp = IndexMap::new();
+        inject_bedrock_hex(&mut rp, None, &BTreeSet::new()).expect("bedrock_hex failed");
+        let a7 = image::load_from_memory(rp.get("font/glyph_A7.png").expect("page A7 is used")).unwrap().to_rgba8();
+        for cp in [0xA730u32, 0xA731] {
+            let local = cp & 0xFF;
+            let (x0, y0) = ((local & 0x0F) * 8, ((local >> 4) & 0x0F) * 8);
+            let lit = (0..8).flat_map(|y| (0..8).map(move |x| (x, y))).filter(|&(x, y)| a7.get_pixel(x0 + x, y0 + y)[3] > 0).count();
+            assert!(lit > 4, "U+{:04X} must keep a visible glyph on the replaced page", cp);
+        }
     }
 }

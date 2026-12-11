@@ -14,7 +14,8 @@ Design mouse-driven menus once in **GUI Studio** (`ui/gui.html`) and export for 
 - **Bedrock (`ui/server_form.json`):** Sends a Geyser/Floodgate `SimpleForm` whose custom pack redraws the form with full mouse & touch layout, flip-book animations, and `paper_doll_renderer` / `gesture_x` turning.
 
 - **Key Files:** `ui/gui.html`, `ui/css/guistudio.css`, `ui/js/guistudio/gs_*.js` (`model`, `editor`, `export`, `motion`, `assets`, `iconsets`, `templates`, `template_dialog`, `items`, `mcrender`, `shell`), `ui/js/workspace_switch.js`, and `src-tauri/src/guistudio.rs` (projects stored separately in `gui_projects/`).
-- **Export Bundle:** Outputs `plugins/KaizerUI/menus/<id>.yml`, `plugins/KaizerUI/studio.yml`, `plugins/Geyser-Spigot/packs/KaizerUI_<ns>.mcpack`, Java resource pack (ItemsAdder / Nexo / Oraxen / standalone zip), and `README_KaizerCore.txt`.
+- **Export Bundle:** Outputs `plugins/KaizerCore/gui/<ns>/menus/<id>.yml`, `plugins/KaizerCore/gui/<ns>/studio.yml` (one folder per GUI set), `plugins/Geyser-Spigot/packs/KaizerUI_<ns>.mcpack`, Java resource pack (ItemsAdder / Nexo / Oraxen / CraftEngine / standalone zip), and `README_KaizerCore.txt`.
+- **Several GUI sets:** the **+** in the tab bar opens a new set (own menus, namespace and Bedrock form slot). Export "All open tabs together" makes one zip with ONE Bedrock pack for every set; "Only this tab" makes the set's own pack. Each set fills its own slot of the shared router (16 slots), so separately installed GUI packs work side by side.
 
 ---
 
@@ -120,12 +121,17 @@ Design mouse-driven menus once in **GUI Studio** (`ui/gui.html`) and export for 
 ## 3. Export (ไฟล์ zip เดียว)
 
 ```
-plugins/KaizerUI/menus/<id>.yml
-plugins/KaizerUI/studio.yml
+plugins/KaizerCore/gui/<ns>/menus/<id>.yml           ← หนึ่งโฟลเดอร์ต่อชุด GUI (KaizerCore 1.0.9+)
+plugins/KaizerCore/gui/<ns>/studio.yml               ← font / cursor / กล้อง / เสียง ของชุดนี้
 plugins/Geyser-Spigot/packs/KaizerUI_<ns>.mcpack     ← Bedrock pack (zip ซ้อน)
 plugins/ItemsAdder/contents/<ns>_gui/resourcepack/   ← Java pack (ค่าเริ่มต้น ItemsAdder)
 README_KaizerCore.txt
 ```
+- **หลายชุด GUI (แท็บ):** กด **+** ที่แถบแท็บ = ชุดใหม่ (โปรเจกต์ใหม่, namespace ใหม่, form slot ใหม่ — ไม่ซ้ำกับแท็บอื่น) แท็บที่บันทึกแล้วจะเปิดกลับมาเองรอบหน้า (`localStorage kz_gui_open_tabs`)
+  - Export → **"ทุกแท็บที่เปิดอยู่รวมกัน"** (`GS.Export.buildBundle`): zip เดียว, โฟลเดอร์ `gui/<ns>/` ของทุกชุด, Java pack แยกตาม namespace (หรือ zip เดียวถ้าเลือก Separate .zip), **Bedrock pack ไฟล์เดียว** `KaizerUI_<ns1>+<ns2>….mcpack` (router รวมกัน ทุกชุดอยู่ slot ของตัวเอง, `_ui_defs.json` รวมกัน, UUID คงที่จากรายชื่อ namespace) — ถ้าเคยลง `KaizerUI_<ns>.mcpack` แยกไว้ให้ลบออก
+  - **"เฉพาะแท็บนี้"**: pack ของชุดนั้นอย่างเดียว ยังใช้ร่วมกับ pack ของชุดอื่นได้ (เพราะ slot ไม่ซ้ำ)
+  - `bundleProblems()` กัน namespace ซ้ำ / slot ซ้ำ
+- **KaizerCore:** อ่านทุกโฟลเดอร์ `gui/<ns>/` ที่มี `studio.yml` เป็นหนึ่งชุด (`MenuDef.set` / `studioOf(menu)`) + แบบเก่า `gui/studio.yml` + `gui/menus/` (ข้ามถ้ามีโฟลเดอร์ชุดที่ namespace เดียวกัน) · `/kcore open <id>` หรือ `<ns>:<id>` · `open:` / back / next / prev หาในชุดเดียวกันก่อน · เปิดเมนูของอีกชุด = session ใหม่ (font/cursor ของชุดนั้น)
 - **ปลายทางของ Java pack** เลือกในหน้าต่าง Export และเก็บไว้ใน `settings.packHost` ใช้โฟลเดอร์เดียวกับ Java HUD export (`JAVA_HUD_EXPORT.md`)
 
 | packHost | ที่วางไฟล์ | หลังวาง |
@@ -147,10 +153,15 @@ README_KaizerCore.txt
 - `pack.mcmeta`: `pack_format 34` + `supported_formats 34–1000` + `min_format/max_format` (รองรับ 1.21 ถึง 26.x)
 
 ### 3.2 Bedrock pack (`ui/server_form.json`)
-- แทน `main_screen_content` → `server_form_factory.control_ids.long_form = @server_form.<ns>_long_form`
-- `<ns>_long_form` มีลูกสองแบบ:
-  - **form ปกติของเกม:** แสดงเมื่อ title **ไม่มี** `kz:<ns>:`
-  - **`<ns>_menu_<id>`:** หนึ่งตัวต่อเมนู แสดงเมื่อ title มี `kz:<ns>:<id>|`
+- ใช้ **ตัวจัดเส้นทางฟอร์มร่วม (shared form router)** ชุดเดียวกับ pack ของ Dialogue Studio ทุกตัวอักษร (`sharedFormRouter()` ใน `gs_export.js` = `src-tauri/src/kz_form_router.json`, มี test เทียบกันใน `tests/studio_export.test.mjs`) เพื่อให้ pack ของ GUI + DLG (+ HUD) ลงเซิร์ฟเดียวกันได้ ไม่ว่า Geyser จะเรียง pack ไหนไว้บนสุด
+  - `main_screen_content` → `server_form_factory.control_ids.long_form = @server_form.kz_form_router`
+  - `kz_form_router` มีลูก 18 ตัว:
+    - **`kz_form_vanilla`** — form ปกติของเกม แสดงเมื่อ title **ไม่มี** `kz:` และ **ไม่มี** `kzdlg|`
+    - **`kz_gui_forms`, `kz_gui_forms_1` … `kz_gui_forms_15`** — 16 slot ของ GUI Studio แต่ละชุด (namespace) ใช้ slot ของตัวเอง (`settings.bedrockFormSlot`, ไม่ตั้ง = hash ของ namespace % 16, เลือกได้ในหน้า Export) ใน slot มีหนึ่งตัวต่อเมนู (`<ns>_show_<id>`) แสดงเมื่อ title มี `kz:<ns>:<id>|` slot อื่นเป็น stub → ลง pack GUI หลายไฟล์พร้อมกันได้
+    - **`kz_dlg_forms`** — branch ของ Dialogue Studio (หน้าต่าง choice, title `kzdlg|`)
+  - pack ที่ไม่มี branch ไหน จะเขียน branch นั้นเป็น **stub** (`type` + `size` เท่านั้น ค่าเดียวกับตัวจริง) Bedrock รวม pack ทีละ property เลย stub ที่อยู่บนกว่าไม่ลบ `controls` ของตัวจริง
+  - ⚠️ pack ที่ export จาก v1.1.8 หรือเก่ากว่า GUI และ DLG ต่างคนต่างแทน `main_screen_content` ทั้งตัว → ใช้ได้แค่ pack ที่อยู่บนสุด ต้อง **export pack ของ GUI และ DLG ใหม่ทั้งคู่** ถึงจะใช้ร่วมกันได้
+  - validator (`validateBedrockUi`) แจ้ง error ถ้า router ไม่ตรงกับตัวร่วม หรือไม่มี branch ทั้งสอง
 - **slot ของ form:** ปุ่ม (ตามลำดับ) แล้วต่อด้วยข้อความ (ตามลำดับ)
   - ตรงกับ `bedrock-slot` ใน yml
   - ปลั๊กอินใส่ marker `kzs<NN>|` นำหน้าข้อความของทุกปุ่มใน form
