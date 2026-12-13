@@ -15,6 +15,8 @@
 - **Dialogues** (LuxDialogues) → `KaizerCore/dialogues/*.yml` + `KaizerDialogue_kzdlg.mcpack`
 - **HUDs** (BetterHud, MythicHUD, HappyHUD) → `KaizerCore/hud/hud.yml` + `custom_hud.mcpack`
 
+**Requires:** `KaizerCore`, `Geyser 2.12+`, and **`Floodgate`** (on Velocity networks: install `Floodgate-Velocity` + `KaizerProxy` on Velocity, set `send-floodgate-data: true` in Velocity's `plugins/floodgate/config.yml`, and copy `plugins/floodgate/key.pem` to `Floodgate-Spigot` on every Backend).
+
 ### Build & Test from Source
 ```powershell
 cd plugins/KaizerConverter
@@ -32,5 +34,7 @@ mvn -B clean test package
 - **Chest GUI, Tooltip, Emoji Font และ BedrockHex V2** → จัดตำแหน่ง GUI อัตโนมัติ + สร้าง `bedrockhex.json`
 - **บทสนทนา** (LuxDialogues) → `KaizerCore/dialogues/*.yml` + `KaizerDialogue_kzdlg.mcpack`
 - **HUD** (BetterHud, MythicHUD, HappyHUD) → `KaizerCore/hud/hud.yml` + `custom_hud.mcpack`
+
+**ปลั๊กอินที่ต้องมีคู่กัน:** `KaizerCore`, `Geyser 2.12+` และ **`Floodgate`** (ถ้าใช้ Velocity: ลง `Floodgate-Velocity` + `KaizerProxy` บน Velocity, ตั้ง `send-floodgate-data: true` ใน `plugins/floodgate/config.yml` บน Velocity, และก๊อปปี้ `plugins/floodgate/key.pem` ไปวางให้ตรงกันที่ `Floodgate-Spigot` บน Backend)
 
 อ่านคู่มือเต็ม (วิธีติดตั้งแบบเซิร์ฟเดี่ยว / Velocity และคำสั่งทั้งหมด) ได้ที่ **[docs/KAIZER_CONVERTER.md](../../docs/KAIZER_CONVERTER.md)**

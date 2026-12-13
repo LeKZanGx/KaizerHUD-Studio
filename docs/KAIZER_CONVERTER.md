@@ -29,21 +29,32 @@ It scans your server's `plugins/` folder, detects what you already have installe
 - **Custom Blocks & Furniture**: Cross crops/flowers, full multi-face blocks, custom 3D blocks, `kaizer:item_display` furniture, plus built-in **Vanilla Block Geometry Templates** (`anvil`, `trapdoor`, `door`, `stairs`, `slab`, `fence`, `wall`, `button`, `pressure_plate`, `cactus`, `glazed_terracotta`, `torch`, `lantern`) with matched unrotated `selection_box` & `collision_box`.
 - **SHA-256 Incremental Caching**: Unchanged modules are automatically skipped (`plugins/KaizerConverter/cache.json`); run `/kconvert force` to rebuild everything.
 
+### Requirements
+- **Required on Backend (Paper / Purpur / Folia `1.21.x–26.x`, Java 21+):** `KaizerCore`, `KaizerConverter`, **`Floodgate`** *(required so `KaizerCore` can detect Bedrock players for HUD, Dialogues, Tooltips, Elytra, Models, and BedrockHex)*, and `Geyser 2.12+` *(either local `Geyser-Spigot` or on Velocity)*.
+- **Recommended on Backend:** `PacketEvents 2.14+` and `PlaceholderAPI`.
+- **On Velocity Proxy (if using Geyser-Velocity):** `Geyser-Velocity`, **`Floodgate-Velocity`** *(copy `plugins/floodgate/key.pem` to every backend's `plugins/floodgate/key.pem`!)*, `KaizerProxy`, and `KaizerExtension`.
+
 ### Installation
 
 #### Option A — Single Server (Paper / Purpur / Folia with Geyser-Spigot)
-1. Install `KaizerCore-*.jar` and `KaizerConverter-*.jar` in `plugins/`.
+1. Install `Geyser-Spigot`, **`Floodgate-Spigot`**, `KaizerCore-*.jar`, and `KaizerConverter-*.jar` in `plugins/`.
 2. *(Recommended for 3D furniture / BetterModel / ModelEngine / Custom Elytra)* Install `KaizerExtension-*.jar` in `plugins/Geyser-Spigot/extensions/`.
 3. Start the server and run **`/kconvert`** in console or in-game.
 4. `KaizerConverter` writes the converted `.mcpack` and `custom_mappings/*.json` files straight into `plugins/Geyser-Spigot/` and reloads `KaizerCore`.
 5. **Restart the server once** so Geyser loads the new `.mcpack` and `custom_mappings`.
 
 #### Option B — Velocity Proxy Network (Paper Backend + Geyser-Velocity)
-1. On **Backend (Paper/Purpur/Folia)**: install `KaizerCore-*.jar` + `KaizerConverter-*.jar` in `plugins/`.
-2. On **Velocity Proxy**: install upgraded **`KaizerProxy-*.jar`** in `plugins/` alongside `Geyser-Velocity`, and `KaizerExtension-*.jar` in `plugins/Geyser-Velocity/extensions/`.
-3. Start both servers, join with any player (or keep a player online so the Velocity plugin messaging channel is active), and run **`/kconvert`** on the backend.
-4. `KaizerConverter` automatically streams `kaizerj2b.mcpack`, `custom_hud.mcpack`, `KaizerDialogue_kzdlg.mcpack`, `geyser_item_mappings.json`, and `geyser_block_mappings.json` directly into `Geyser-Velocity` via `KaizerProxy`.
-5. **Restart Velocity once** so `Geyser-Velocity` loads the updated packs and mappings.
+1. On **Backend (Paper/Purpur/Folia)**: install **`Floodgate-Spigot`**, `KaizerCore-*.jar`, and `KaizerConverter-*.jar` in `plugins/`.
+2. On **Velocity Proxy**: install `Geyser-Velocity`, **`Floodgate-Velocity`**, and upgraded **`KaizerProxy-*.jar`** in `plugins/`, plus `KaizerExtension-*.jar` in `plugins/Geyser-Velocity/extensions/`.
+3. **Configure Floodgate (Required!):**
+   - On **Velocity**, open `plugins/floodgate/config.yml` and set:
+     ```yaml
+     send-floodgate-data: true
+     ```
+   - Copy **`plugins/floodgate/key.pem`** from **Velocity** into **`plugins/floodgate/key.pem`** on every backend server (replace the backend's auto-generated `key.pem` so they share the exact same key).
+4. Start both servers, join with any player (or keep a player online so the Velocity plugin messaging channel is active), and run **`/kconvert`** on the backend.
+5. `KaizerConverter` automatically streams `kaizerj2b.mcpack`, `custom_hud.mcpack`, `KaizerDialogue_kzdlg.mcpack`, `geyser_item_mappings.json`, and `geyser_block_mappings.json` directly into `Geyser-Velocity` via `KaizerProxy`.
+6. **Restart Velocity once** so `Geyser-Velocity` loads the updated packs and mappings.
 
 ### Commands & Permissions
 
@@ -85,21 +96,32 @@ Permission: `kaizerconverter.admin` (default: OP)
 - **บล็อค Custom และเฟอร์นิเจอร์:** บล็อคดอกไม้/พืช, บล็อคหลายหน้า, บล็อค 3D, เฟอร์นิเจอร์ `item_display`, พร้อมทรงบล็อค Vanilla 3D (`anvil`, `trapdoor`, `door`, `stairs`, `slab`, `fence`, `cactus`, `glazed_terracotta` ฯลฯ) และกรอบ `selection_box` / `collision_box` ตรงบานทุกทิศ
 - **แคช SHA-256 อัจฉริยะ:** ถ้าไฟล์เดิมไม่เปลี่ยนจะข้ามให้อัตโนมัติ (ใช้ `/kconvert force` เพื่อบังคับแปลงใหม่ทั้งหมด)
 
+### ปลั๊กอินที่ต้องมี (Requirements)
+- **ฝั่งเซิร์ฟหลัก (Paper / Purpur / Folia `1.21.x–26.x`, Java 21+):** `KaizerCore`, `KaizerConverter`, **`Floodgate`** *(จำเป็นมาก เพื่อให้ `KaizerCore` รู้ว่าใครคือผู้เล่น Bedrock สำหรับแสดง HUD, บทสนทนา, Tooltip, ปีก Elytra, โมเดล 3D และสี BedrockHex)* และ `Geyser 2.12+` *(รันบนเซิร์ฟเดี่ยวหรือบน Velocity ก็ได้)*
+- **แนะนำให้ลงเพิ่มฝั่งเซิร์ฟหลัก:** `PacketEvents 2.14+` และ `PlaceholderAPI`
+- **ฝั่ง Velocity (กรณีใช้ Geyser-Velocity):** `Geyser-Velocity`, **`Floodgate-Velocity`** *(อย่าลืมก๊อปปี้ไฟล์ `plugins/floodgate/key.pem` จาก Velocity ไปวางใน `plugins/floodgate/key.pem` ของเซิร์ฟ Backend ด้วย!)*, `KaizerProxy` และ `KaizerExtension`
+
 ### วิธีติดตั้ง
 
 #### แบบที่ 1 — เซิร์ฟเวอร์เดี่ยว (Paper / Purpur / Folia + Geyser-Spigot)
-1. วาง `KaizerCore-*.jar` และ `KaizerConverter-*.jar` ในโฟลเดอร์ `plugins/`
+1. วาง `Geyser-Spigot`, **`Floodgate-Spigot`**, `KaizerCore-*.jar` และ `KaizerConverter-*.jar` ในโฟลเดอร์ `plugins/`
 2. *(แนะนำสำหรับเฟอร์นิเจอร์ / BetterModel / ModelEngine / Custom Elytra)* วาง `KaizerExtension-*.jar` ใน `plugins/Geyser-Spigot/extensions/`
 3. เปิดเซิร์ฟเวอร์แล้วพิมพ์ **`/kconvert`**
 4. ปลั๊กอินจะส่ง `.mcpack` และ `custom_mappings/*.json` เข้า `plugins/Geyser-Spigot/` และรีโหลด `KaizerCore` ให้อัตโนมัติ
 5. **รีสตาร์ทเซิร์ฟเวอร์ 1 รอบ** เพื่อให้ Geyser โหลดแพ็กใหม่
 
 #### แบบที่ 2 — เซิร์ฟเวอร์ Velocity (Backend Paper + Geyser-Velocity)
-1. **ฝั่ง Backend (Paper/Purpur/Folia):** วาง `KaizerCore-*.jar` + `KaizerConverter-*.jar` ใน `plugins/`
-2. **ฝั่ง Velocity:** วาง **`KaizerProxy-*.jar`** (เวอร์ชันอัปเกรด) ใน `plugins/` คู่กับ `Geyser-Velocity` และวาง `KaizerExtension-*.jar` ใน `plugins/Geyser-Velocity/extensions/`
-3. เปิดเซิร์ฟทั้งคู่ (ต้องมีผู้เล่นออนไลน์อยู่ 1 คนเพื่อให้ช่องส่งข้อมูล Velocity ทำงาน) แล้วพิมพ์ **`/kconvert`** ฝั่ง Backend
-4. `KaizerConverter` จะสตรีมไฟล์ `.mcpack` และ `geyser_*_mappings.json` ส่งเข้า `Geyser-Velocity` ผ่าน `KaizerProxy` ให้อัตโนมัติ
-5. **รีสตาร์ทแค่ Velocity 1 รอบ** เพื่อให้ Geyser โหลดไฟล์ใหม่
+1. **ฝั่ง Backend (Paper/Purpur/Folia):** วาง **`Floodgate-Spigot`**, `KaizerCore-*.jar` และ `KaizerConverter-*.jar` ใน `plugins/`
+2. **ฝั่ง Velocity:** วาง `Geyser-Velocity`, **`Floodgate-Velocity`** และ **`KaizerProxy-*.jar`** (เวอร์ชันอัปเกรด) ใน `plugins/` และวาง `KaizerExtension-*.jar` ใน `plugins/Geyser-Velocity/extensions/`
+3. **ตั้งค่า Floodgate (สำคัญมาก!):**
+   - บน **Velocity** เปิดไฟล์ `plugins/floodgate/config.yml` แล้วตั้งค่าเป็น:
+     ```yaml
+     send-floodgate-data: true
+     ```
+   - ก๊อปปี้ไฟล์ **`plugins/floodgate/key.pem`** จากฝั่ง **Velocity** ไปวางทับที่ **`plugins/floodgate/key.pem`** บนทุกเซิร์ฟ Backend ให้ตรงกัน (แทนที่ไฟล์เดิมที่เซิร์ฟสร้างเอง) เพื่อให้ Floodgate ตรวจจับผู้เล่น Bedrock ได้
+4. เปิดเซิร์ฟทั้งคู่ (ต้องมีผู้เล่นออนไลน์อยู่ 1 คนเพื่อให้ช่องส่งข้อมูล Velocity ทำงาน) แล้วพิมพ์ **`/kconvert`** ฝั่ง Backend
+5. `KaizerConverter` จะสตรีมไฟล์ `.mcpack` และ `geyser_*_mappings.json` ส่งเข้า `Geyser-Velocity` ผ่าน `KaizerProxy` ให้อัตโนมัติ
+6. **รีสตาร์ทแค่ Velocity 1 รอบ** เพื่อให้ Geyser โหลดไฟล์ใหม่
 
 ### คำสั่งและสิทธิ์
 
