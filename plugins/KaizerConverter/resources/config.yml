@@ -1,0 +1,36 @@
+# ==============================================================================
+# KaizerConverter — Zero-PC Server-Side Auto Converter
+# Drop alongside KaizerCore.jar and run /kconvert on your server!
+# ==============================================================================
+
+# Automatically run an incremental hash-checked scan after server startup (seconds; 0 = manual /kconvert only)
+auto-scan-delay-seconds: 0
+
+# Output icon resolution for headless 2D/3D item rendering (32 = compact & crisp, 64 = high-res)
+icon-size: 32
+
+# Minimum free heap (MB) recommended before starting a conversion job (logs a warning if lower)
+min-free-heap-mb: 128
+
+# Extra Java resource pack .zip files or folders to include (relative to plugins/ or absolute paths)
+# You can also simply drop any .zip into plugins/KaizerConverter/input/
+extra-packs: []
+
+# Which modules to run during /kconvert (modules whose source plugins are not installed are skipped automatically)
+modules:
+  icons: true
+  j2b: true
+  models: true
+  dialogues: true
+  hud: true
+
+# Auto-delivery targets
+delivery:
+  # Copy generated .mcpack files into plugins/KaizerCore/packs/
+  kaizercore-packs: true
+  # Copy generated .mcpack + custom_mappings into plugins/Geyser-Spigot/ when present
+  geyser-spigot: true
+  # Push generated .mcpack files to Velocity Geyser through KaizerProxy (when linked)
+  kaizer-proxy: true
+  # Automatically reload KaizerCore custom icon index after conversion finishes
+  reload-kaizercore: true

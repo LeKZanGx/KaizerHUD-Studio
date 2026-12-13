@@ -10,7 +10,8 @@
 - **[USER_GUIDE.md](USER_GUIDE.md)** — Download releases, use HUD Studio / GUI Studio / Dialogue Studio / J2B Pack Converter, export server-ready zips, and install on your server.
 - **[DIALOGUE_STUDIO.md](DIALOGUE_STUDIO.md)** — Dialogue Studio (DLG): RPG NPC dialogues for Java + Bedrock, colored text, page Flow, the 4-line box, export for ItemsAdder / Nexo / Oraxen / CraftEngine, `/kcore dlg` commands and the `.yml` format.
 - **[J2B_PACK_CONVERTER.md](J2B_PACK_CONVERTER.md)** — Complete guide to converting Java resource packs (ItemsAdder, Nexo, Oraxen, CraftEngine, ModelEngine 4) to Bedrock & Geyser V2, including BedrockHex, Custom Elytra, Spears, Furniture & Holograms.
-- **[../plugins/README.md](../plugins/README.md)** — Setup, configuration, and commands for `KaizerCore` (`1.1.1+`), `KaizerProxy` (`1.0.0+`), and `KaizerExtension` (`1.0.3+`).
+- **[KAIZER_CONVERTER.md](KAIZER_CONVERTER.md)** — **Zero-PC Server-Side Auto-Converter (`/kconvert`)**: run directly on Paper/Purpur/Folia to convert Resource Packs, `.bbmodel` models, LuxDialogues, and BetterHud / MythicHUD / HappyHUD with zero GPU or external host.
+- **[../plugins/README.md](../plugins/README.md)** — Setup, configuration, and commands for `KaizerCore`, `KaizerConverter`, `KaizerProxy`, and `KaizerExtension`.
 
 ### 2. Developer & Technical Reference
 - **[ADDONS_AND_SKRIPT.md](ADDONS_AND_SKRIPT.md)** *(Upcoming in v1.2.2)* — Build hot-reloadable Java addons (`plugins/KaizerCore/addons/*.jar`) or Skript (`.sk`) integrations for Java & Bedrock menus.
@@ -20,7 +21,8 @@
 
 | Technical Spec | Topic |
 |---|---|
-| [ADDONS_AND_SKRIPT.md](ADDONS_AND_SKRIPT.md) | *(v1.2.2 Preview)* KaizerCore Addon System (`KaizerAddon`, `AddonManager`, `/kcore addons`) & isolated Skript softdepend bridge |
+| [KAIZER_CONVERTER.md](KAIZER_CONVERTER.md) | Zero-PC server-side plugin (`plugins/KaizerConverter/`): pure-Java headless 3D renderer, full J2B, `.bbmodel`, Chest GUIs, Tooltips, BedrockHex V2, LuxDialogues, and Universal HUD (BetterHud / MythicHUD / HappyHUD) |
+| [ADDONS_AND_SKRIPT.md](ADDONS_AND_SKRIPT.md) | KaizerCore Addon System (`KaizerAddon`, `AddonManager`, `/kcore addons`) & isolated Skript softdepend bridge |
 | [DIALOGUE_STUDIO.md](DIALOGUE_STUDIO.md) | Dialogue Studio (`ui/dialogue.html`, `src-tauri/src/dialogue.rs`) + KaizerCore runtime (`DialogueManager`, `DialogueText`): pages, colors, auto text parts, export targets, `.yml` format |
 | [J2B_PACK_CONVERTER.md](J2B_PACK_CONVERTER.md) | Java-to-Bedrock converter pipeline (`src-tauri/src/j2b/`), BedrockHex V2, ModelEngine 4 `.bbmodel`, Custom Elytra, Pure-RP Spears & Display Bridges |
 | [HUD_CHANNEL.md](HUD_CHANNEL.md) | Hidden Title data channel protocol (Multi-Bank HUD transport used by KaizerCore) |
@@ -39,7 +41,8 @@
 - **[USER_GUIDE.md](USER_GUIDE.md)** — วิธีโหลดไฟล์จาก Releases, ใช้งาน HUD Studio / GUI Studio / Dialogue Studio / J2B Pack Converter, Export และนำไปลงเซิร์ฟเวอร์
 - **[DIALOGUE_STUDIO.md](DIALOGUE_STUDIO.md)** — Dialogue Studio (DLG): บทสนทนา NPC แบบ RPG ทั้ง Java และ Bedrock, ข้อความสี, มุมมอง Flow, กล่อง 4 บรรทัด, export ให้ ItemsAdder / Nexo / Oraxen / CraftEngine, คำสั่ง `/kcore dlg` และรูปแบบไฟล์ `.yml`
 - **[J2B_PACK_CONVERTER.md](J2B_PACK_CONVERTER.md)** — คู่มือแปลงแพ็ก Java → Bedrock (ItemsAdder, Nexo, Oraxen, CraftEngine, ModelEngine 4) พร้อม BedrockHex, Custom Elytra, หอก 2D, เฟอร์นิเจอร์ และโฮโลแกรม
-- **[../plugins/README.md](../plugins/README.md)** — วิธีติดตั้ง ตั้งค่า และคำสั่งของปลั๊กอิน `KaizerCore` (`1.1.1+`), `KaizerProxy` (`1.0.0+`), และ `KaizerExtension` (`1.0.3+`)
+- **[KAIZER_CONVERTER.md](KAIZER_CONVERTER.md)** — **ปลั๊กอินแปลงไฟล์บนเซิร์ฟโดยตรง (`/kconvert` — ไม่ต้องใช้คอม)**: แปลง Resource Pack, `.bbmodel`, LuxDialogues และ BetterHud / MythicHUD / HappyHUD บนโฮสต์ได้ทันทีด้วย Pure Java
+- **[../plugins/README.md](../plugins/README.md)** — วิธีติดตั้ง ตั้งค่า และคำสั่งของปลั๊กอิน `KaizerCore`, `KaizerConverter`, `KaizerProxy`, และ `KaizerExtension`
 
 ### 2. คู่มือนักพัฒนาและเอกสารเทคนิค
 - **[ADDONS_AND_SKRIPT.md](ADDONS_AND_SKRIPT.md)** *(เตรียมปล่อยใน v1.2.2)* — คู่มือสร้าง Java Addon (`plugins/KaizerCore/addons/*.jar`) และเขียน Skript (`.sk`) เชื่อมเมนูทั้ง Java และ Bedrock
@@ -49,7 +52,8 @@
 
 | เอกสารสเปกเทคนิค | หัวข้อ |
 |---|---|
-| [ADDONS_AND_SKRIPT.md](ADDONS_AND_SKRIPT.md) | *(เตรียมปล่อย v1.2.2)* ระบบ KaizerCore Addon (`KaizerAddon`, `AddonManager`, `/kcore addons`) และการเชื่อมต่อ Skript แบบ `softdepend` |
+| [KAIZER_CONVERTER.md](KAIZER_CONVERTER.md) | ปลั๊กอิน Zero-PC (`plugins/KaizerConverter/`): เรนเดอร์ไอคอน 3D Pure Java, แปลง J2B เต็มรูปแบบ, `.bbmodel`, Chest GUI, Tooltip, BedrockHex V2, LuxDialogues และ Universal HUD (BetterHud / MythicHUD / HappyHUD) |
+| [ADDONS_AND_SKRIPT.md](ADDONS_AND_SKRIPT.md) | ระบบ KaizerCore Addon (`KaizerAddon`, `AddonManager`, `/kcore addons`) และการเชื่อมต่อ Skript แบบ `softdepend` |
 | [DIALOGUE_STUDIO.md](DIALOGUE_STUDIO.md) | Dialogue Studio (`ui/dialogue.html`, `src-tauri/src/dialogue.rs`) และระบบใน KaizerCore (`DialogueManager`, `DialogueText`): หน้า, สี, แบ่งข้อความยาวอัตโนมัติ, ปลายทาง export, รูปแบบ `.yml` |
 | [J2B_PACK_CONVERTER.md](J2B_PACK_CONVERTER.md) | ระบบแปลงแพ็ก Java → Bedrock (`src-tauri/src/j2b/`), BedrockHex V2, ModelEngine 4 `.bbmodel`, Custom Elytra, หอก 2D และ Display Bridge |
 | [HUD_CHANNEL.md](HUD_CHANNEL.md) | ช่องทางส่งข้อมูล HUD ผ่าน Title แบบ Multi-Bank ของ KaizerCore |

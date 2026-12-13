@@ -150,7 +150,10 @@ public final class KaizerProxy {
                 int off = in.readInt();
                 int len = in.readInt();
                 byte[] bytes = in.readNBytes(len);
-                packs.chunk(name, off, bytes);
+                if (packs.chunk(name, off, bytes)) {
+                    logger.info("Bedrock pack \"{}\" from {} saved: Bedrock players get it from their next join.",
+                            name, server.getServerInfo().getName());
+                }
             }
             case T_PACK_END -> {
                 String name = in.readUTF();

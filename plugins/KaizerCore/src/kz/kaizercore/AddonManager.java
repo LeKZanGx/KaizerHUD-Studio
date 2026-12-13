@@ -64,6 +64,12 @@ final class AddonManager {
         }
 
         @Override
+        public URL getResource(String name) {
+            URL own = findResource(name);
+            return own != null ? own : super.getResource(name);
+        }
+
+        @Override
         protected Class<?> findClass(String name) throws ClassNotFoundException {
             try {
                 return super.findClass(name);

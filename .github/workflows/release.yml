@@ -147,6 +147,20 @@ jobs:
             if [ "$attempt" -eq 3 ]; then exit 1; fi
             sleep 5
           done
+      - name: Build KaizerConverter
+        working-directory: plugins/KaizerConverter
+        run: |
+          printf '%s\n' '<settings><mirrors><mirror><id>google-maven-central</id><name>GCS Maven Central mirror</name><url>https://maven-central.storage-download.googleapis.com/maven2</url><mirrorOf>central</mirrorOf></mirror></mirrors></settings>' > /tmp/mvn-mirror.xml
+          for attempt in 1 2 3; do
+            find ~/.m2/repository -name '*.lastUpdated' -delete 2>/dev/null || true
+            if [ "$attempt" -eq 1 ]; then
+              mvn -B -U clean test package && break
+            else
+              mvn -B -U -s /tmp/mvn-mirror.xml clean test package && break
+            fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep 5
+          done
       - name: Build KaizerProxy
         working-directory: plugins/KaizerProxy
         run: |
@@ -179,6 +193,7 @@ jobs:
         run: |
           mkdir -p dist-plugins
           cp plugins/KaizerCore/target/KaizerCore-*.jar dist-plugins/
+          cp plugins/KaizerConverter/target/KaizerConverter-*.jar dist-plugins/
           cp plugins/KaizerProxy/target/KaizerProxy-*.jar dist-plugins/
           cp plugins/KaizerExtension/target/KaizerExtension-*.jar dist-plugins/
           rm -f dist-plugins/original-*.jar

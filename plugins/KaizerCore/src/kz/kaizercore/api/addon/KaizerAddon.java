@@ -98,6 +98,21 @@ public abstract class KaizerAddon {
         String norm = resourcePath.replace('\\', '/').replaceAll("^/+", "");
         Path target = dataFolder.resolve(norm);
         if (Files.exists(target)) return false;
+        if (jarPath != null && Files.isRegularFile(jarPath)) {
+            try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(jarPath.toFile())) {
+                var ze = zip.getEntry(norm);
+                if (ze != null && !ze.isDirectory()) {
+                    Files.createDirectories(target.getParent());
+                    try (InputStream in = zip.getInputStream(ze)) {
+                        Files.copy(in, target);
+                    }
+                    return true;
+                }
+            } catch (IOException e) {
+                logger.warning("Failed to save resource " + norm + ": " + e.getMessage());
+                return false;
+            }
+        }
         try (InputStream in = getClass().getClassLoader().getResourceAsStream(norm)) {
             if (in == null) return false;
             Files.createDirectories(target.getParent());

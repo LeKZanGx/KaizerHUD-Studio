@@ -2,6 +2,46 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## Unreleased (Upcoming `v1.2.3`)
+
+### English
+
+#### New Plugin — `KaizerConverter-1.0.0.jar` (Zero-PC Server-Side Auto-Converter)
+- **1-command server-side conversion (`/kconvert`)** for Paper / Purpur / Folia (`1.21.x–26.x`, Java 21+) — built for server owners without a PC (100% pure Java headless rendering, zero GPU, zero external host, SHA-256 incremental cache):
+  - **J2B Resource Packs & Headless 3D Icons**: auto-detects **CraftEngine**, **ItemsAdder**, **Nexo**, **Oraxen**, and drop-in `input/*.zip` packs → renders 2D/3D icons (`PureJavaIconRenderer`) and generates `kaizerj2b.mcpack`, `geyser_item_mappings.json`, and `geyser_block_mappings.json`.
+  - **Full Combat, Armor, Elytra, Block & Furniture Parity**: supports 1.21.4+ client items + `range_dispatch` CMD (MMOItems), multi-frame animated textures, Java-style tip-down 1st-person sword swing (`PlayerAnimationBundler`), 2D/3D custom Spears (`kaizer:spear_2d` + jab/charge/recoil), 2D armor, 3D wings, 2D/3D custom Elytras (with `minecraft:elytra` icons in chests/inventory + native gliding), `kaizer:item_display` furniture, and built-in **Vanilla Block Geometry Templates** (`anvil`, `trapdoor`, `door`, `stairs`, `slab`, `fence`, `wall`, `cactus`, `glazed_terracotta`, etc.) with matched unrotated `selection_box` & `collision_box`.
+  - **3D Entity Models (`.bbmodel`)**: compiles **BetterModel** & **ModelEngine 4** `.bbmodel` blueprints into single-entity Bedrock `kaizer_meg:*` models + `kaizer_models.json`.
+  - **Auto-Aligned Chest GUIs, Tooltips, Emoji Fonts & BedrockHex V2**: generates `ui/chest_screen.json`, `kaizer_tooltips.json` + `ui/ui_common.json`, emoji/icon font sheets, and `bedrockhex.json` + RGB font sheets.
+  - **NPC Dialogues**: converts **LuxDialogues** into `KaizerCore/dialogues/*.yml` + `KaizerDialogue_kzdlg.mcpack`.
+  - **Universal Multi-Plugin HUD Engine**: auto-detects and converts **BetterHud**, **MythicHUD**, and **HappyHUD** into `KaizerCore/hud/hud.yml` + `custom_hud.mcpack` (5 vanilla bars + unlimited custom RPG bars via `placeholder`/`listeners/*.yml`, 4 fill directions, flipbook bar strips, `scale:`, 6 condition operators, 9-slot custom hotbar, mobile inventory button, and live 3D player head).
+  - Full documentation added at `docs/KAIZER_CONVERTER.md` and `plugins/KaizerConverter/README.md`.
+
+#### Plugin & Studio Fixes
+- **`KaizerProxy` streaming upgrade (`PackStore.java`, `KaizerProxy.java`)**: supports chunked streaming of `geyserpack:*` `.mcpack` files and `custom_mappings/geyser_{item,block}_mappings.json` from `KaizerConverter` directly into `Geyser-Velocity`.
+- **Fixed (`KaizerCore` `BedrockElytraBridge`)**: raised PacketEvents listener priority to `HIGHEST` (runs after `BedrockHex`) and always embeds the 0-width marker in chest-slot lore so 3D gradient-named custom Elytras keep their custom armor-slot icon on Bedrock.
+- **Fixed (`KaizerCore` `AddonManager` & `KaizerAddon`)**: child-first `getResource()` and direct JAR resource extraction in `saveResource()` so standalone addons load their own bundled `config.yml` instead of `KaizerCore`'s.
+- **GUI Studio (`gs_mcrender.js`)**: added 3D Ender Dragon head rendering support in the icon previewer.
+
+### ภาษาไทย
+
+#### ปลั๊กอินใหม่ — `KaizerConverter-1.0.0.jar` (แปลงไฟล์บนเซิร์ฟโดยตรง ไม่ต้องใช้คอม)
+- **แปลงไฟล์จบในคำสั่งเดียว (`/kconvert`)** บน Paper / Purpur / Folia (`1.21.x–26.x`, Java 21+) สำหรับเจ้าของเซิร์ฟเวอร์ที่ไม่มีคอมพิวเตอร์ (ทำงานด้วย Pure Java 100%, ไม่ต้องใช้ GPU, ไม่ต้องมีเซิร์ฟเวอร์กลาง, มีแคช SHA-256 ข้ามไฟล์ที่ไม่เปลี่ยน):
+  - **แปลง J2B และเรนเดอร์ไอคอน 3D อัตโนมัติ:** ตรวจจับ **CraftEngine**, **ItemsAdder**, **Nexo**, **Oraxen** และ `.zip` ใน `input/` → สร้าง `kaizerj2b.mcpack`, `geyser_item_mappings.json`, และ `geyser_block_mappings.json`
+  - **ฟีเจอร์เทียบเท่าโปรแกรมคอมครบ:** รองรับไอเทม 1.21.4+ และ `range_dispatch` (MMOItems), ภาพเคลื่อนไหวหลายเฟรม, ท่าตีดาบมุมมองบุคคลที่ 1 แบบ Java (ปลายดาบงุ้มลง), หอก 2D/3D (แทง/คลิกค้างชาร์จ/ท่าแทงค้าง), ชุดเกราะ 2D, ปีก 3D, Elytra 2D/3D (เห็นไอคอนครบทั้งใน `/ce` หีบ และช่องสวมใส่ พร้อมบินได้ปกติ), เฟอร์นิเจอร์ `item_display`, และทรงบล็อค Vanilla 3D (`anvil`, `trapdoor`, `door`, `stairs`, `slab`, `fence`, `cactus`, `glazed_terracotta` ฯลฯ) พร้อม `selection_box`/`collision_box` ตรงบานทุกทิศ
+  - **โมเดล 3D Entity (`.bbmodel`):** แปลงโมเดลจาก **BetterModel** และ **ModelEngine 4** เป็น 1-Entity `kaizer_meg:*` + `kaizer_models.json`
+  - **Chest GUI, Tooltip, Emoji & BedrockHex V2:** จัดตำแหน่ง `ui/chest_screen.json` อัตโนมัติ, สร้าง `kaizer_tooltips.json`, ฟอนต์อิโมจิ และชุดสี `bedrockhex.json`
+  - **บทสนทนา NPC:** แปลง **LuxDialogues** → `KaizerCore/dialogues/*.yml` + `KaizerDialogue_kzdlg.mcpack`
+  - **ระบบแปลง HUD อเนกประสงค์:** รองรับอัตโนมัติทั้ง **BetterHud**, **MythicHUD** และ **HappyHUD** → `KaizerCore/hud/hud.yml` + `custom_hud.mcpack` (หลอด Vanilla 5 ตัว + หลอด Custom RPG ไม่จำกัด, หลอด 4 ทิศ, Flipbook strip, `scale:`, เงื่อนไข 6 ตัว, Hotbar 9 ช่อง, ปุ่มเปิดช่องเก็บของมือถือ, และหัวผู้เล่น 3D)
+  - เพิ่มคู่มือฉบับเต็ม (EN + TH) ที่ `docs/KAIZER_CONVERTER.md` และ `plugins/KaizerConverter/README.md`
+
+#### อัปเดตปลั๊กอินและแก้บั๊ก
+- **อัปเกรด `KaizerProxy` (`PackStore.java`, `KaizerProxy.java`):** รองรับการสตรีมไฟล์ `.mcpack` (`geyserpack:*`) และ `custom_mappings/geyser_{item,block}_mappings.json` จาก `KaizerConverter` เข้า `Geyser-Velocity` โดยตรง
+- **แก้ (`KaizerCore` `BedrockElytraBridge`):** ยกระดับ PacketEvents priority เป็น `HIGHEST` (รันหลัง `BedrockHex`) และฝังรหัส 0-width ใน Lore ช่องอกเสมอ เพื่อไม่ให้ไอคอนปีก 3D ชื่อสี Gradient หายตอนสวมใส่
+- **แก้ (`KaizerCore` `AddonManager` & `KaizerAddon`):** แก้ `getResource()` แบบ child-first และแตกไฟล์ทรัพยากรจาก JAR ของ Addon โดยตรง เพื่อให้ Addon โหลด `config.yml` ของตัวเองได้ถูกต้อง
+- **GUI Studio (`gs_mcrender.js`):** เพิ่มการเรนเดอร์ 3D หัวมังกร (Ender Dragon Head) ในพรีวิวไอคอน
+
+---
+
 ## v1.2.2 (2026-12-12)
 
 ### English
