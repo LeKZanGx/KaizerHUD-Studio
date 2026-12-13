@@ -651,7 +651,36 @@ final class BedrockHexEngine {
         return computed;
     }
 
+    /**
+     * Tint-sticky glyph match used by Bedrock {@code DebugText} 128-byte per-line budget fitting:
+     * penalizes switching away from {@code currentTintCode} by {@code switchPenalty} (squared OKLab distance)
+     * so adjacent gradient letters reuse the active tint across all 69 base colors at 0 extra UTF-8 bytes.
+     */
+    MatchResult matchGlyphForCharSticky(int rgb, char c, char currentTintCode, double switchPenalty) {
+        if (switchPenalty <= 0.0 || currentTintCode == 0) {
+            return matchGlyphForChar(rgb, c);
+        }
+        Layout l = this.layout;
+        int tierIdx = l.charToTier()[c];
+        List<List<ColorEntry>> tables = this.tierTables;
+        if (tierIdx < 0 || tierIdx >= tables.size()) {
+            return matchPlainSticky(rgb, currentTintCode, switchPenalty);
+        }
+        return computeBestSticky(rgb & 0xFFFFFF, tables.get(tierIdx), l.luminanceWeight(), currentTintCode, switchPenalty);
+    }
+
+    MatchResult matchPlainSticky(int rgb, char currentTintCode, double switchPenalty) {
+        if (switchPenalty <= 0.0 || currentTintCode == 0) {
+            return matchPlain(rgb);
+        }
+        return computeBestSticky(rgb & 0xFFFFFF, plainTable, this.layout.luminanceWeight(), currentTintCode, switchPenalty);
+    }
+
     private static MatchResult computeBest(int rgb, List<ColorEntry> table, double wL) {
+        return computeBestSticky(rgb, table, wL, (char) 0, 0.0);
+    }
+
+    private static MatchResult computeBestSticky(int rgb, List<ColorEntry> table, double wL, char currentTintCode, double switchPenalty) {
         int r = (rgb >> 16) & 0xFF;
         int g = (rgb >> 8) & 0xFF;
         int b = rgb & 0xFF;
@@ -666,6 +695,9 @@ final class BedrockHexEngine {
             double da = target[1] - e.a();
             double db = target[2] - e.b();
             double dist = dl * dl + da * da + db * db;
+            if (switchPenalty > 0.0 && currentTintCode != 0 && e.tint().code() != currentTintCode) {
+                dist += switchPenalty;
+            }
             if (dist < bestDist) {
                 bestDist = dist;
                 best = e;

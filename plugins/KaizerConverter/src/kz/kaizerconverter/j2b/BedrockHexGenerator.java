@@ -201,19 +201,19 @@ public final class BedrockHexGenerator {
         int avail = allSlots.size();
         if (avail < totalMapped * 8) return new HexResult(0, 0, 0, null);
 
-        // 4. Compute dynamic tier budgets
-        int coreBases = Math.min(TARGET_CORE_BASES, Math.max(8, (avail * 72 / 100) / coreChars.size()));
-        int rem1 = avail - coreBases * coreChars.size();
-        int scBases = Math.min(TARGET_SMALLCAPS_BASES, Math.max(4, (rem1 * 55 / 100) / smallcaps.size()));
-        int rem2 = rem1 - scBases * smallcaps.size();
-        int symBases = Math.min(TARGET_SYMBOLS_BASES, Math.max(2, rem2 / symbols.size()));
-        while (coreBases * coreChars.size() + scBases * smallcaps.size() + symBases * symbols.size() > avail && coreBases > 8) {
-            coreBases--;
-        }
+        // 4. Compute dynamic tier budgets (exact port of KaizerStudio bedrock_hex.rs compute_tier_budgets:
+        //    boosts Core up to 72, SmallCaps up to 44, Symbols up to 24 using every available free slot!)
+        int[] budgets = computeTierBudgets(avail, coreChars.size(), smallcaps.size(), symbols.size());
+        int coreBases = budgets[0];
+        int scBases = budgets[1];
+        int symBases = budgets[2];
         int maxBases = Math.max(coreBases, Math.max(scBases, symBases));
 
-        // 5. Build well-distributed High-Key Bright-Shell base colors (max(R,G,B) == 255)
-        List<int[]> baseColors = buildBrightShellPalette(maxBases);
+        // 5. Optimize maxBases High-Key Bright-Shell base colors in luminance-weighted OKLab
+        //    (exact port of KaizerStudio bedrock_hex.rs build_optimal_base_colors — smooth gradients
+        //     even on 16-tint item names/lore & holograms, zero sudden color jumps!)
+        OptimalPalette optPal = buildOptimalBaseColors(maxBases);
+        List<int[]> baseColors = optPal.colors();
 
         // 6. Extract 8x8 masks (prefer custom pack ascii.png for ASCII if present!)
         BufferedImage customAscii = assets != null ? assets.readTexture("minecraft:font/ascii") : null;
@@ -360,7 +360,7 @@ public final class BedrockHexGenerator {
         JsonArray skipArr = new JsonArray();
         for (String sp : skippedPages) skipArr.add(sp);
         manifest.add("skippedOccupiedPages", skipArr);
-        manifest.addProperty("uniqueShades", baseColors.size() * 22);
+        manifest.addProperty("uniqueShades", optPal.uniqueShades());
 
         String manifestJson = GSON.toJson(manifest);
         zipFiles.put("bedrockhex.json", manifestJson.getBytes(StandardCharsets.UTF_8));
@@ -380,45 +380,235 @@ public final class BedrockHexGenerator {
         return new HexResult(sheetsAdded, baseColors.size(), totalMapped, writtenManifest);
     }
 
-    /** Generates evenly distributed bright-shell colors (max(R,G,B) == 255) across hue & pastel rings. */
-    private static List<int[]> buildBrightShellPalette(int count) {
-        List<int[]> out = new ArrayList<>(count);
-        out.add(new int[]{255, 255, 255}); // Pure white always first
-        // Ring 1: 24 saturated outer hues (S=1.0, V=1.0)
-        // Ring 2: 20 medium-bright hues (S=0.65, V=1.0)
-        // Ring 3: 19 pastel hues (S=0.35, V=1.0)
-        double[][] rings = {{1.0, 24}, {0.65, 20}, {0.35, 19}};
-        for (double[] ring : rings) {
-            double sat = ring[0];
-            int n = (int) ring[1];
-            for (int i = 0; i < n && out.size() < count; i++) {
-                double hue = (i * 360.0) / n;
-                out.add(hsvToRgb(hue, sat, 1.0));
-            }
+    /** Exact calibrated Minecraft Bedrock 1.21+ § tint RGB table (26 safe colors, excluding §m/§n). */
+    private static final int[][] BEDROCK_TINTS_26 = {
+            {0x00, 0x00, 0x00}, {0x00, 0x00, 0xAA}, {0x00, 0xAA, 0x00}, {0x00, 0xAA, 0xAA},
+            {0xAA, 0x00, 0x00}, {0xAA, 0x00, 0xAA}, {0xFF, 0xAA, 0x00}, {0xC6, 0xC6, 0xC6},
+            {0x55, 0x55, 0x55}, {0x44, 0x7F, 0xFF}, {0x55, 0xFF, 0x55}, {0x55, 0xFF, 0xFF},
+            {0xFF, 0x55, 0x55}, {0xFF, 0x55, 0xFF}, {0xFF, 0xFF, 0x55}, {0xFF, 0xFF, 0xFF},
+            {0xEF, 0xCE, 0x16}, {0xD9, 0xCC, 0xB8}, {0xA9, 0xB4, 0xB7}, {0x8F, 0x72, 0x7D},
+            {0xFF, 0xBF, 0x1E}, {0x13, 0xA0, 0x45}, {0x5F, 0xEC, 0xFF}, {0x57, 0x7B, 0xFF},
+            {0xB6, 0x6C, 0xDD}, {0xFF, 0x6A, 0x00}
+    };
+
+    private record OptimalPalette(List<int[]> colors, int uniqueShades) {}
+    private static final Map<Integer, OptimalPalette> PALETTE_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static int[] computeTierBudgets(int availSlots, int coreLen, int scLen, int symLen) {
+        int targetTotal = TARGET_CORE_BASES * coreLen + TARGET_SMALLCAPS_BASES * scLen + TARGET_SYMBOLS_BASES * symLen;
+        int core, sc, sym;
+        if (availSlots >= targetTotal) {
+            core = TARGET_CORE_BASES;
+            sc = TARGET_SMALLCAPS_BASES;
+            sym = TARGET_SYMBOLS_BASES;
+        } else {
+            double scale = availSlots / (double) targetTotal;
+            core = Math.max(8, (int) Math.floor(TARGET_CORE_BASES * scale));
+            sc = Math.max(8, (int) Math.floor(TARGET_SMALLCAPS_BASES * scale));
+            sym = Math.max(6, (int) Math.floor(TARGET_SYMBOLS_BASES * scale));
         }
-        while (out.size() < count) {
-            double hue = (out.size() * 137.508) % 360.0;
-            out.add(hsvToRgb(hue, 0.5, 1.0));
+        while (core * coreLen + sc * scLen + sym * symLen > availSlots) {
+            if (core > 8) core--;
+            else if (sc > 8) sc--;
+            else if (sym > 4) sym--;
+            else break;
         }
-        return out;
+        // Spend leftover free page slots to boost Core (up to 72) -> SmallCaps (up to 44) -> Symbols (up to 24)
+        while (true) {
+            int rem = Math.max(0, availSlots - (core * coreLen + sc * scLen + sym * symLen));
+            if (core < 72 && rem >= coreLen) core++;
+            else if (sc < 44 && rem >= scLen) sc++;
+            else if (sym < 24 && rem >= symLen) sym++;
+            else break;
+        }
+        return new int[]{core, sc, sym};
     }
 
-    private static int[] hsvToRgb(double h, double s, double v) {
-        double c = v * s;
-        double x = c * (1.0 - Math.abs(((h / 60.0) % 2.0) - 1.0));
-        double m = v - c;
-        double r = 0, g = 0, b = 0;
-        if (h < 60) { r = c; g = x; }
-        else if (h < 120) { r = x; g = c; }
-        else if (h < 180) { g = c; b = x; }
-        else if (h < 240) { g = x; b = c; }
-        else if (h < 300) { r = x; b = c; }
-        else { r = c; b = x; }
-        return new int[]{
-                Math.min(255, (int) Math.round((r + m) * 255)),
-                Math.min(255, (int) Math.round((g + m) * 255)),
-                Math.min(255, (int) Math.round((b + m) * 255))
+    /**
+     * Exact port of KaizerStudio {@code bedrock_hex.rs} {@code build_optimal_base_colors}:
+     * greedy farthest-gain optimizer in luminance-weighted OKLab over all 721 outer bright-shell RGB candidates
+     * ({@code max(R,G,B) == 255}, step 17) × 26 calibrated Bedrock {@code §} tints.
+     */
+    private static OptimalPalette buildOptimalBaseColors(int targetCount) {
+        return PALETTE_CACHE.computeIfAbsent(targetCount, BedrockHexGenerator::computeOptimalBaseColors);
+    }
+
+    private static OptimalPalette computeOptimalBaseColors(int targetCount) {
+        final float wL = (float) LUMINANCE_WEIGHT;
+
+        // 1. Weighted OKLab reference targets (1,331 samples: 8x8x8 cube + bright/pastel 11x11x11 outer shell)
+        float[] sL = new float[1400];
+        float[] sA = new float[1400];
+        float[] sB = new float[1400];
+        float[] sW = new float[1400];
+        int sCount = 0;
+
+        for (int r = 0; r <= 7; r++) {
+            for (int g = 0; g <= 7; g++) {
+                for (int b = 0; b <= 7; b++) {
+                    float[] lab = rgbToOklab((r * 255) / 7, (g * 255) / 7, (b * 255) / 7);
+                    sL[sCount] = lab[0] * wL;
+                    sA[sCount] = lab[1];
+                    sB[sCount] = lab[2];
+                    sW[sCount] = 0.4f;
+                    sCount++;
+                }
+            }
+        }
+        for (int r = 0; r <= 10; r++) {
+            for (int g = 0; g <= 10; g++) {
+                for (int b = 0; b <= 10; b++) {
+                    int rv = (r * 255) / 10;
+                    int gv = (g * 255) / 10;
+                    int bv = (b * 255) / 10;
+                    int mx = Math.max(rv, Math.max(gv, bv));
+                    int mn = Math.min(rv, Math.min(gv, bv));
+                    if (mx >= 204) {
+                        float[] lab = rgbToOklab(rv, gv, bv);
+                        sL[sCount] = lab[0] * wL;
+                        sA[sCount] = lab[1];
+                        sB[sCount] = lab[2];
+                        sW[sCount] = mn >= 55 ? 3.5f : 2.0f;
+                        sCount++;
+                    }
+                }
+            }
+        }
+
+        // 2. 721 bright-shell candidates: max(R,G,B) == 255 (16-level grid, step 17)
+        int[][] cands = new int[721][3];
+        int cCount = 0;
+        int whiteIdx = -1;
+        for (int r = 0; r <= 15; r++) {
+            for (int g = 0; g <= 15; g++) {
+                for (int b = 0; b <= 15; b++) {
+                    if (r == 15 || g == 15 || b == 15) {
+                        if (r == 15 && g == 15 && b == 15) whiteIdx = cCount;
+                        cands[cCount][0] = r * 17;
+                        cands[cCount][1] = g * 17;
+                        cands[cCount][2] = b * 17;
+                        cCount++;
+                    }
+                }
+            }
+        }
+
+        // Precompute flat candidate OKLab tables [cand * 26 + tint] for cache-friendly inner loop
+        int tintN = BEDROCK_TINTS_26.length;
+        float[] cL = new float[cCount * tintN];
+        float[] cA = new float[cCount * tintN];
+        float[] cB = new float[cCount * tintN];
+        for (int ci = 0; ci < cCount; ci++) {
+            int br = cands[ci][0], bg = cands[ci][1], bb = cands[ci][2];
+            int baseOff = ci * tintN;
+            for (int ti = 0; ti < tintN; ti++) {
+                int[] t = BEDROCK_TINTS_26[ti];
+                float[] lab = rgbToOklab((br * t[0]) / 255, (bg * t[1]) / 255, (bb * t[2]) / 255);
+                cL[baseOff + ti] = lab[0] * wL;
+                cA[baseOff + ti] = lab[1];
+                cB[baseOff + ti] = lab[2];
+            }
+        }
+
+        float[] bestDistSq = new float[sCount];
+        java.util.Arrays.fill(bestDistSq, Float.MAX_VALUE);
+        boolean[] used = new boolean[cCount];
+        List<int[]> chosen = new ArrayList<>(targetCount);
+
+        // Always seed index 0 with pure white (#FFFFFF)
+        if (whiteIdx >= 0) {
+            used[whiteIdx] = true;
+            chosen.add(cands[whiteIdx]);
+            updateBestDist(bestDistSq, sL, sA, sB, sCount, cL, cA, cB, whiteIdx * tintN, tintN);
+        }
+
+        final int samplesN = sCount;
+        final int candsN = cCount;
+        final float[] candGains = new float[candsN];
+        while (chosen.size() < targetCount) {
+            java.util.stream.IntStream.range(0, candsN).parallel().forEach(ci -> {
+                if (used[ci]) {
+                    candGains[ci] = -1.0f;
+                    return;
+                }
+                int off = ci * tintN;
+                float gain = 0.0f;
+                for (int si = 0; si < samplesN; si++) {
+                    float cur = bestDistSq[si];
+                    float m = cur;
+                    float sl = sL[si], sa = sA[si], sb = sB[si];
+                    for (int ti = 0; ti < tintN; ti++) {
+                        float dl = sl - cL[off + ti];
+                        float da = sa - cA[off + ti];
+                        float db = sb - cB[off + ti];
+                        float d = dl * dl + da * da + db * db;
+                        if (d < m) m = d;
+                    }
+                    gain += (cur - m) * sW[si];
+                }
+                candGains[ci] = gain;
+            });
+            int bestIdx = -1;
+            float bestGain = -1.0f;
+            for (int ci = 0; ci < candsN; ci++) {
+                if (!used[ci] && candGains[ci] > bestGain) {
+                    bestGain = candGains[ci];
+                    bestIdx = ci;
+                }
+            }
+            if (bestIdx < 0) break;
+            used[bestIdx] = true;
+            chosen.add(cands[bestIdx]);
+            updateBestDist(bestDistSq, sL, sA, sB, samplesN, cL, cA, cB, bestIdx * tintN, tintN);
+        }
+
+        java.util.Set<Integer> unique = new java.util.HashSet<>();
+        for (int[] rgb : chosen) {
+            for (int[] t : BEDROCK_TINTS_26) {
+                int pr = (rgb[0] * t[0]) / 255;
+                int pg = (rgb[1] * t[1]) / 255;
+                int pb = (rgb[2] * t[2]) / 255;
+                unique.add((pr << 16) | (pg << 8) | pb);
+            }
+        }
+        return new OptimalPalette(List.copyOf(chosen), unique.size());
+    }
+
+    private static void updateBestDist(
+            float[] bestDistSq, float[] sL, float[] sA, float[] sB, int samplesN,
+            float[] cL, float[] cA, float[] cB, int off, int tintN
+    ) {
+        for (int si = 0; si < samplesN; si++) {
+            float m = bestDistSq[si];
+            float sl = sL[si], sa = sA[si], sb = sB[si];
+            for (int ti = 0; ti < tintN; ti++) {
+                float dl = sl - cL[off + ti];
+                float da = sa - cA[off + ti];
+                float db = sb - cB[off + ti];
+                float d = dl * dl + da * da + db * db;
+                if (d < m) m = d;
+            }
+            bestDistSq[si] = m;
+        }
+    }
+
+    /** Exact sRGB (0..255) to perceptual OKLab (Björn Ottosson 2020), matching KaizerStudio bedrock_hex.rs. */
+    private static float[] rgbToOklab(int r8, int g8, int b8) {
+        double r = pivotSrgb(r8 / 255.0);
+        double g = pivotSrgb(g8 / 255.0);
+        double b = pivotSrgb(b8 / 255.0);
+        double l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+        double m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+        double s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+        return new float[]{
+                (float) (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s),
+                (float) (1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s),
+                (float) (0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
         };
+    }
+
+    private static double pivotSrgb(double n) {
+        return n > 0.04045 ? Math.pow((n + 0.055) / 1.055, 2.4) : (n / 12.92);
     }
 
     private static JsonArray compressRanges(List<Integer> cps) {

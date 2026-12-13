@@ -159,8 +159,60 @@ async function extractChanges(release) {
   }
 }
 
-function formatDownloadsLink(tag, releaseUrl) {
-  return `- [Download on GitHub Releases (${tag})](${releaseUrl})`;
+function findAsset(assets, re) {
+  return (Array.isArray(assets) ? assets : []).find(a => a?.name && re.test(a.name)) || null;
+}
+
+function assetLink(asset, fallbackName, dlBase) {
+  if (asset?.browser_download_url) {
+    return `[${asset.name}](${asset.browser_download_url}) (${fmtBytes(asset.size)})`;
+  }
+  return `[${fallbackName}](${dlBase}/${encodeURIComponent(fallbackName)})`;
+}
+
+function buildDownloadFields(release, tag, releaseUrl) {
+  const assets = Array.isArray(release.assets) ? release.assets : [];
+  const dlBase = `https://github.com/${REPO}/releases/download/${encodeURIComponent(tag)}`;
+  const verMatch = /^v?(\d+\.\d+\.\d+)/.exec(tag);
+  const ver = verMatch ? verMatch[1] : 'latest';
+
+  const setup = findAsset(assets, /setup\.exe$/i);
+  const appImage = findAsset(assets, /\.AppImage$/i);
+  const core = findAsset(assets, /^KaizerCore-.*\.jar$/i);
+  const conv = findAsset(assets, /^KaizerConverter-.*\.jar$/i);
+  const ext = findAsset(assets, /^KaizerExtension-.*\.jar$/i);
+  const proxy = findAsset(assets, /^KaizerProxy-.*\.jar$/i);
+
+  const set1Lines = [
+    `*Design UI & convert on PC — do NOT install KaizerConverter*`,
+    `- **Windows:** ${assetLink(setup, `KaizerHUD-Studio_${ver}_x64-setup.exe`, dlBase)}`,
+    `- **Linux:** ${assetLink(appImage, `KaizerHUD-Studio_${ver}_amd64.AppImage`, dlBase)}`,
+    `- **Paper:** ${assetLink(core, 'KaizerCore.jar', dlBase)}`,
+    `- **Geyser \`extensions/\`:** ${assetLink(ext, 'KaizerExtension.jar', dlBase)}`,
+    `- **Velocity *(optional)*:** ${assetLink(proxy, 'KaizerProxy.jar', dlBase)}`,
+  ];
+
+  const set2Lines = [
+    `*Zero-PC mode (\`/kconvert\` on server) — no \`.exe\` needed! Requires Geyser + Floodgate*`,
+    `- **Paper (Converter):** ${assetLink(conv, 'KaizerConverter.jar', dlBase)}`,
+    `- **Paper (Runtime):** ${assetLink(core, 'KaizerCore.jar', dlBase)}`,
+    `- **Geyser \`extensions/\`:** ${assetLink(ext, 'KaizerExtension.jar', dlBase)}`,
+    `- **Velocity *(if Geyser on Velocity)*:** ${assetLink(proxy, 'KaizerProxy.jar', dlBase)}`,
+    `- [All Files (${tag})](${releaseUrl}) · [Zero-PC Wiki](https://github.com/${REPO}/wiki/Plugin-KaizerConverter)`,
+  ];
+
+  return [
+    {
+      name: 'Set 1: Desktop App + Plugins (PC + Server)',
+      value: clip(set1Lines.join('\n'), 1024),
+      inline: false,
+    },
+    {
+      name: 'Set 2: Plugins Only — Zero-PC (/kconvert)',
+      value: clip(set2Lines.join('\n'), 1024),
+      inline: false,
+    },
+  ];
 }
 
 function buildPayload(release, changes) {
@@ -179,13 +231,7 @@ function buildPayload(release, changes) {
     color: 0xf2c86c,
     thumbnail: { url: avatarUrl },
     description: clip(descSections.join('\n\n'), 4096),
-    fields: [
-      {
-        name: 'Downloads',
-        value: clip(formatDownloadsLink(tag, releaseUrl), 1024),
-        inline: false,
-      },
-    ],
+    fields: buildDownloadFields(release, tag, releaseUrl),
     footer: {
       text: 'KaizerHUD Studio',
     },

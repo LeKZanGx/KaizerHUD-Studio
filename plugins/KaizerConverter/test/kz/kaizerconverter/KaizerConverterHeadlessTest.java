@@ -433,6 +433,39 @@ final class KaizerConverterHeadlessTest {
         }
     }
 
+    @Test
+    void bedrockHexOklabPaletteMatchesStudioQuality(@TempDir Path temp) throws Exception {
+        java.util.Map<String, byte[]> zipFiles = new java.util.LinkedHashMap<>();
+        Path kcDir = temp.resolve("KaizerCore");
+        Files.createDirectories(kcDir);
+        long t0 = System.currentTimeMillis();
+        kz.kaizerconverter.j2b.BedrockHexGenerator.HexResult res =
+                kz.kaizerconverter.j2b.BedrockHexGenerator.generate(null, zipFiles, kcDir, new ReportWriter("HexTest"));
+        long elapsed = System.currentTimeMillis() - t0;
+        System.out.println("BedrockHex OKLab generated in " + elapsed + " ms: bases=" + res.baseColors() + ", sheets=" + res.sheetsAdded());
+        assertTrue(res.baseColors() >= 69, "Should allocate >=69 bright-shell base colors (was " + res.baseColors() + ")");
+        assertTrue(res.sheetsAdded() >= 30);
+        assertNotNull(res.manifestPath());
+        JsonObject manifest = JsonParser.parseString(Files.readString(res.manifestPath(), StandardCharsets.UTF_8)).getAsJsonObject();
+        assertEquals("oklab", manifest.get("colorSpace").getAsString());
+        assertTrue(manifest.get("uniqueShades").getAsInt() >= 1000);
+        var bases = manifest.getAsJsonArray("baseColors");
+        assertEquals("#FFFFFF", bases.get(0).getAsString());
+        // Must NOT be the old crude HSV Ring-1 sequence (#FFFFFF, #FF0000, #FF4000, #FF8000...)
+        assertNotEquals("#FF0000", bases.get(1).getAsString());
+        assertNotEquals("#FF4000", bases.get(2).getAsString());
+        // Verify first 12 bases cover diverse hues (reds, blues, cyans, yellows, pastels) for symbols tier
+        boolean hasBlue = false, hasWarm = false, hasPastel = false;
+        for (int i = 1; i < Math.min(12, bases.size()); i++) {
+            int rgb = Integer.parseInt(bases.get(i).getAsString().substring(1), 16);
+            int r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF;
+            if (b >= 200 && r < 160) hasBlue = true;
+            if (r >= 200 && b < 160) hasWarm = true;
+            if (Math.min(r, Math.min(g, b)) >= 85) hasPastel = true;
+        }
+        assertTrue(hasBlue && hasWarm && hasPastel, "First 12 OKLab bases must cover warm, blue, and pastel shades");
+    }
+
     private static byte[] makeSolidPng(int w, int h, Color color) throws Exception {
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = img.createGraphics();

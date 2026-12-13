@@ -93,6 +93,8 @@ function buildBody() {
   const prev = readPrevTag(TAG);
   const coreVer = readPomVersion('plugins/KaizerCore/pom.xml', '1.0.0');
   const coreChanged = hasPluginChanges(prev, ['plugins/KaizerCore/src', 'plugins/KaizerCore/resources', 'plugins/KaizerCore/pom.xml']);
+  const convVer = readPomVersion('plugins/KaizerConverter/pom.xml', '1.0.0');
+  const convChanged = hasPluginChanges(prev, ['plugins/KaizerConverter/src', 'plugins/KaizerConverter/resources', 'plugins/KaizerConverter/pom.xml']);
   const proxyVer = readPomVersion('plugins/KaizerProxy/pom.xml', '1.0.0');
   const proxyChanged = hasPluginChanges(prev, ['plugins/KaizerProxy/src', 'plugins/KaizerProxy/pom.xml']);
   const extVer = readPomVersion('plugins/KaizerExtension/pom.xml', '1.0.0');
@@ -101,6 +103,7 @@ function buildBody() {
 
   const setupFile = `KaizerHUD-Studio_${ver}_x64-setup.exe`;
   const coreFile = `KaizerCore-${coreVer}.jar`;
+  const convFile = `KaizerConverter-${convVer}.jar`;
   const proxyFile = `KaizerProxy-${proxyVer}.jar`;
   const extFile = `KaizerExtension-${extVer}.jar`;
   const appImageFile = `KaizerHUD-Studio_${ver}_amd64.AppImage`;
@@ -109,65 +112,100 @@ function buildBody() {
   const updatedPluginsEn = [];
   const updatedPluginsTh = [];
   if (coreChanged) {
-    updatedPluginsEn.push(`server plugin **\`${coreFile}\`**`);
-    updatedPluginsTh.push(`ปลั๊กอินเซิร์ฟเวอร์ **\`${coreFile}\`**`);
+    updatedPluginsEn.push(`**\`${coreFile}\`**`);
+    updatedPluginsTh.push(`**\`${coreFile}\`**`);
+  }
+  if (convChanged) {
+    updatedPluginsEn.push(`**\`${convFile}\`** *(Plugins-Only Set)*`);
+    updatedPluginsTh.push(`**\`${convFile}\`** *(ชุดปลั๊กอินล้วน)*`);
   }
   if (proxyChanged) {
-    updatedPluginsEn.push(`Velocity proxy plugin **\`${proxyFile}\`** (if Geyser runs on Velocity)`);
-    updatedPluginsTh.push(`ปลั๊กอิน Velocity **\`${proxyFile}\`** (กรณีรัน Geyser บน Velocity)`);
+    updatedPluginsEn.push(`**\`${proxyFile}\`** *(Velocity)*`);
+    updatedPluginsTh.push(`**\`${proxyFile}\`** *(ฝั่ง Velocity)*`);
   }
   if (extChanged) {
-    updatedPluginsEn.push(`Geyser extension **\`${extFile}\`**`);
-    updatedPluginsTh.push(`Geyser extension **\`${extFile}\`**`);
+    updatedPluginsEn.push(`**\`${extFile}\`** *(Geyser extension)*`);
+    updatedPluginsTh.push(`**\`${extFile}\`** *(Geyser extension)*`);
   }
 
   const pluginNoteEn = updatedPluginsEn.length
-    ? `Update ${updatedPluginsEn.join(', ')} to stay in sync.`
+    ? `Updated plugins in ${TAG}: ${updatedPluginsEn.join(', ')}.`
     : 'No server plugin updates required in this release.';
   const pluginNoteTh = updatedPluginsTh.length
-    ? `และอัปเดต ${updatedPluginsTh.join(', ')} ให้ตรงกันครับ`
+    ? `ปลั๊กอินที่อัปเดตใน ${TAG}: ${updatedPluginsTh.join(', ')}`
     : 'รอบนี้ไม่มีการแก้ไขปลั๊กอินเซิร์ฟเวอร์ (ใช้ไฟล์เดิมต่อได้เลย)';
 
   const coreDescEn = coreChanged
-    ? `**Updated in ${TAG}!** — unified server plugin for HUD Studio + GUI Studio + Dialogue + BedrockHex + Bedrock Tooltip / Display / Elytra / BetterModel & ModelEngine Bridges`
-    : `Unified server plugin for HUD Studio + GUI Studio + Bedrock Bridges *(No changes since ${prev} — keep existing)*`;
+    ? `**Updated in ${TAG}!** — Paper/Purpur runtime plugin (HUD, GUI, Dialogue, BedrockHex, Tooltip, Display, Elytra, ModelEngine/BetterModel)`
+    : `Paper/Purpur runtime plugin *(No changes since ${prev} — keep existing)*`;
   const coreDescTh = coreChanged
-    ? `**อัปเดตใหม่ใน ${TAG}!** — ปลั๊กอินเซิร์ฟเวอร์หลักของ HUD Studio + GUI Studio + Dialogue + BedrockHex + Tooltip / Display / Elytra / BetterModel & ModelEngine`
-    : `ปลั๊กอินเซิร์ฟเวอร์หลักของ HUD Studio + GUI Studio *(ไม่มีการแก้ไขจาก ${prev} — ไม่ต้องลงทับ)*`;
+    ? `**อัปเดตใหม่ใน ${TAG}!** — ปลั๊กอินหลักฝั่ง Paper/Purpur (HUD, GUI, Dialogue, BedrockHex, Tooltip, Display, Elytra, Model)`
+    : `ปลั๊กอินหลักฝั่ง Paper/Purpur *(ไม่มีการแก้ไขจาก ${prev} — ไม่ต้องลงทับ)*`;
+
+  const convDescEn = convChanged
+    ? `**Updated in ${TAG}!** — Zero-PC in-server converter (\`/kconvert\`): converts ItemsAdder / CraftEngine / Oraxen / Nexo, BetterModel / ModelEngine, BetterHud / MythicHUD / HappyHUD, LuxDialogues, zMenu / DeluxeMenus + OKLab BedrockHex directly on Paper`
+    : `Zero-PC in-server converter (\`/kconvert\`) *(No changes since ${prev} — keep existing)*`;
+  const convDescTh = convChanged
+    ? `**อัปเดตใหม่ใน ${TAG}!** — ตัวแปลงบนเซิร์ฟตรงๆ ไม่ง้อคอม (\`/kconvert\`): แปลง ItemsAdder / CraftEngine / Oraxen / Nexo, Model, HUD, Dialogue, GUI + BedrockHex บน Paper ได้เลย`
+    : `ตัวแปลงบนเซิร์ฟตรงๆ ไม่ง้อคอม (\`/kconvert\`) *(ไม่มีการแก้ไขจาก ${prev} — ไม่ต้องลงทับ)*`;
 
   const proxyDescEn = proxyChanged
-    ? `**Updated in ${TAG}!** — Velocity proxy plugin (place next to \`Geyser-Velocity\` on your Velocity proxy so backend KaizerCore Bedrock features work through the proxy)`
-    : `Velocity proxy plugin for networks running Geyser on Velocity *(No changes since ${prev} — keep existing)*`;
+    ? `**Updated in ${TAG}!** — Velocity proxy plugin *(only if Geyser runs on Velocity — streams packs & bridges KaizerCore/KaizerConverter)*`
+    : `Velocity proxy plugin *(only if Geyser runs on Velocity — no changes since ${prev})*`;
   const proxyDescTh = proxyChanged
-    ? `**อัปเดตใหม่ใน ${TAG}!** — ปลั๊กอินฝั่ง Velocity (วางคู่กับ \`Geyser-Velocity\` บน Velocity เพื่อให้ฟีเจอร์ Bedrock ของ KaizerCore ทำงานผ่าน proxy ได้)`
-    : `ปลั๊กอินฝั่ง Velocity สำหรับเครือข่ายที่รัน Geyser บน proxy *(ไม่มีการแก้ไขจาก ${prev} — ไม่ต้องลงทับ)*`;
+    ? `**อัปเดตใหม่ใน ${TAG}!** — ปลั๊กอินฝั่ง Velocity *(ลงเฉพาะกรณีรัน Geyser บน Velocity — ใช้ส่งแพ็ก/mapping ข้าม proxy อัตโนมัติ)*`
+    : `ปลั๊กอินฝั่ง Velocity *(ลงเฉพาะกรณีรัน Geyser บน Velocity — ไม่มีการแก้ไขจาก ${prev})*`;
 
   const extDescEn = extChanged
-    ? `**Updated in ${TAG}!** — Universal Geyser Extension (place in Geyser's \`extensions/\` folder) for 3D Display Entities, Elytras & ModelEngine/BetterModel`
-    : `Universal Geyser Extension *(No changes since ${prev} — keep existing)*`;
+    ? `**Updated in ${TAG}!** — Geyser Extension *(place in Geyser's \`extensions/\` folder)* for 3D Display Entities, Elytras & 3D Models`
+    : `Geyser Extension *(place in Geyser's \`extensions/\` — no changes since ${prev})*`;
   const extDescTh = extChanged
-    ? `**อัปเดตใหม่ใน ${TAG}!** — Universal Geyser Extension (วางในโฟลเดอร์ \`extensions/\` ของ Geyser) สำหรับ 3D Display Entity, Elytra และ ModelEngine/BetterModel`
-    : `Universal Geyser Extension *(ไม่มีการแก้ไขจาก ${prev} — ไม่ต้องลงทับ)*`;
+    ? `**อัปเดตใหม่ใน ${TAG}!** — Geyser Extension *(วางในโฟลเดอร์ \`extensions/\` ของ Geyser)* สำหรับ 3D Display, Elytra และ 3D Model`
+    : `Geyser Extension *(วางในโฟลเดอร์ \`extensions/\` ของ Geyser — ไม่มีการแก้ไขจาก ${prev})*`;
 
   const table = [
     '> [!IMPORTANT]',
-    '> **Recommended Update (' + TAG + '):** Install via **`' + setupFile + '`** (Windows) or **`' + appImageFile + '`** (Linux AppImage) so future versions update automatically via the **In-App Auto-Updater**. ' + pluginNoteEn,
-    '> **แนะนำให้อัปเดตเป็นเวอร์ชันนี้ (' + TAG + '):** ติดตั้งผ่าน **`' + setupFile + '`** (Windows) หรือ **`' + appImageFile + '`** (Linux) เพื่อให้เวอร์ชันถัดไปกดอัปเดตในตัวโปรแกรมได้ทันที ' + pluginNoteTh,
+    '> **Choose ONE setup set below — do not mix both converters!** ' + pluginNoteEn,
+    '> **เลือกโหลดเพียง 1 ชุดด้านล่างตามการใช้งาน (ไม่ต้องลงซ้ำซ้อน):** ' + pluginNoteTh,
     '',
     '## Downloads / ลำดับไฟล์ดาวน์โหลด',
     '',
-    '| # | File | English | ภาษาไทย |',
-    '|---|---|---|---|',
-    `| 1 | [\`${setupFile}\`](${dlBase}/${encodeURIComponent(setupFile)}) | **Windows Installer** *(Recommended — In-App Auto-Updater)* | **ตัวติดตั้ง Windows** *(แนะนำ — รองรับอัปเดตอัตโนมัติในแอป)* |`,
-    `| 2 | [\`${coreFile}\`](${dlBase}/${encodeURIComponent(coreFile)}) | ${coreDescEn} | ${coreDescTh} |`,
-    `| 3 | [\`${proxyFile}\`](${dlBase}/${encodeURIComponent(proxyFile)}) | ${proxyDescEn} | ${proxyDescTh} |`,
-    `| 4 | [\`${extFile}\`](${dlBase}/${encodeURIComponent(extFile)}) | ${extDescEn} | ${extDescTh} |`,
-    `| 5 | [\`${appImageFile}\`](${dlBase}/${encodeURIComponent(appImageFile)}) | **Linux AppImage** *(Recommended for Linux — In-App Auto-Updater)* | **Linux AppImage** *(แนะนำสำหรับ Linux — อัปเดตในแอปได้)* |`,
-    `| 6 | [\`${debFile}\`](${dlBase}/${encodeURIComponent(debFile)}) | **Linux Debian/Ubuntu** *(\`.deb\` package)* | **ตัวติดตั้ง Debian/Ubuntu** *(แพ็กเกจ \`.deb\`)* |`,
+    '### Set 1: Desktop App + Server Plugins (Have a PC / Design Custom HUD, GUI, Dialogue & Convert Packs)',
+    '### ชุดที่ 1: โปรแกรมบนคอม (.exe / Linux) + ปลั๊กอินเซิร์ฟเวอร์ *(เหมาะกับคนมีคอม ออกแบบ HUD / GUI / Dialogue เอง + แปลงแพ็กผ่านแอป — **ไม่ต้องลง `KaizerConverter`**)*',
     '',
-    '> **Linux Quick Run:** `chmod +x ' + appImageFile + ' && ./' + appImageFile + '` (if Ubuntu/Debian lacks FUSE2, install `libfuse2` or run with `--appimage-extract-and-run`).',
+    '| # | File | Where to Install | English | ภาษาไทย |',
+    '|---|---|---|---|---|',
+    `| 1 | [\`${setupFile}\`](${dlBase}/${encodeURIComponent(setupFile)}) | Your PC (Windows) | **Windows Installer** *(Recommended — In-App Auto-Updater)* | **ตัวติดตั้ง Windows** *(แนะนำ — อัปเดตอัตโนมัติในแอป)* |`,
+    `| 2 | [\`${appImageFile}\`](${dlBase}/${encodeURIComponent(appImageFile)}) | Your PC (Linux) | **Linux AppImage** *(Recommended for Linux — Auto-Updater)* | **Linux AppImage** *(แนะนำสำหรับ Linux — อัปเดตในแอปได้)* |`,
+    `| 3 | [\`${debFile}\`](${dlBase}/${encodeURIComponent(debFile)}) | Your PC (Debian/Ubuntu) | **Linux \`.deb\` package** *(Alternative to AppImage)* | **แพ็กเกจ \`.deb\`** *(ทางเลือกสำหรับ Debian/Ubuntu)* |`,
+    `| 4 | [\`${coreFile}\`](${dlBase}/${encodeURIComponent(coreFile)}) | Paper / Purpur \`plugins/\` | ${coreDescEn} | ${coreDescTh} |`,
+    `| 5 | [\`${extFile}\`](${dlBase}/${encodeURIComponent(extFile)}) | Geyser \`extensions/\` | ${extDescEn} | ${extDescTh} |`,
+    `| 6 | [\`${proxyFile}\`](${dlBase}/${encodeURIComponent(proxyFile)}) | Velocity \`plugins/\` *(Optional)* | ${proxyDescEn} | ${proxyDescTh} |`,
+    '',
+    '> **Not needed in Set 1:** Do **NOT** install `' + convFile + '` if you already convert packs with the Desktop App.',
+    '> **ไม่ต้องลงในชุดที่ 1:** ไม่ต้องลง `' + convFile + '` เพราะตัวโปรแกรมบนคอมแปลงแพ็กให้ครบแล้ว',
+    '',
+    '---',
+    '',
+    '### Set 2: Plugins Only — Zero-PC Mode (No PC Required / Convert Directly on Server with `/kconvert`)',
+    '### ชุดที่ 2: ปลั๊กอินล้วน — ไม่ง้อคอม *(แปลงแพ็กที่มีในเซิร์ฟด้วยคำสั่ง `/kconvert` โดยตรง — **ไม่ต้องโหลด `.exe` / AppImage / `.deb`**)*',
+    '',
+    '| # | File | Where to Install | English | ภาษาไทย |',
+    '|---|---|---|---|---|',
+    `| 1 | [\`${convFile}\`](${dlBase}/${encodeURIComponent(convFile)}) | Paper / Purpur \`plugins/\` | ${convDescEn} | ${convDescTh} |`,
+    `| 2 | [\`${coreFile}\`](${dlBase}/${encodeURIComponent(coreFile)}) | Paper / Purpur \`plugins/\` | ${coreDescEn} | ${coreDescTh} |`,
+    `| 3 | [\`${extFile}\`](${dlBase}/${encodeURIComponent(extFile)}) | Geyser \`extensions/\` | ${extDescEn} | ${extDescTh} |`,
+    `| 4 | [\`${proxyFile}\`](${dlBase}/${encodeURIComponent(proxyFile)}) | Velocity \`plugins/\` *(Velocity only)* | ${proxyDescEn} | ${proxyDescTh} |`,
+    '',
+    '> **Not needed in Set 2:** Do **NOT** download `.exe`, `.AppImage`, or `.deb` — everything runs on your server via `/kconvert`.',
+    '> **Requirements (Set 2):** Requires **Geyser** + **Floodgate** (+ `PacketEvents`). On **Velocity**, set `send-floodgate-data: true` in `plugins/Geyser-Velocity/config.yml` and copy `plugins/floodgate/key.pem` from Velocity to backend `plugins/floodgate/`. See [KaizerConverter Wiki](https://github.com/' + REPO + '/wiki/Plugin-KaizerConverter).',
+    '> **สิ่งที่ต้องมี (ชุดที่ 2):** ต้องมี **Geyser** + **Floodgate** (+ `PacketEvents`) และถ้าใช้ **Velocity** ต้องตั้ง `send-floodgate-data: true` ใน `plugins/Geyser-Velocity/config.yml` พร้อมก๊อปปี้ `plugins/floodgate/key.pem` ไปยังเซิร์ฟหลังบ้านด้วยครับ ดูคู่มือ: [KaizerConverter Wiki](https://github.com/' + REPO + '/wiki/Plugin-KaizerConverter)',
+    '',
+    '---',
+    '',
+    '> **Linux Quick Run (Set 1):** `chmod +x ' + appImageFile + ' && ./' + appImageFile + '` (if Ubuntu/Debian lacks FUSE2, install `libfuse2` or run with `--appimage-extract-and-run`).',
     '> **Other files (`latest.json`, `Source code`):** `latest.json` is used automatically by the In-App Auto-Updater, and `Source code (zip/tar.gz)` are for developers ([docs/DEVELOPMENT.md](https://github.com/' + REPO + '/blob/main/docs/DEVELOPMENT.md)).',
-    '> **Docs / คู่มือ:** [User Guide (EN / TH)](https://github.com/' + REPO + '/blob/main/docs/USER_GUIDE.md) · [Plugin Setup (EN / TH)](https://github.com/' + REPO + '/blob/main/plugins/README.md) · [CHANGELOG](https://github.com/' + REPO + '/blob/main/CHANGELOG.md)',
+    '> **Docs / คู่มือ:** [Wiki Home](https://github.com/' + REPO + '/wiki) · [KaizerConverter Guide](https://github.com/' + REPO + '/wiki/Plugin-KaizerConverter) · [User Guide (EN / TH)](https://github.com/' + REPO + '/blob/main/docs/USER_GUIDE.md) · [Plugin Setup (EN / TH)](https://github.com/' + REPO + '/blob/main/plugins/README.md) · [CHANGELOG](https://github.com/' + REPO + '/blob/main/CHANGELOG.md)',
     '',
     '---',
   ].join('\n');

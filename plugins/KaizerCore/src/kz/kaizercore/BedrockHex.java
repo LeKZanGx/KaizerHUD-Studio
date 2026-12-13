@@ -672,7 +672,7 @@ final class BedrockHex implements Listener {
                     }
                 } else if (data.getType() == EntityDataTypes.ADV_COMPONENT) {
                     Component comp = (Component) data.getValue();
-                    var res = hex.converter.convert(comp);
+                    var res = hex.converter.convertForDebugText(comp);
                     if (res.changed()) {
                         data.setValue(res.component());
                         changed = true;

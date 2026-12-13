@@ -49,7 +49,7 @@ import java.util.concurrent.TimeUnit;
 )
 public final class KaizerProxy {
 
-    static final String VERSION = "1.0.0";
+    static final String VERSION = "1.0.1";
     static final MinecraftChannelIdentifier CHANNEL = MinecraftChannelIdentifier.create("kaizer", "geyser");
     static final int PROTOCOL = 1;
 
