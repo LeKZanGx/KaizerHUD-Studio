@@ -43,14 +43,8 @@ public final class EmojiFontConverter {
         Map<Integer, Map<Integer, BufferedImage>> byPage = new TreeMap<>();
         int glyphCount = 0;
 
-        for (String p : assets.listAll("assets/")) {
-            if (!p.contains("/font/") || !p.endsWith(".json")) continue;
-            String lowPath = p.toLowerCase(Locale.ROOT);
-            if (lowPath.contains("betterhud") || lowPath.contains("bedrockhex")
-                    || lowPath.contains("kaizer_dynamic_icons") || lowPath.contains("kaizer_vanilla_icons")
-                    || lowPath.contains("kaizer_dialogue") || lowPath.contains("/kzdlg/")) {
-                continue;
-            }
+        java.util.Set<String> skipNs = ChestGuiConverter.detectInternalUiFontNamespaces(assets, java.util.Set.of());
+        for (String p : ChestGuiConverter.listPrioritizedFontJsons(assets, skipNs)) {
             Optional<JsonObject> opt = assets.readJson(p);
             if (opt.isEmpty() || !opt.get().has("providers")) continue;
             JsonArray providers = opt.get().getAsJsonArray("providers");
@@ -73,9 +67,12 @@ public final class EmojiFontConverter {
                 if (chars == null || chars.isEmpty()) continue;
 
                 String[] nsF = PackAssetSource.splitId(fileRef);
-                String texPath = "assets/" + nsF[0] + "/textures/" + nsF[1];
-                if (!texPath.endsWith(".png")) texPath += ".png";
-                byte[] bytes = assets.readBytes(texPath);
+                byte[] bytes = assets.readTextureBytes(fileRef);
+                if (bytes == null) {
+                    String texPath = "assets/" + nsF[0] + "/textures/" + nsF[1];
+                    if (!texPath.endsWith(".png")) texPath += ".png";
+                    bytes = assets.readBytes(texPath);
+                }
                 if (bytes == null) continue;
                 BufferedImage sheet;
                 try {

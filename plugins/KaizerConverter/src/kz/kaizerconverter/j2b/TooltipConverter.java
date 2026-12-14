@@ -115,9 +115,12 @@ public final class TooltipConverter {
                 if (!seenPartCps.add(cp)) continue;
 
                 String[] nsF = PackAssetSource.splitId(fileRef);
-                String texPath = "assets/" + nsF[0] + "/textures/" + nsF[1];
-                if (!texPath.endsWith(".png")) texPath += ".png";
-                byte[] bytes = assets.readBytes(texPath);
+                byte[] bytes = assets.readTextureBytes(fileRef);
+                if (bytes == null) {
+                    String texPath = "assets/" + nsF[0] + "/textures/" + nsF[1];
+                    if (!texPath.endsWith(".png")) texPath += ".png";
+                    bytes = assets.readBytes(texPath);
+                }
                 if (bytes == null) continue;
                 BufferedImage img;
                 try {

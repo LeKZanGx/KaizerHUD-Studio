@@ -127,6 +127,7 @@ pub fn resolve_model_by_ref(
         inline_textures: BTreeMap::new(),
         inline_parent: None,
         is_chest_glider: false,
+        gui_model_ref: None,
     };
     resolve_item_model(vfs, &dummy, sprite_aliases)
 }

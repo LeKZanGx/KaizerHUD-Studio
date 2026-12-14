@@ -219,8 +219,12 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
                 displayBridge.start();
                 textDisplayBridge = new BedrockTextDisplayBridge(this);
                 textDisplayBridge.start();
-                modelBridge = new BedrockModelBridge(this);
-                modelBridge.start();
+                if (getConfig().getBoolean("bedrock.model-bridge", true)) {
+                    modelBridge = new BedrockModelBridge(this);
+                    modelBridge.start();
+                } else {
+                    getLogger().info("BedrockModelBridge disabled (bedrock.model-bridge: false).");
+                }
             }
         }
         bedrockHex = new BedrockHex(this);
@@ -716,6 +720,10 @@ public final class KaizerCorePlugin extends JavaPlugin implements Listener {
 
     BedrockTridentFix tridentFix() {
         return tridentFix;
+    }
+
+    BedrockDisplayBridge displayBridge() {
+        return displayBridge;
     }
 
     /** Opens a menu for the player (any thread). */

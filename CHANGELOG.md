@@ -2,6 +2,52 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.2.4 (2026-12-14)
+
+### English
+
+#### Plugins Updated
+- **Updated `KaizerConverter-1.0.1.jar`** & **`KaizerCore-1.1.4.jar`** (`KaizerExtension-1.0.3.jar` and `KaizerProxy-1.0.1.jar` unchanged)
+
+#### KaizerConverter 1.0.1 — ItemsAdder 4 & Nexo support, safer `/kconvert`
+- **ItemsAdder 4 packs**: reads `pack.mcmeta` overlays, `range_dispatch` items, the `gui` model of `select(display_context)` as the inventory icon, and `minecraft:special` models (`base`), so tridents and other special items convert. IA internal helpers (`_iainternal:player_model*`, `humanoid_equipment*`) and IA's remapped vanilla blocks (`block/original/*`) are skipped.
+- **Nexo packs**: CustomModelData items whose models use the `minecraft:` namespace (e.g. `minecraft:default/ruby_sword`) now convert; custom block models shipped by the pack are kept.
+- **Clearer report**: CustomModelData entries are counted as parsed / exported / skipped with the reason, fractional thresholds and duplicate CMDs are warned about, and a run that exports 0 items no longer replaces the previous working pack (use `/kconvert force` to override).
+- **Confirm, backup & restore**: `/kconvert confirm` before overwriting converted packs, automatic timestamped backups, `/kconvert backups`, and `/kconvert restore [latest|name]`.
+- **Fixed — Geyser rejected `kaizerj2b.mcpack`**: the icon index is now `kaizer_icon_index.json`; older Geyser builds read any zip entry whose name contains `manifest.json` as the pack manifest.
+- **Chest GUIs**: KaizerCore GUI Studio menu artwork is no longer mistaken for chest GUIs, ItemsAdder's `font_images` unicode cache is used to match menus, and frames snap to the 18×18 slot grid; fixed an NPE on menus without slots.
+- **Emoji fonts**: KaizerCore / GUI Studio / Dialogue internal fonts are no longer packed as Bedrock emoji (they used to overwrite glyph pages).
+- **BetterHud → Bedrock HUD**: honours `disable-legacy-offset: false` (layouts move up 54 px), layout `offset`/`align` centering, `pixel:`/`gui:` offsets, image scale, and `[string:x]` / `[number:x]` placeholders from `placeholders/*.yml` — matching Desktop Studio's HUD import.
+
+#### KaizerCore 1.1.4
+- **Thrown custom tridents** fly as `kaizer:item_display` with exact Bedrock rotation instead of an armor-stand proxy.
+- New `bedrock.model-bridge` option (default `true`) to turn the native BetterModel/ModelEngine Bedrock bridge off when diagnosing connection problems.
+
+#### Desktop Studio (J2B)
+- Same ItemsAdder 4 handling as KaizerConverter: skips `_iainternal` helper items, reads `minecraft:special` base models, uses the `gui` display-context model as the 2D icon, and applies the new block rules (skip `block/original/*`, keep `minecraft:` block models the pack ships).
+
+### ภาษาไทย
+
+#### ปลั๊กอินที่อัปเดตในเวอร์ชันนี้
+- **อัปเดต `KaizerConverter-1.0.1.jar`** และ **`KaizerCore-1.1.4.jar`** (`KaizerExtension-1.0.3.jar` และ `KaizerProxy-1.0.1.jar` ไม่เปลี่ยน)
+
+#### KaizerConverter 1.0.1 — รองรับ ItemsAdder 4 และ Nexo, `/kconvert` ปลอดภัยขึ้น
+- **แพ็ก ItemsAdder 4**: อ่าน overlay ใน `pack.mcmeta`, ไอเท็มแบบ `range_dispatch`, ใช้โมเดล `gui` ของ `select(display_context)` เป็นไอคอนในช่องเก็บของ และอ่านโมเดล `minecraft:special` (`base`) ทำให้สามง่ามและไอเท็มพิเศษแปลงได้ ข้ามไอเท็มภายในของ IA (`_iainternal:player_model*`, `humanoid_equipment*`) และบล็อก vanilla ที่ IA ย้ายไว้ (`block/original/*`)
+- **แพ็ก Nexo**: ไอเท็ม CustomModelData ที่โมเดลอยู่ใน namespace `minecraft:` (เช่น `minecraft:default/ruby_sword`) แปลงได้แล้ว และเก็บโมเดลบล็อกคัสตอมที่แพ็กมีมาให้
+- **รายงานชัดขึ้น**: นับ CustomModelData ว่าอ่านได้ / แปลงได้ / ข้ามกี่ตัวพร้อมเหตุผล เตือน threshold ทศนิยมและ CMD ซ้ำ และถ้ารอบไหนแปลงได้ 0 ไอเท็ม จะไม่เอาไปทับแพ็กเดิมที่ใช้ได้ (สั่ง `/kconvert force` ถ้าต้องการทับ)
+- **ยืนยัน สำรอง และกู้คืน**: ต้องพิมพ์ `/kconvert confirm` ก่อนเขียนทับแพ็กเดิม, สำรองไฟล์อัตโนมัติพร้อมเวลา, `/kconvert backups` และ `/kconvert restore [latest|ชื่อ]`
+- **แก้ — Geyser ไม่ยอมโหลด `kaizerj2b.mcpack`**: เปลี่ยนชื่อไฟล์ดัชนีไอคอนเป็น `kaizer_icon_index.json` เพราะ Geyser รุ่นเก่าอ่านทุกไฟล์ที่ชื่อมีคำว่า `manifest.json` เป็นไฟล์หลักของแพ็ก
+- **Chest GUI**: ไม่เข้าใจผิดว่ารูปเมนูของ KaizerCore GUI Studio เป็น chest GUI แล้ว, ใช้ unicode cache ของ `font_images` ใน ItemsAdder จับคู่เมนู, จัดกรอบให้ตรงช่อง 18×18 และแก้ NPE ของเมนูที่ไม่มีจำนวนช่อง
+- **ฟอนต์อิโมจิ**: ไม่เอาฟอนต์ภายในของ KaizerCore / GUI Studio / Dialogue ไปทำเป็นอิโมจิ Bedrock อีก (เดิมไปทับหน้า glyph)
+- **BetterHud → HUD Bedrock**: รองรับ `disable-legacy-offset: false` (ยก layout ขึ้น 54px), การจัดกลางด้วย `offset`/`align` ของ layout, ระยะ `pixel:`/`gui:`, scale ของรูป และ placeholder `[string:x]` / `[number:x]` จาก `placeholders/*.yml` ให้ตรงกับการนำเข้า HUD ของ Desktop Studio
+
+#### KaizerCore 1.1.4
+- **สามง่ามคัสตอมที่ปาออกไป** บินด้วย `kaizer:item_display` หมุนตรงทิศบน Bedrock แทน armor stand
+- เพิ่มตัวเลือก `bedrock.model-bridge` (ค่าเริ่มต้น `true`) ไว้ปิดสะพานโมเดล BetterModel/ModelEngine ฝั่ง Bedrock ตอนไล่หาสาเหตุผู้เล่นหลุด
+
+#### Desktop Studio (J2B)
+- รองรับ ItemsAdder 4 แบบเดียวกับ KaizerConverter: ข้ามไอเท็มภายใน `_iainternal`, อ่านโมเดล `minecraft:special` แบบ base, ใช้โมเดล display-context `gui` เป็นไอคอน 2D และใช้กฎบล็อกใหม่ (ข้าม `block/original/*`, เก็บโมเดลบล็อก `minecraft:` ที่แพ็กมีมาให้)
+
 ## v1.2.3 (2026-12-13)
 
 ### English

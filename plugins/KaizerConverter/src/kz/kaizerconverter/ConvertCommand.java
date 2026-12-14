@@ -34,14 +34,20 @@ public final class ConvertCommand implements CommandExecutor, TabCompleter {
 
         String sub = args.length == 0 ? "auto" : args[0].toLowerCase(Locale.ROOT);
         switch (sub) {
-            case "auto", "run" -> plugin.runConversion(sender, "all", false);
-            case "j2b" -> plugin.runConversion(sender, "j2b", false);
-            case "dialogue", "dialogues" -> plugin.runConversion(sender, "dialogues", false);
-            case "hud" -> plugin.runConversion(sender, "hud", false);
-            case "icons" -> plugin.runConversion(sender, "icons", false);
+            case "auto", "run" -> plugin.runConversion(sender, "all", false, false);
+            case "j2b" -> plugin.runConversion(sender, "j2b", false, false);
+            case "dialogue", "dialogues" -> plugin.runConversion(sender, "dialogues", false, false);
+            case "hud" -> plugin.runConversion(sender, "hud", false, false);
+            case "icons" -> plugin.runConversion(sender, "icons", false, false);
             case "force" -> {
                 String mod = args.length >= 2 ? args[1].toLowerCase(Locale.ROOT) : "all";
-                plugin.runConversion(sender, mod, true);
+                plugin.runConversion(sender, mod, true, false);
+            }
+            case "confirm" -> plugin.confirmPendingConversion(sender);
+            case "backups" -> plugin.showBackups(sender);
+            case "restore" -> {
+                String target = args.length >= 2 ? args[1] : "latest";
+                plugin.restoreBackup(sender, target);
             }
             case "status" -> showStatus(sender);
             case "reload" -> {
@@ -52,12 +58,15 @@ public final class ConvertCommand implements CommandExecutor, TabCompleter {
             default -> {
                 sender.sendMessage(Component.text("KaizerConverter Commands:", NamedTextColor.AQUA));
                 sender.sendMessage(Component.text("  /kconvert            - Auto-scan & convert all changed packs/plugins", NamedTextColor.GRAY));
+                sender.sendMessage(Component.text("  /kconvert confirm    - Confirm overwriting existing converted packs (auto-backups old files)", NamedTextColor.GRAY));
                 sender.sendMessage(Component.text("  /kconvert j2b        - Convert J2B + BetterModel + Geyser mappings", NamedTextColor.GRAY));
                 sender.sendMessage(Component.text("  /kconvert dialogues  - Convert LuxDialogues -> KaizerCore + Bedrock", NamedTextColor.GRAY));
                 sender.sendMessage(Component.text("  /kconvert hud        - Convert BetterHud -> KaizerCore + Bedrock HUD", NamedTextColor.GRAY));
                 sender.sendMessage(Component.text("  /kconvert icons      - Render 2D/3D custom item icons only", NamedTextColor.GRAY));
                 sender.sendMessage(Component.text("  /kconvert status     - Show detected sources & cache status", NamedTextColor.GRAY));
                 sender.sendMessage(Component.text("  /kconvert force      - Force full rebuild (ignore SHA-256 cache)", NamedTextColor.GRAY));
+                sender.sendMessage(Component.text("  /kconvert backups    - List automatic backups in plugins/KaizerConverter/backups/", NamedTextColor.GRAY));
+                sender.sendMessage(Component.text("  /kconvert restore    - Restore previous backup (latest or backup name)", NamedTextColor.GRAY));
                 sender.sendMessage(Component.text("  /kconvert reload     - Reload config.yml", NamedTextColor.GRAY));
             }
         }
@@ -120,12 +129,18 @@ public final class ConvertCommand implements CommandExecutor, TabCompleter {
                                                @NotNull String alias, @NotNull String[] args) {
         if (!sender.hasPermission("kaizerconverter.admin")) return List.of();
         if (args.length == 1) {
-            return List.of("auto", "j2b", "dialogues", "hud", "icons", "status", "force", "reload").stream()
+            return List.of("auto", "confirm", "j2b", "dialogues", "hud", "icons", "status", "force", "backups", "restore", "reload").stream()
                     .filter(s -> s.startsWith(args[0].toLowerCase(Locale.ROOT))).toList();
         }
         if (args.length == 2 && "force".equalsIgnoreCase(args[0])) {
             return List.of("all", "j2b", "dialogues", "hud", "icons").stream()
                     .filter(s -> s.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
+        }
+        if (args.length == 2 && "restore".equalsIgnoreCase(args[0])) {
+            List<String> opts = new java.util.ArrayList<>();
+            opts.add("latest");
+            for (var b : plugin.backupManager().listBackups()) opts.add(b.name());
+            return opts.stream().filter(s -> s.toLowerCase(Locale.ROOT).startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
         }
         return List.of();
     }

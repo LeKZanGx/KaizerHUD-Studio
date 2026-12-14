@@ -126,9 +126,14 @@ public final class J2BPackBuilder {
         // ──────────────── 1. CUSTOM ITEMS (1.21.4+ client items + live inspected items) ────────────────
         for (String itemId : assets.listClientItemIds()) {
             String[] nsKey = PackAssetSource.splitId(itemId);
-            // Skip vanilla overrides (handled in CMD step) and BetterModel/ModelEngine internal bone items
-            // (Bedrock renders 3D entities natively via .bbmodel 1-Entity models, not bone items!)
+            // Skip vanilla overrides (handled in CMD step), BetterModel/ModelEngine internal bone items,
+            // and internal wardrobe/emote dummy items (player_model / humanoid_equipment).
             if ("minecraft".equals(nsKey[0]) || "bettermodel".equals(nsKey[0]) || "modelengine".equals(nsKey[0])) continue;
+            // Skip ItemsAdder internal player-skin emote & humanoid-equipment helper models (not real items)
+            if ("_iainternal".equals(nsKey[0])
+                    && (nsKey[1].startsWith("player_model") || nsKey[1].startsWith("humanoid_equipment"))) {
+                continue;
+            }
 
             Optional<JsonObject> opt = assets.readClientItem(itemId);
             if (opt.isEmpty()) continue;
@@ -361,15 +366,43 @@ public final class J2BPackBuilder {
             addGeyserItemEntry(geyserItemsByBase, baseItem, entry);
         }
 
-        // ──────────────── 2. LEGACY CUSTOM_MODEL_DATA OVERRIDES ────────────────
+        // ──────────────── 2. CUSTOM_MODEL_DATA ITEMS (ItemsAdder 4 overlays + MMOItems range_dispatch + legacy overrides) ────────────────
+        IaArmorIndex iaArmors = IaArmorIndex.scan(pluginsDir);
+        Map<String, Map<Integer, String>> cmdItemsByBase = new LinkedHashMap<>();
+        Map<String, Map<Integer, String>> cmdGuiIconsByBase = new LinkedHashMap<>();
+        List<String> cmdConflicts = new ArrayList<>();
+
+        // 2A. 1.21.4+ assets/minecraft/items/*.json (merge ALL layers so both root MMOItems AND ia_overlay_* ItemsAdder are included!)
+        for (String itemId : assets.listClientItemIds()) {
+            String[] nsKey = PackAssetSource.splitId(itemId);
+            if (!"minecraft".equals(nsKey[0]) || nsKey[1].startsWith("destroy_stage")) continue;
+            String baseItem = "minecraft:" + nsKey[1];
+            Map<Integer, String> cmdModels = cmdItemsByBase.computeIfAbsent(baseItem, k -> new LinkedHashMap<>());
+            Map<Integer, String> cmdGuiIcons = cmdGuiIconsByBase.computeIfAbsent(baseItem, k -> new LinkedHashMap<>());
+            for (JsonObject layerObj : assets.readAllJsonLayers("assets/minecraft/items/" + nsKey[1] + ".json")) {
+                if (layerObj.has("model") && layerObj.get("model").isJsonObject()) {
+                    // Conflicts are judged per document: overlays legitimately repeat the same CMD per MC version.
+                    Map<Integer, String> layerModels = new LinkedHashMap<>();
+                    List<String> layerConflicts = new ArrayList<>();
+                    collectCmdRangeDispatch(layerObj.getAsJsonObject("model"), layerModels, cmdGuiIcons, layerConflicts);
+                    layerModels.forEach(cmdModels::putIfAbsent);
+                    for (String c : layerConflicts) cmdConflicts.add(baseItem + ": " + c);
+                }
+            }
+        }
+
+        // 2B. Legacy assets/minecraft/models/item/*.json overrides (ItemsAdder 3 / Oraxen / pre-1.21.4 fallback)
         for (String p : assets.listAll("assets/minecraft/models/item/")) {
             if (!p.endsWith(".json")) continue;
             String matKey = p.substring("assets/minecraft/models/item/".length(), p.length() - 5);
+            if (matKey.contains("/")) continue;
             String baseItem = "minecraft:" + matKey;
             Optional<JsonObject> opt = assets.readJson(p);
             if (opt.isEmpty()) continue;
             JsonObject obj = opt.get();
             if (!obj.has("overrides") || !obj.get("overrides").isJsonArray()) continue;
+            Map<Integer, String> cmdModels = cmdItemsByBase.computeIfAbsent(baseItem, k -> new LinkedHashMap<>());
+            Map<Integer, String> legacyInFile = new LinkedHashMap<>();
             for (JsonElement oe : obj.getAsJsonArray("overrides")) {
                 if (!oe.isJsonObject()) continue;
                 JsonObject ov = oe.getAsJsonObject();
@@ -378,62 +411,57 @@ public final class J2BPackBuilder {
                 if (!pred.has("custom_model_data") || !pred.get("custom_model_data").isJsonPrimitive()) continue;
                 int cmd = pred.get("custom_model_data").getAsInt();
                 String targetModel = ov.get("model").getAsString();
-                String kzId = "kz_" + IconPackBuilder.shortHash(baseItem + "|" + cmd + "|" + targetModel);
-                String bedrockId = "kaizer_j2b:" + kzId;
-                if (!seenBedrockIds.add(bedrockId)) continue;
-
-                Optional<PureJavaIconRenderer.RenderResult> rendered = iconRenderer.renderModelRef(targetModel, null);
-                if (rendered.isEmpty()) continue;
-                String iconTexPath = "textures/zicons/" + kzId;
-                zipFiles.put(iconTexPath + ".png", rendered.get().toPngBytes());
-                itemTextureAtlas.put(kzId, iconTexPath);
-                iconManifestCmds.put(baseItem + "|" + cmd, iconTexPath);
-
-                ServerItemInspector.InspectedItem live = liveByCmd.get(baseItem + "|" + cmd);
-                String displayName = live != null ? live.displayName() : ServerItemInspector.prettifyId(targetModel);
-                if (rendered.get().is3D()) items3D++; else items2D++;
-
-                JsonObject entry = new JsonObject();
-                entry.addProperty("type", "legacy");
-                entry.addProperty("bedrock_identifier", bedrockId);
-                entry.addProperty("display_name", displayName);
-                entry.addProperty("custom_model_data", cmd);
-                JsonObject opts = new JsonObject();
-                JsonObject icons = new JsonObject();
-                icons.addProperty("default", kzId);
-                opts.add("icons", icons);
-                opts.addProperty("allow_offhand", true);
-                entry.add("bedrock_options", opts);
-                addGeyserItemEntry(geyserItemsByBase, baseItem, entry);
+                if (cmd > 0 && targetModel != null && !targetModel.isBlank()) {
+                    // Only plain {custom_model_data} predicates can conflict; extra keys (blocking, pulling,
+                    // charged ...) are state variants of the same CMD.
+                    String kept = pred.size() == 1 ? legacyInFile.putIfAbsent(cmd, targetModel) : null;
+                    if (kept != null && !kept.equals(targetModel)) {
+                        cmdConflicts.add(baseItem + ": CMD " + cmd + " assigned twice in " + p
+                                + ": kept " + kept + ", skipped " + targetModel);
+                    }
+                    cmdModels.putIfAbsent(cmd, targetModel);
+                }
             }
         }
 
-        // ──────────────── 2B. 1.21.4+ VANILLA ITEMS range_dispatch (MMOItems / IA-to-CE custom_model_data) ────────────────
-        for (String itemId : assets.listClientItemIds()) {
-            String[] nsKey = PackAssetSource.splitId(itemId);
-            if (!"minecraft".equals(nsKey[0])) continue;
-            if (nsKey[1].startsWith("destroy_stage")) continue;
-            Optional<JsonObject> opt = assets.readClientItem(itemId);
-            if (opt.isEmpty() || !opt.get().has("model") || !opt.get().get("model").isJsonObject()) continue;
-
-            String baseItem = "minecraft:" + nsKey[1];
-            Map<Integer, String> cmdModels = new LinkedHashMap<>();
-            collectCmdRangeDispatch(opt.get().getAsJsonObject("model"), cmdModels);
-
-            for (Map.Entry<Integer, String> ce : cmdModels.entrySet()) {
+        // Parsed / exported / skipped CMD entries with reasons (a pack whose entries ALL get skipped must not
+        // silently produce an empty item map).
+        int cmdParsed = 0, cmdExported = 0, skipVanilla = 0, skipEntityBone = 0, skipDuplicate = 0, skipUnrenderable = 0;
+        List<String> unrenderable = new ArrayList<>();
+        Set<String> seenBaseCmd = new LinkedHashSet<>();
+        for (Map.Entry<String, Map<Integer, String>> baseEntry : cmdItemsByBase.entrySet()) {
+            String baseItem = baseEntry.getKey();
+            for (Map.Entry<Integer, String> ce : baseEntry.getValue().entrySet()) {
                 int cmd = ce.getKey();
                 String targetModel = ce.getValue();
                 if (cmd <= 0 || targetModel == null || targetModel.isBlank()) continue;
+                cmdParsed++;
                 String[] mNs = PackAssetSource.splitId(targetModel);
-                if ("minecraft".equals(mNs[0]) && !mNs[1].contains("custom")) continue;
-                if ("bettermodel".equals(mNs[0]) || "modelengine".equals(mNs[0])) continue;
+                if (isVanillaFallbackModel(baseItem, targetModel)) { skipVanilla++; continue; }
+                // ModelEngine/BetterModel bone overrides stay exported (as in v1.2.3): Bedrock needs them to draw
+                // those models as display-entity items when the native model bridge is off. IA's player-model
+                // helpers never render, so they are only counted.
+                if ("_iainternal".equals(mNs[0]) && mNs[1].startsWith("entity/")) { skipEntityBone++; continue; }
+                if (!seenBaseCmd.add(baseItem + "|" + cmd)) { skipDuplicate++; continue; }
 
                 String kzId = "kz_" + IconPackBuilder.shortHash(baseItem + "|" + cmd + "|" + targetModel);
                 String bedrockId = "kaizer_j2b:" + kzId;
-                if (!seenBedrockIds.add(bedrockId)) continue;
+                if (!seenBedrockIds.add(bedrockId)) { skipDuplicate++; continue; }
 
-                Optional<PureJavaIconRenderer.RenderResult> rendered = iconRenderer.renderModelRef(targetModel, null);
-                if (rendered.isEmpty()) continue;
+                String guiIconModel = cmdGuiIconsByBase.getOrDefault(baseItem, Map.of()).get(cmd);
+                Optional<PureJavaIconRenderer.RenderResult> rendered = (guiIconModel != null && !guiIconModel.equals(targetModel))
+                        ? iconRenderer.renderModelRef(guiIconModel, null)
+                        : Optional.empty();
+                boolean renderedFromGuiIcon = rendered.isPresent();
+                if (rendered.isEmpty()) {
+                    rendered = iconRenderer.renderModelRef(targetModel, null);
+                }
+                if (rendered.isEmpty()) {
+                    skipUnrenderable++;
+                    if (unrenderable.size() < 15) unrenderable.add(baseItem + " CMD " + cmd + " -> " + targetModel);
+                    continue;
+                }
+                cmdExported++;
                 String iconTexPath = "textures/zicons/" + kzId;
                 zipFiles.put(iconTexPath + ".png", rendered.get().toPngBytes());
                 itemTextureAtlas.put(kzId, iconTexPath);
@@ -441,17 +469,88 @@ public final class J2BPackBuilder {
 
                 ServerItemInspector.InspectedItem live = liveByCmd.get(baseItem + "|" + cmd);
                 String displayName = live != null ? live.displayName() : ServerItemInspector.prettifyId(targetModel);
-                boolean is3D = rendered.get().is3D();
+                boolean is3D = renderedFromGuiIcon ? has3DElements(targetModel) : rendered.get().is3D();
+                boolean isElytra = (live != null && live.isElytra()) || "minecraft:elytra".equals(baseItem);
                 boolean isBowOnly = "minecraft:bow".equals(baseItem);
                 boolean isCrossbow = "minecraft:crossbow".equals(baseItem);
                 boolean isBow = isBowOnly || isCrossbow;
                 boolean isShield = "minecraft:shield".equals(baseItem);
                 boolean isTrident = "minecraft:trident".equals(baseItem);
                 boolean isSpear = baseItem.endsWith("_spear");
+                boolean mappedArmor = false;
                 boolean mapped2DSpear = false;
                 boolean mapped3DSpear = false;
 
-                if (is3D) {
+                if (isElytra) {
+                    elytras++;
+                    int eid = elytras;
+                    JsonObject eObj = new JsonObject();
+                    eObj.addProperty("id", eid);
+                    eObj.addProperty("key", "legacy|" + baseItem + "|" + cmd);
+                    eObj.add("item_model", JsonNull.INSTANCE);
+                    if (live != null && live.equipmentAsset() != null) eObj.addProperty("equipment_asset", live.equipmentAsset());
+                    else eObj.add("equipment_asset", JsonNull.INSTANCE);
+                    eObj.addProperty("custom_model_data", cmd);
+                    eObj.addProperty("base_item", baseItem);
+                    eObj.addProperty("is_3d", is3D);
+                    eObj.addProperty("frames", 1);
+                    eObj.addProperty("icon_texture", iconTexPath);
+                    eObj.addProperty("_iconTex", iconTexPath);
+                    elytrasArr.add(eObj);
+
+                    if (is3D) {
+                        ResolvedModelData rmd = resolveModelData(targetModel);
+                        if (rmd != null && rmd.elements != null) {
+                            TextureStitcher.StitchedAtlas atlas = stitchModelTextures(rmd.textures, true);
+                            String texBase = "textures/zmodels/s_ely_" + eid;
+                            if (atlas.isAnimated()) {
+                                for (int f = 0; f < atlas.frameCount(); f++) {
+                                    zipFiles.put(texBase + "_f" + f + ".png", atlas.framePngBytes(f));
+                                }
+                                eObj.addProperty("frames", atlas.frameCount());
+                                eObj.addProperty("_texBase", texBase);
+                                eObj.addProperty("_fps", Math.max(1.0, Math.min(20.0, 20.0 / atlas.frametimeTicks())));
+                            } else {
+                                zipFiles.put(texBase + ".png", atlas.toPngBytes());
+                                eObj.addProperty("_tex", texBase);
+                            }
+                            String geoId = "geometry.kaizer_j2b.ew_" + kzId;
+                            BedrockGeometryBuilder.BuiltGeometry bg = BedrockGeometryBuilder.buildElytraGeometry(
+                                    geoId, rmd.elements, rmd.textures, atlas, rmd.display);
+                            zipFiles.put("models/entity/ew_" + kzId + ".geo.json",
+                                    COMPACT.toJson(bg.geometryJson()).getBytes(StandardCharsets.UTF_8));
+                            eObj.addProperty("_geo", geoId);
+                        }
+                    } else if (live != null && live.equipmentAsset() != null) {
+                        String wingTex = copyEquipmentTexture(live.equipmentAsset(), "wings", zipFiles);
+                        if (wingTex != null) eObj.addProperty("_tex", wingTex);
+                    }
+                }
+
+                // Handle Custom Armor attachable (1.21.4+ equipment/*.json OR ItemsAdder armors_rendering leather-shader!)
+                String resolvedEquipSlot = (live != null && live.equipSlot() != null) ? live.equipSlot() : slotFromBaseMaterial(baseItem);
+                if (!isElytra && resolvedEquipSlot != null) {
+                    String armorTex = null;
+                    if (live != null && live.equipmentAsset() != null) {
+                        String layer = "legs".equals(resolvedEquipSlot) ? "humanoid_leggings" : "humanoid";
+                        armorTex = copyEquipmentTexture(live.equipmentAsset(), layer, zipFiles);
+                    }
+                    if (armorTex == null && live != null && live.pluginItemId() != null) {
+                        armorTex = iaArmors.copyArmorTexture(live.pluginItemId(), resolvedEquipSlot, zipFiles);
+                    }
+                    if (armorTex == null) {
+                        armorTex = iaArmors.copyArmorTextureByModel(targetModel, resolvedEquipSlot, zipFiles);
+                    }
+                    if (armorTex != null) {
+                        JsonObject att = AttachableBuilder.armorAttachable(bedrockId, resolvedEquipSlot, armorTex);
+                        zipFiles.put("attachables/" + kzId + ".attachable.json",
+                                GSON.toJson(att).getBytes(StandardCharsets.UTF_8));
+                        armors++;
+                        mappedArmor = true;
+                    }
+                }
+
+                if (!isElytra && !mappedArmor && is3D) {
                     ResolvedModelData rmd = resolveModelData(targetModel);
                     if (rmd != null && rmd.elements != null && !rmd.elements.isEmpty()) {
                         TextureStitcher.StitchedAtlas atlas = stitchModelTextures(rmd.textures, true);
@@ -521,7 +620,7 @@ public final class J2BPackBuilder {
                     } else {
                         items2D++;
                     }
-                } else if (isSpear) {
+                } else if (!isElytra && !mappedArmor && isSpear) {
                     String spearTex = copySpearInHandTexture(null, targetModel, targetModel, kzId, iconTexPath, zipFiles);
                     JsonObject att = AttachableBuilder.spear2DAttachable(bedrockId, spearTex);
                     zipFiles.put("attachables/" + kzId + ".attachable.json",
@@ -529,7 +628,7 @@ public final class J2BPackBuilder {
                     has2DSpears = true;
                     mapped2DSpear = true;
                     items2D++;
-                } else {
+                } else if (!isElytra && !mappedArmor) {
                     items2D++;
                 }
 
@@ -548,7 +647,7 @@ public final class J2BPackBuilder {
                 icons.addProperty("default", kzId);
                 opts.add("icons", icons);
                 opts.addProperty("allow_offhand", true);
-                if (isBow || isTrident || isSpear || (!is3D && isHandheldModel(targetModel))) {
+                if (isBow || isTrident || isSpear || (!is3D && !isElytra && isHandheldModel(targetModel))) {
                     opts.addProperty("display_handheld", true);
                 }
                 if (mapped2DSpear || mapped3DSpear) {
@@ -561,9 +660,29 @@ public final class J2BPackBuilder {
                     opts.add("tags", tags);
                     entry.add("components", buildSpearComponents());
                 }
+                if (mappedArmor && resolvedEquipSlot != null) {
+                    opts.addProperty("armor_type", switch (resolvedEquipSlot) {
+                        case "head" -> "helmet";
+                        case "chest" -> "chestplate";
+                        case "legs" -> "leggings";
+                        case "feet" -> "boots";
+                        default -> "chestplate";
+                    });
+                }
                 entry.add("bedrock_options", opts);
                 addGeyserItemEntry(geyserItemsByBase, baseItem, entry);
             }
+        }
+
+        report.info("CustomModelData entries: " + cmdParsed + " parsed, " + cmdExported + " exported, skipped "
+                + skipVanilla + " vanilla fallback, " + skipEntityBone + " IA player model, "
+                + skipDuplicate + " duplicate, " + skipUnrenderable + " missing model/texture.");
+        for (String u : unrenderable) report.warn("CMD model not found or has no texture: " + u);
+        for (int i = 0; i < Math.min(cmdConflicts.size(), 30); i++) report.warn("CMD conflict: " + cmdConflicts.get(i));
+        if (cmdConflicts.size() > 30) report.warn("CMD conflict: ... " + (cmdConflicts.size() - 30) + " more");
+        if (cmdParsed > 0 && cmdExported == 0) {
+            report.warn("All " + cmdParsed + " CustomModelData entries were skipped: no CMD item was exported. "
+                    + "Check the reasons above.");
         }
 
         // ──────────────── 3. ELYTRA ATTACHABLE + RENDER CONTROLLER + MANIFEST ────────────────
@@ -642,7 +761,8 @@ public final class J2BPackBuilder {
         iconManifestCmds.forEach(cm::addProperty);
         iconMan.add("item_models", im);
         iconMan.add("custom_model_data", cm);
-        zipFiles.put("kaizer_icon_manifest.json", GSON.toJson(iconMan).getBytes(StandardCharsets.UTF_8));
+        // Must not contain "manifest.json": older Geyser builds treat any entry matching it as the pack manifest.
+        zipFiles.put("kaizer_icon_index.json",GSON.toJson(iconMan).getBytes(StandardCharsets.UTF_8));
         zipFiles.put("manifest.json", buildManifest(patchVersion).getBytes(StandardCharsets.UTF_8));
 
         // Write unified kaizerj2b.mcpack atomically
@@ -705,8 +825,7 @@ public final class J2BPackBuilder {
                         ? ve.getValue().getAsJsonArray().get(0).getAsJsonObject() : null);
                 if (vObj == null || !vObj.has("model")) continue;
                 String modelRef = vObj.get("model").getAsString();
-                String[] nsM = PackAssetSource.splitId(modelRef);
-                if ("minecraft".equals(nsM[0]) && !nsM[1].contains("custom")) continue;
+                if (isVanillaBlockModel(blockKey, modelRef)) continue;
 
                 ResolvedModelData rmd = resolveModelData(modelRef);
                 if (rmd == null || rmd.textures.isEmpty()) continue;
@@ -931,7 +1050,7 @@ public final class J2BPackBuilder {
 
     private String registerBlockTexture(String texRef, Map<String, String> terrainTextureAtlas, Map<String, byte[]> zipFiles) {
         String[] tNs = PackAssetSource.splitId(texRef);
-        byte[] texBytes = assets.readBytes("assets/" + tNs[0] + "/textures/" + tNs[1] + ".png");
+        byte[] texBytes = assets.readTextureBytes(texRef);
         if (texBytes == null) return null;
         String slug = (tNs[0] + "_" + tNs[1]).replace('/', '_').replaceAll("[^a-zA-Z0-9_]+", "_");
         String zblockPath = "textures/zblocks/" + tNs[0] + "/" + tNs[1];
@@ -1307,10 +1426,7 @@ public final class J2BPackBuilder {
     }
 
     private int readFrametimeTicks(String texRef) {
-        String[] nsPath = PackAssetSource.splitId(texRef);
-        String p = nsPath[1];
-        if (p.endsWith(".png")) p = p.substring(0, p.length() - 4);
-        Optional<JsonObject> mcmeta = assets.readJson("assets/" + nsPath[0] + "/textures/" + p + ".png.mcmeta");
+        Optional<JsonObject> mcmeta = assets.readTextureMcmeta(texRef);
         if (mcmeta.isPresent() && mcmeta.get().has("animation") && mcmeta.get().get("animation").isJsonObject()) {
             JsonObject anim = mcmeta.get().getAsJsonObject("animation");
             if (anim.has("frametime") && anim.get("frametime").isJsonPrimitive()) {
@@ -1338,7 +1454,7 @@ public final class J2BPackBuilder {
             if (!t[1].contains("/")) texRef = t[0] + ":entity/equipment/" + layer + "/" + t[1];
         }
         String[] tNs = PackAssetSource.splitId(texRef);
-        byte[] bytes = assets.readBytes("assets/" + tNs[0] + "/textures/" + tNs[1] + ".png");
+        byte[] bytes = assets.readTextureBytes(texRef);
         if (bytes == null) return null;
         String dst = "textures/zarmor/" + tNs[0] + "/" + tNs[1];
         if ((dst + ".png").length() >= 76) {
@@ -1499,42 +1615,112 @@ public final class J2BPackBuilder {
                 || lo.endsWith(":chest") || lo.endsWith("_chest");
     }
 
-    /** Extracts (custom_model_data -> modelRef) entries from 1.21.4+ minecraft:range_dispatch item definitions. */
-    private static void collectCmdRangeDispatch(JsonObject def, Map<Integer, String> out) {
+    /**
+     * Extracts (custom_model_data -> primaryModelRef) and optional dedicated 2D GUI icon refs from 1.21.4+
+     * range_dispatch definitions. Geyser legacy mappings only take integer CMD from {@code floats[0]}, so
+     * {@code index != 0} dispatches are ignored and fractional / duplicate thresholds that collapse onto the same
+     * integer are reported in {@code conflicts} (first entry wins, nothing is renumbered).
+     */
+    private static void collectCmdRangeDispatch(JsonObject def, Map<Integer, String> out,
+                                                Map<Integer, String> guiIconsOut, List<String> conflicts) {
         if (def == null) return;
         String type = getStr(def, "type", "").toLowerCase(Locale.ROOT);
         if (type.endsWith("range_dispatch")) {
             String prop = getStr(def, "property", "").toLowerCase(Locale.ROOT);
-            if (prop.endsWith("custom_model_data") && def.has("entries") && def.get("entries").isJsonArray()) {
+            int index = def.has("index") && def.get("index").isJsonPrimitive() ? def.get("index").getAsInt() : 0;
+            if (prop.endsWith("custom_model_data") && index == 0
+                    && def.has("entries") && def.get("entries").isJsonArray()) {
+                Map<Integer, Double> rawByCmd = new LinkedHashMap<>();
                 for (JsonElement ee : def.getAsJsonArray("entries")) {
                     if (!ee.isJsonObject()) continue;
                     JsonObject eo = ee.getAsJsonObject();
                     if (!eo.has("threshold") || !eo.get("threshold").isJsonPrimitive()) continue;
-                    int cmd = (int) Math.round(eo.get("threshold").getAsDouble());
+                    double raw = eo.get("threshold").getAsDouble();
+                    int cmd = (int) Math.round(raw);
                     if (eo.has("model") && eo.get("model").isJsonObject()) {
-                        String ref = extractPrimaryModelRef(eo.getAsJsonObject("model"));
-                        if (ref != null && !ref.isBlank()) out.putIfAbsent(cmd, ref);
+                        JsonObject mObj = eo.getAsJsonObject("model");
+                        String ref = extractPrimaryModelRef(mObj);
+                        if (ref != null && !ref.isBlank()) {
+                            String kept = out.get(cmd);
+                            Double keptRaw = rawByCmd.get(cmd);
+                            if (kept == null) {
+                                out.put(cmd, ref);
+                                rawByCmd.put(cmd, raw);
+                            } else if (conflicts != null && keptRaw != null && !kept.equals(ref)) {
+                                conflicts.add("CMD " + fmtThreshold(keptRaw) + " and " + fmtThreshold(raw)
+                                        + " both map to " + cmd + ": kept " + kept + ", skipped " + ref);
+                            }
+                            if (conflicts != null && Math.abs(raw - cmd) > 1e-6 && kept == null) {
+                                conflicts.add("CMD threshold " + fmtThreshold(raw) + " is fractional; Geyser legacy mapping uses "
+                                        + cmd + " (" + ref + ")");
+                            }
+                        }
+                        if (guiIconsOut != null) {
+                            String guiRef = extractGuiIconModelRef(mObj);
+                            if (guiRef != null && !guiRef.isBlank()) guiIconsOut.putIfAbsent(cmd, guiRef);
+                        }
                     }
                 }
             }
         }
         if (def.has("fallback") && def.get("fallback").isJsonObject()) {
-            collectCmdRangeDispatch(def.getAsJsonObject("fallback"), out);
+            collectCmdRangeDispatch(def.getAsJsonObject("fallback"), out, guiIconsOut, conflicts);
         }
         if (def.has("on_false") && def.get("on_false").isJsonObject()) {
-            collectCmdRangeDispatch(def.getAsJsonObject("on_false"), out);
+            collectCmdRangeDispatch(def.getAsJsonObject("on_false"), out, guiIconsOut, conflicts);
         }
         if (def.has("on_true") && def.get("on_true").isJsonObject()) {
-            collectCmdRangeDispatch(def.getAsJsonObject("on_true"), out);
+            collectCmdRangeDispatch(def.getAsJsonObject("on_true"), out, guiIconsOut, conflicts);
         }
         if (def.has("cases") && def.get("cases").isJsonArray()) {
             for (JsonElement ce : def.getAsJsonArray("cases")) {
                 if (ce.isJsonObject() && ce.getAsJsonObject().has("model")
                         && ce.getAsJsonObject().get("model").isJsonObject()) {
-                    collectCmdRangeDispatch(ce.getAsJsonObject().getAsJsonObject("model"), out);
+                    collectCmdRangeDispatch(ce.getAsJsonObject().getAsJsonObject("model"), out, guiIconsOut, conflicts);
                 }
             }
         }
+    }
+
+    /** Extracts a dedicated 2D GUI icon model ref from {@code select(display_context)} cases matching {@code "gui"}. */
+    private static String extractGuiIconModelRef(JsonObject def) {
+        if (def == null) return null;
+        String type = getStr(def, "type", "").toLowerCase(Locale.ROOT);
+        if (type.endsWith("select")) {
+            String prop = getStr(def, "property", "").toLowerCase(Locale.ROOT);
+            if (prop.endsWith("display_context") && def.has("cases") && def.get("cases").isJsonArray()) {
+                for (JsonElement ce : def.getAsJsonArray("cases")) {
+                    if (!ce.isJsonObject()) continue;
+                    JsonObject co = ce.getAsJsonObject();
+                    if (!matchesGuiContext(co.get("when"))) continue;
+                    if (co.has("model") && co.get("model").isJsonObject()) {
+                        String ref = extractPrimaryModelRef(co.getAsJsonObject("model"));
+                        if (ref != null && !ref.isBlank()) return ref;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String fmtThreshold(double v) {
+        return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v);
+    }
+
+    private static boolean matchesGuiContext(JsonElement when) {
+        if (when == null) return false;
+        if (when.isJsonPrimitive()) return "gui".equalsIgnoreCase(when.getAsString());
+        if (when.isJsonArray()) {
+            for (JsonElement e : when.getAsJsonArray()) {
+                if (e.isJsonPrimitive() && "gui".equalsIgnoreCase(e.getAsString())) return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean has3DElements(String modelRef) {
+        ResolvedModelData rmd = resolveModelData(modelRef);
+        return rmd != null && rmd.elements != null && !rmd.elements.isEmpty();
     }
 
     private static boolean isBackCosmetic(String itemId, JsonObject display) {
@@ -1567,15 +1753,28 @@ public final class J2BPackBuilder {
         if (type.endsWith("model") && def.has("model") && def.get("model").isJsonPrimitive()) {
             return def.get("model").getAsString();
         }
+        // minecraft:special (trident / shield / chest ...) keeps its 3D in-hand model in "base"
+        if (type.endsWith("special") && def.has("base") && def.get("base").isJsonPrimitive()) {
+            return def.get("base").getAsString();
+        }
         if (def.has("fallback") && def.get("fallback").isJsonObject()) {
             return extractPrimaryModelRef(def.getAsJsonObject("fallback"));
         }
         if (def.has("on_false") && def.get("on_false").isJsonObject()) {
-            return extractPrimaryModelRef(def.getAsJsonObject("on_false"));
+            String r = extractPrimaryModelRef(def.getAsJsonObject("on_false"));
+            if (r != null) return r;
+        }
+        if (def.has("on_true") && def.get("on_true").isJsonObject()) {
+            String r = extractPrimaryModelRef(def.getAsJsonObject("on_true"));
+            if (r != null) return r;
         }
         if (def.has("cases") && def.get("cases").isJsonArray() && !def.getAsJsonArray("cases").isEmpty()) {
             JsonObject c0 = def.getAsJsonArray("cases").get(0).getAsJsonObject();
             if (c0.has("model") && c0.get("model").isJsonObject()) return extractPrimaryModelRef(c0.getAsJsonObject("model"));
+        }
+        if (def.has("entries") && def.get("entries").isJsonArray() && !def.getAsJsonArray("entries").isEmpty()) {
+            JsonObject e0 = def.getAsJsonArray("entries").get(0).getAsJsonObject();
+            if (e0.has("model") && e0.get("model").isJsonObject()) return extractPrimaryModelRef(e0.getAsJsonObject("model"));
         }
         if (def.has("models") && def.get("models").isJsonArray() && !def.getAsJsonArray("models").isEmpty()) {
             return extractPrimaryModelRef(def.getAsJsonArray("models").get(0).getAsJsonObject());
@@ -1645,8 +1844,7 @@ public final class J2BPackBuilder {
                 String texRef = BedrockGeometryBuilder.resolveTex(rmd.textures,
                         rmd.textures.containsKey("layer0") ? "#layer0" : ("#" + rmd.textures.keySet().iterator().next()));
                 if (texRef != null) {
-                    String[] tNs = PackAssetSource.splitId(texRef);
-                    byte[] png = assets.readBytes("assets/" + tNs[0] + "/textures/" + tNs[1] + ".png");
+                    byte[] png = assets.readTextureBytes(texRef);
                     if (png != null) {
                         String dst = "textures/zmodels/sp_" + kzId;
                         zipFiles.put(dst + ".png", png);
@@ -1751,5 +1949,187 @@ public final class J2BPackBuilder {
 
     private static String getStr(JsonObject o, String key, String def) {
         return (o != null && o.has(key) && o.get(key).isJsonPrimitive()) ? o.get(key).getAsString() : def;
+    }
+
+    /**
+     * {@code true} for vanilla {@code minecraft:*} fallbacks / CMD range-reset sentinels that must be skipped;
+     * {@code false} for custom namespaces and for custom {@code minecraft:} models actually shipped in the pack
+     * (Nexo {@code minecraft:default/*}, CraftEngine {@code item/custom/*}). Mirrors Desktop Studio
+     * {@code is_vanilla_fallback_model}.
+     */
+    private boolean isVanillaFallbackModel(String baseItem, String modelRef) {
+        String[] mNs = PackAssetSource.splitId(modelRef);
+        if (!"minecraft".equals(mNs[0])) return false;
+        Optional<JsonObject> json = assets.readJson("assets/minecraft/models/" + mNs[1] + ".json");
+        if (json.isEmpty()) return true;
+        String baseStem = PackAssetSource.splitId(baseItem)[1];
+        if (mNs[1].equals("item/" + baseStem)) return true;
+        JsonObject o = json.get();
+        return o.has("overrides") && o.get("overrides").isJsonArray() && !o.getAsJsonArray("overrides").isEmpty();
+    }
+
+    /** Vanilla block-state models to skip: ItemsAdder {@code block/original/*} remaps, unmodified vanilla models. */
+    private boolean isVanillaBlockModel(String blockKey, String modelRef) {
+        String[] mNs = PackAssetSource.splitId(modelRef);
+        if (mNs[1].startsWith("block/original/") || "block/empty".equals(mNs[1])) return true;
+        if (!"minecraft".equals(mNs[0])) return false;
+        if (mNs[1].equals("block/" + blockKey)) return true;
+        return !assets.exists("assets/minecraft/models/" + mNs[1] + ".json");
+    }
+
+    private static String slotFromBaseMaterial(String baseItem) {
+        if (baseItem == null) return null;
+        String lo = baseItem.toLowerCase(Locale.ROOT);
+        if (lo.endsWith("_helmet")) return "head";
+        if (lo.endsWith("_chestplate")) return "chest";
+        if (lo.endsWith("_leggings")) return "legs";
+        if (lo.endsWith("_boots")) return "feet";
+        return null;
+    }
+
+    /**
+     * Scans {@code plugins/ItemsAdder/contents/} for {@code armors_rendering:} (leather-shader custom armor sets
+     * whose raw {@code layer_1.png}/{@code layer_2.png} live in contents/ rather than generated.zip) and resolves
+     * them directly into Bedrock armor attachable textures.
+     */
+    private static final class IaArmorIndex {
+        private record ArmorLayers(Path layer1, Path layer2) {}
+        private final Map<String, ArmorLayers> byItemId = new LinkedHashMap<>();
+        private final Map<String, ArmorLayers> byNamespace = new LinkedHashMap<>();
+
+        static IaArmorIndex scan(Path pluginsDir) {
+            IaArmorIndex idx = new IaArmorIndex();
+            if (pluginsDir == null) return idx;
+            Path contents = pluginsDir.resolve("ItemsAdder").resolve("contents");
+            if (!Files.isDirectory(contents)) return idx;
+
+            org.yaml.snakeyaml.Yaml yaml = new org.yaml.snakeyaml.Yaml();
+            Map<String, ArmorLayers> byArmorKey = new LinkedHashMap<>();
+            Map<String, String> itemToArmorKey = new LinkedHashMap<>();
+
+            try (java.util.stream.Stream<Path> walk = Files.walk(contents, 8)) {
+                List<Path> ymls = walk.filter(p -> Files.isRegularFile(p)
+                        && p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".yml")).toList();
+                for (Path yml : ymls) {
+                    try {
+                        String raw = Files.readString(yml, StandardCharsets.UTF_8);
+                        if (!raw.contains("armors_rendering") && !raw.contains("custom_armor")) continue;
+                        Object parsed = yaml.load(raw);
+                        if (!(parsed instanceof Map<?, ?> root)) continue;
+                        String ns = "";
+                        if (root.get("info") instanceof Map<?, ?> info && info.get("namespace") != null) {
+                            ns = String.valueOf(info.get("namespace")).trim().toLowerCase(Locale.ROOT);
+                        }
+                        if (ns.isEmpty()) continue;
+
+                        // Find enclosing pack root (folder containing resourcepack/assets/)
+                        Path packRoot = findIaPackRoot(yml, contents);
+
+                        if (root.get("armors_rendering") instanceof Map<?, ?> arMap) {
+                            for (Map.Entry<?, ?> ae : arMap.entrySet()) {
+                                if (!(ae.getValue() instanceof Map<?, ?> aDef)) continue;
+                                String armorKey = String.valueOf(ae.getKey()).trim().toLowerCase(Locale.ROOT);
+                                Path l1 = resolveIaLayer(packRoot, contents, ns, aDef.get("layer_1"));
+                                Path l2 = resolveIaLayer(packRoot, contents, ns, aDef.get("layer_2"));
+                                if (l1 != null || l2 != null) {
+                                    ArmorLayers layers = new ArmorLayers(l1, l2);
+                                    byArmorKey.put(ns + ":" + armorKey, layers);
+                                    byArmorKey.putIfAbsent(armorKey, layers);
+                                    idx.byNamespace.putIfAbsent(ns, layers);
+                                }
+                            }
+                        }
+                        if (root.get("items") instanceof Map<?, ?> itemsMap) {
+                            for (Map.Entry<?, ?> ie : itemsMap.entrySet()) {
+                                if (!(ie.getValue() instanceof Map<?, ?> iDef)) continue;
+                                if (!(iDef.get("specific_properties") instanceof Map<?, ?> sp)) continue;
+                                if (!(sp.get("armor") instanceof Map<?, ?> arm)) continue;
+                                Object ca = arm.get("custom_armor");
+                                if (ca == null) continue;
+                                String itemKey = ns + ":" + String.valueOf(ie.getKey()).trim().toLowerCase(Locale.ROOT);
+                                String caStr = String.valueOf(ca).trim().toLowerCase(Locale.ROOT);
+                                itemToArmorKey.put(itemKey, caStr.contains(":") ? caStr : (ns + ":" + caStr));
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            } catch (IOException ignored) {}
+
+            for (Map.Entry<String, String> e : itemToArmorKey.entrySet()) {
+                ArmorLayers layers = byArmorKey.get(e.getValue());
+                if (layers == null && e.getValue().contains(":")) {
+                    layers = byArmorKey.get(e.getValue().substring(e.getValue().indexOf(':') + 1));
+                }
+                if (layers != null) idx.byItemId.put(e.getKey(), layers);
+            }
+            return idx;
+        }
+
+        private static Path findIaPackRoot(Path yml, Path contentsRoot) {
+            Path cur = yml.getParent();
+            while (cur != null && !cur.equals(contentsRoot)) {
+                if (Files.isDirectory(cur.resolve("resourcepack"))) return cur;
+                cur = cur.getParent();
+            }
+            return yml.getParent();
+        }
+
+        private static Path resolveIaLayer(Path packRoot, Path contentsRoot, String defaultNs, Object refObj) {
+            if (refObj == null) return null;
+            String raw = String.valueOf(refObj).trim().replace('\\', '/');
+            if (raw.isEmpty()) return null;
+            String[] nsPath = raw.contains(":") ? PackAssetSource.splitId(raw) : new String[]{defaultNs, raw};
+            String rel = nsPath[1];
+            if (!rel.endsWith(".png")) rel += ".png";
+            if (packRoot != null) {
+                Path direct = packRoot.resolve("resourcepack/assets/" + nsPath[0] + "/textures/" + rel);
+                if (Files.isRegularFile(direct)) return direct;
+            }
+            // Fallback: check under contents/<ns>/resourcepack/...
+            Path alt = contentsRoot.resolve(nsPath[0]).resolve("resourcepack/assets/" + nsPath[0] + "/textures/" + rel);
+            return Files.isRegularFile(alt) ? alt : null;
+        }
+
+        String copyArmorTexture(String pluginItemId, String slot, Map<String, byte[]> zipFiles) {
+            if (pluginItemId == null || slot == null) return null;
+            ArmorLayers layers = byItemId.get(pluginItemId.toLowerCase(Locale.ROOT));
+            if (layers == null) return null;
+            return writeLayer(layers, slot, pluginItemId, zipFiles);
+        }
+
+        String copyArmorTextureByModel(String modelRef, String slot, Map<String, byte[]> zipFiles) {
+            if (modelRef == null || slot == null) return null;
+            String[] nsKey = PackAssetSource.splitId(modelRef);
+            // Match exact item id first (e.g., ia_auto/violethelmet -> violetset:violethelmet)
+            String leaf = nsKey[1].contains("/") ? nsKey[1].substring(nsKey[1].lastIndexOf('/') + 1) : nsKey[1];
+            ArmorLayers layers = byItemId.get(nsKey[0] + ":" + leaf);
+            if (layers == null) {
+                for (Map.Entry<String, ArmorLayers> e : byItemId.entrySet()) {
+                    if (e.getKey().startsWith(nsKey[0] + ":") && (e.getKey().endsWith(leaf) || leaf.contains(e.getKey().substring(e.getKey().indexOf(':') + 1)))) {
+                        layers = e.getValue();
+                        break;
+                    }
+                }
+            }
+            if (layers == null) layers = byNamespace.get(nsKey[0]);
+            if (layers == null) return null;
+            return writeLayer(layers, slot, nsKey[0] + ":" + leaf, zipFiles);
+        }
+
+        private static String writeLayer(ArmorLayers layers, String slot, String keySeed, Map<String, byte[]> zipFiles) {
+            Path src = "legs".equals(slot)
+                    ? (layers.layer2() != null ? layers.layer2() : layers.layer1())
+                    : (layers.layer1() != null ? layers.layer1() : layers.layer2());
+            if (src == null || !Files.isRegularFile(src)) return null;
+            try {
+                byte[] bytes = Files.readAllBytes(src);
+                String tag = "legs".equals(slot) ? "l2" : "l1";
+                String dst = "textures/zarmor/ia_" + tag + "_" + IconPackBuilder.shortHash(src.toString());
+                zipFiles.putIfAbsent(dst + ".png", bytes);
+                return dst;
+            } catch (IOException ignored) {
+                return null;
+            }
+        }
     }
 }

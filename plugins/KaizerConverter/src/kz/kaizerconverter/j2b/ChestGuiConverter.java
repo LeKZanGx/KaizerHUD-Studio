@@ -82,8 +82,10 @@ public final class ChestGuiConverter {
             ReportWriter report
     ) {
         // 1. Extract space font advances & candidate Chest GUI glyphs from Java font JSONs
+        //    (prioritizing minecraft:default and skipping KaizerGUI Studio / Dialogue / HUD internal fonts)
+        Set<String> kaizerMenuNamespaces = detectKaizerMenuNamespaces(pluginsDir);
         Map<Character, Integer> spaceAdvances = extractSpaceAdvances(assets);
-        Map<Integer, ExtractedGlyph> glyphs = extractGuiGlyphs(assets);
+        Map<Integer, ExtractedGlyph> glyphs = extractGuiGlyphs(assets, kaizerMenuNamespaces);
         if (glyphs.isEmpty()) return 0;
 
         // 2. Scan server plugins/ YAML configs for exact shift_x, slots, and aliases
@@ -144,17 +146,105 @@ public final class ChestGuiConverter {
         return map;
     }
 
-    private static Map<Integer, ExtractedGlyph> extractGuiGlyphs(PackAssetSource assets) {
-        Map<Integer, ExtractedGlyph> out = new LinkedHashMap<>();
+    /** Collects namespaces owned by KaizerCore GUI Studio menus so their Java-only fonts never hijack Chest GUIs. */
+    static Set<String> detectKaizerMenuNamespaces(Path pluginsDir) {
+        Set<String> out = new HashSet<>();
+        if (pluginsDir == null) return out;
+        Path menusDir = pluginsDir.resolve("KaizerCore").resolve("menus");
+        if (!Files.isDirectory(menusDir)) return out;
+        try (Stream<Path> list = Files.list(menusDir)) {
+            list.forEach(p -> {
+                String n = p.getFileName().toString().toLowerCase(Locale.ROOT);
+                int dot = n.lastIndexOf('.');
+                if (dot > 0 && Files.isRegularFile(p)) n = n.substring(0, dot);
+                if (!n.isEmpty()) out.add(n);
+            });
+        } catch (IOException ignored) {}
+        return out;
+    }
+
+    /**
+     * Collects font namespaces that are Java-only KaizerGUI Studio / Dialogue Studio / HUD packs
+     * (identified by companion {@code kz_skin.json}, {@code kz_map.json}, {@code dlg_sp.json}, etc.
+     * or known internal namespace prefixes).
+     */
+    static Set<String> detectInternalUiFontNamespaces(PackAssetSource assets, Set<String> extraSkipNamespaces) {
+        Set<String> skipNs = new HashSet<>();
+        if (extraSkipNamespaces != null) skipNs.addAll(extraSkipNamespaces);
         for (String p : assets.listAll("assets/")) {
             if (!p.contains("/font/") || !p.endsWith(".json")) continue;
-            String lowPath = p.toLowerCase(Locale.ROOT);
-            // Skip KaizerCore / BetterHud / BedrockHex internal non-chest fonts
-            if (lowPath.contains("betterhud") || lowPath.contains("bedrockhex")
-                    || lowPath.contains("kaizer_dynamic_icons") || lowPath.contains("kaizer_vanilla_icons")
-                    || lowPath.contains("kaizer_dialogue") || lowPath.contains("/kzdlg/")) {
+            String low = p.toLowerCase(Locale.ROOT);
+            String ns = extractAssetNamespace(low);
+            if (ns.isEmpty()) continue;
+            if (ns.startsWith("kaizer") || ns.startsWith("kzdlg") || ns.equals("betterhud")
+                    || ns.equals("bedrockhex") || ns.equals("mythichud") || ns.equals("happyhud")) {
+                skipNs.add(ns);
                 continue;
             }
+            if (low.endsWith("/font/kz_skin.json") || low.endsWith("/font/kz_map.json")
+                    || low.endsWith("/font/dlg_sp.json") || low.endsWith("/font/dlg_t0.json")
+                    || low.endsWith("/font/dlg.json")) {
+                skipNs.add(ns);
+            }
+        }
+        return skipNs;
+    }
+
+    /**
+     * Returns all font JSON paths sorted with {@code assets/minecraft/font/default.json} FIRST,
+     * followed by core item-plugin default fonts, then remaining fonts, excluding internal UI packs.
+     */
+    static List<String> listPrioritizedFontJsons(PackAssetSource assets, Set<String> skipNamespaces) {
+        List<String> fonts = new ArrayList<>();
+        for (String p : assets.listAll("assets/")) {
+            if (!p.contains("/font/") || !p.endsWith(".json")) continue;
+            String low = p.toLowerCase(Locale.ROOT);
+            String ns = extractAssetNamespace(low);
+            if (skipNamespaces != null && skipNamespaces.contains(ns)) continue;
+            if (low.contains("betterhud") || low.contains("bedrockhex")
+                    || low.contains("kaizer_dynamic_icons") || low.contains("kaizer_vanilla_icons")
+                    || low.contains("kaizer_dialogue") || low.contains("/kzdlg/")) {
+                continue;
+            }
+            // Skip vanilla alternate text fonts
+            if (low.equals("assets/minecraft/font/alt.json")
+                    || low.equals("assets/minecraft/font/illageralt.json")) {
+                continue;
+            }
+            fonts.add(p);
+        }
+        fonts.sort((a, b) -> {
+            int pa = fontPriority(a.toLowerCase(Locale.ROOT));
+            int pb = fontPriority(b.toLowerCase(Locale.ROOT));
+            if (pa != pb) return Integer.compare(pa, pb);
+            return a.compareTo(b);
+        });
+        return fonts;
+    }
+
+    private static int fontPriority(String lowPath) {
+        if (lowPath.equals("assets/minecraft/font/default.json")) return 0;
+        if (lowPath.equals("assets/minecraft/font/uniform.json")) return 4;
+        if (lowPath.startsWith("assets/minecraft/font/")) return 1;
+        if (lowPath.startsWith("assets/_iainternal/font/")
+                || lowPath.startsWith("assets/itemsadder/font/")
+                || lowPath.startsWith("assets/craftengine/font/")
+                || lowPath.startsWith("assets/nexo/font/")
+                || lowPath.startsWith("assets/oraxen/font/")) return 2;
+        if (lowPath.endsWith("/font/default.json")) return 3;
+        return 5;
+    }
+
+    private static String extractAssetNamespace(String lowPath) {
+        if (!lowPath.startsWith("assets/")) return "";
+        int slash = lowPath.indexOf('/', 7);
+        return slash > 7 ? lowPath.substring(7, slash) : "";
+    }
+
+    private static Map<Integer, ExtractedGlyph> extractGuiGlyphs(PackAssetSource assets, Set<String> kaizerMenuNamespaces) {
+        Map<Integer, ExtractedGlyph> out = new LinkedHashMap<>();
+        Set<String> skipNs = detectInternalUiFontNamespaces(assets, kaizerMenuNamespaces);
+        for (String p : listPrioritizedFontJsons(assets, skipNs)) {
             Optional<JsonObject> opt = assets.readJson(p);
             if (opt.isEmpty() || !opt.get().has("providers")) continue;
             JsonArray providers = opt.get().getAsJsonArray("providers");
@@ -165,10 +255,13 @@ public final class ChestGuiConverter {
                 String fileRef = str(po, "file");
                 if (fileRef.isEmpty()) continue;
                 String lowFile = fileRef.toLowerCase(Locale.ROOT);
-                // Skip tooltips, HUDs, icons, and font character sheets
+                // Skip tooltips, HUDs, icons, emojis, banners, KaizerGUI sliced tiles, and font character sheets
                 if (lowFile.contains("tooltip") || lowFile.contains("betterhud")
                         || lowFile.contains("hud/") || lowFile.contains("zicons")
-                        || lowFile.contains("font/ascii") || lowFile.contains("kzdlg")) {
+                        || lowFile.contains("font/ascii") || lowFile.contains("kzdlg")
+                        || lowFile.contains("emoji") || lowFile.contains("_x2.png")
+                        || lowFile.contains("win_") || lowFile.contains("mod_card")
+                        || lowFile.contains("mod_frame") || lowFile.contains("worldmap_")) {
                     continue;
                 }
                 JsonArray chars = po.getAsJsonArray("chars");
@@ -178,6 +271,7 @@ public final class ChestGuiConverter {
                 int cp = row.codePointAt(0);
                 // Must be PUA or non-ASCII custom glyph
                 if (cp < 0xE000 && cp < 0x2000) continue;
+                if (out.containsKey(cp)) continue;
 
                 int providerH = po.has("height") && po.get("height").isJsonPrimitive() ? po.get("height").getAsInt() : 8;
                 int providerAscent = po.has("ascent") && po.get("ascent").isJsonPrimitive() ? po.get("ascent").getAsInt() : 7;
@@ -185,9 +279,13 @@ public final class ChestGuiConverter {
                 if (providerH < 48) continue;
 
                 String[] nsF = PackAssetSource.splitId(fileRef);
-                String texPath = "assets/" + nsF[0] + "/textures/" + nsF[1];
-                if (!texPath.endsWith(".png")) texPath += ".png";
-                byte[] bytes = assets.readBytes(texPath);
+                if (skipNs.contains(nsF[0].toLowerCase(Locale.ROOT))) continue;
+                byte[] bytes = assets.readTextureBytes(fileRef);
+                if (bytes == null) {
+                    String texPath = "assets/" + nsF[0] + "/textures/" + nsF[1];
+                    if (!texPath.endsWith(".png")) texPath += ".png";
+                    bytes = assets.readBytes(texPath);
+                }
                 if (bytes == null) continue;
                 BufferedImage img;
                 try {
@@ -195,14 +293,14 @@ public final class ChestGuiConverter {
                 } catch (IOException e) {
                     continue;
                 }
-                if (img == null || img.getWidth() < 80 || img.getHeight() < 40) continue;
+                if (img == null || img.getWidth() < 120 || img.getHeight() < 48) continue;
 
                 String stem = nsF[1];
                 int sl = stem.lastIndexOf('/');
                 if (sl >= 0) stem = stem.substring(sl + 1);
                 if (stem.endsWith(".png")) stem = stem.substring(0, stem.length() - 4);
                 String sym = new String(Character.toChars(cp));
-                out.putIfAbsent(cp, new ExtractedGlyph(cp, sym, stem, p, img, bytes, providerH, providerAscent));
+                out.put(cp, new ExtractedGlyph(cp, sym, stem, p, img, bytes, providerH, providerAscent));
             }
         }
         return out;
@@ -220,6 +318,25 @@ public final class ChestGuiConverter {
             String stem = g.name().toLowerCase(Locale.ROOT);
             stemToCp.putIfAbsent(stem, g.codepoint());
             aliasToCp.putIfAbsent(stem, g.codepoint());
+        }
+
+        // Pass 0: ItemsAdder storage/font_images_unicode_cache.yml (exact ns:id -> Unicode codepoint map)
+        Path iaUnicodeCache = pluginsDir.resolve("ItemsAdder").resolve("storage").resolve("font_images_unicode_cache.yml");
+        if (Files.isRegularFile(iaUnicodeCache)) {
+            try {
+                YamlConfiguration uc = new YamlConfiguration();
+                uc.loadFromString(Files.readString(iaUnicodeCache, StandardCharsets.UTF_8));
+                for (String key : uc.getKeys(false)) {
+                    String sym = uc.getString(key);
+                    if (sym == null || sym.isEmpty()) continue;
+                    int cp = sym.codePointAt(0);
+                    if (!glyphs.containsKey(cp)) continue;
+                    String low = key.toLowerCase(Locale.ROOT);
+                    aliasToCp.put(low, cp);
+                    int col = low.indexOf(':');
+                    if (col >= 0) aliasToCp.putIfAbsent(low.substring(col + 1), cp);
+                }
+            } catch (Exception ignored) {}
         }
 
         List<Path> yamlPaths = new ArrayList<>();
@@ -253,7 +370,8 @@ public final class ChestGuiConverter {
                 boolean looksFont = raw.contains("font_images") || raw.contains("images:")
                         || (raw.contains("texture:") && (raw.contains("ascent:") || raw.contains("char:")));
                 boolean looksMenu = raw.contains("title") || raw.contains("rows:") || raw.contains("size:")
-                        || raw.contains("slots:") || raw.contains("inventory_type") || raw.contains("inventory-type");
+                        || raw.contains("slots:") || raw.contains("inventory_type") || raw.contains("inventory-type")
+                        || (raw.contains("name:") && (raw.contains("items:") || raw.contains("patterns:")));
                 if (!looksFont && !looksMenu) continue;
                 YamlConfiguration y = new YamlConfiguration();
                 y.loadFromString(raw);
@@ -356,7 +474,13 @@ public final class ChestGuiConverter {
         if (title != null && !title.isEmpty()) {
             for (int[] hit : parseTitleGlyphShifts(title, glyphs, aliasToCp, spaceAdvances)) {
                 int cp = hit[0];
-                Integer shift = hit[1] == Integer.MIN_VALUE ? (slots != null ? 0 : null) : hit[1];
+                // Avoid Java ternary Integer/int unboxing NPE when hit[1] == MIN_VALUE && slots == null
+                Integer shift;
+                if (hit[1] == Integer.MIN_VALUE) {
+                    shift = (slots != null) ? Integer.valueOf(0) : null;
+                } else {
+                    shift = Integer.valueOf(hit[1]);
+                }
                 if (shift == null && slots == null) continue;
                 ConfigHint h = hints.computeIfAbsent(cp, c -> new ConfigHint());
                 if (h.shiftX == null && shift != null) {
@@ -378,16 +502,20 @@ public final class ChestGuiConverter {
 
     private static Integer detectSlots(ConfigurationSection sec) {
         for (String k : new String[]{"size", "slots", "gui-size", "gui_size", "inventory-size", "inventory_size"}) {
-            if (sec.isInt(k)) {
-                int s = sec.getInt(k);
-                if (s == 9 || s == 18 || s == 27 || s == 36 || s == 45 || s == 54) return s;
-            }
+            Integer s = readIntOpt(sec, k);
+            if (s != null && (s == 9 || s == 18 || s == 27 || s == 36 || s == 45 || s == 54)) return s;
         }
         for (String k : new String[]{"rows", "chest-rows", "chest_rows", "lines"}) {
-            if (sec.isInt(k)) {
-                int r = sec.getInt(k);
-                if (r >= 1 && r <= 6) return r * 9;
-            }
+            Integer r = readIntOpt(sec, k);
+            if (r != null && r >= 1 && r <= 6) return r * 9;
+        }
+        return null;
+    }
+
+    private static Integer readIntOpt(ConfigurationSection sec, String key) {
+        if (sec.isInt(key)) return sec.getInt(key);
+        if (sec.isString(key)) {
+            try { return Integer.parseInt(sec.getString(key, "").trim()); } catch (NumberFormatException ignored) {}
         }
         return null;
     }
@@ -548,7 +676,10 @@ public final class ChestGuiConverter {
                 if (y > visMaxY) visMaxY = y;
             }
         }
-        if (maxSpan < 100 || visMaxY < visMinY) return null; // Not a full chest GUI frame
+        // Require a real Chest GUI container frame width (>= 140px; MC chests are 176px wide)
+        // unless explicitly matched by a server menu YAML config.
+        int minWidth = (hint != null && (hint.shiftX != null || hint.slots != null)) ? 100 : 140;
+        if (maxSpan < minWidth || visMaxY < visMinY) return null; // Not a full chest GUI frame
 
         // Pass 2: Main 176px container frame bounds (rows >= 86% of max width)
         int frameMinY = visMinY, frameMaxY = visMaxY;
@@ -605,6 +736,7 @@ public final class ChestGuiConverter {
                 : (int) Math.round(renderW * 0.5 - frameCenterX);
 
         int oy;
+        boolean usedAscentY = false;
         int yTop = 17 - effAscent;
         int drawnTop = yTop + frameMinY;
         int drawnBot = yTop + frameMaxY + 1;
@@ -612,11 +744,21 @@ public final class ChestGuiConverter {
         boolean botOk = hasPlayerInv ? Math.abs(drawnBot - chestH) <= 22 : drawnBot >= 42;
         if (topOk && botOk) {
             oy = (int) Math.round(yTop + renderH * 0.5 - chestH * 0.5);
+            usedAscentY = true;
         } else if (hasPlayerInv) {
             int imgTop = chestH - (frameMaxY + 1);
             oy = (int) Math.round(imgTop + renderH * 0.5 - chestH * 0.5);
         } else {
             oy = (int) Math.round(renderH * 0.5 - frameMinY - chestH * 0.5);
+        }
+
+        // Pass 6: 18x18 slot-bevel correlation micro-snap (ported from j2b_gui_emoji.js) when config/ascent wasn't exact
+        if (!hasCfgX || !usedAscentY) {
+            int searchX = hasCfgX ? 2 : (hasPlayerInv ? 8 : 10);
+            int searchY = usedAscentY ? 3 : (hasPlayerInv ? 8 : 12);
+            int[] snapped = microSnapToSlotGrid(scaled, renderW, renderH, ox, oy, slots, chestH, hasPlayerInv, searchX, searchY);
+            ox = snapped[0];
+            oy = snapped[1];
         }
 
         String id = sanitize(g.name());
@@ -658,6 +800,84 @@ public final class ChestGuiConverter {
             if (bestRowHits >= 6) matchedRows++;
         }
         return matchedRows >= 3;
+    }
+
+    /** Exact port of KaizerStudio j2b_gui_emoji.js::microSnapToSlotGrid (18x18 bevel + bordered slot correlation). */
+    private static int[] microSnapToSlotGrid(
+            BufferedImage img, int rw, int rh, int baseOx, int baseOy,
+            int slots, int chestH, boolean hasPlayerInv, int searchX, int searchY
+    ) {
+        int rows = Math.max(1, Math.min(6, slots / 9));
+        int topY = 21;
+        int invY = 50 + (rows - 1) * 18;
+        int hotbarY = invY + 57;
+
+        int[] slotXs = new int[9];
+        for (int c = 0; c < 9; c++) slotXs[c] = 7 + c * 18;
+        List<Integer> slotYs = new ArrayList<>();
+        for (int r = 0; r < rows; r++) slotYs.add(topY + r * 18);
+        if (hasPlayerInv) {
+            for (int r = 0; r < 3; r++) slotYs.add(invY + r * 18);
+            slotYs.add(hotbarY);
+        }
+
+        double bestScore = -1.0;
+        double baseScore = 0.0;
+        int bestOx = baseOx;
+        int bestOy = baseOy;
+
+        for (int dy = -searchY; dy <= searchY; dy++) {
+            for (int dx = -searchX; dx <= searchX; dx++) {
+                int ox = baseOx + dx;
+                int oy = baseOy + dy;
+                int imgLeft = (int) Math.round(176.0 * 0.5 + ox - rw * 0.5);
+                int imgTop = (int) Math.round(chestH * 0.5 + oy - rh * 0.5);
+                double score = 0.0;
+                int hits = 0;
+
+                for (int targetY : slotYs) {
+                    int sy = targetY - imgTop;
+                    if (sy < 1 || sy + 17 >= rh) continue;
+                    for (int targetX : slotXs) {
+                        int sx = targetX - imgLeft;
+                        if (sx < 1 || sx + 17 >= rw) continue;
+                        double tl = pixelLum(img, rw, rh, sx, sy);
+                        double mid = pixelLum(img, rw, rh, sx + 8, sy + 8);
+                        double br = pixelLum(img, rw, rh, sx + 17, sy + 17);
+                        double topE = pixelLum(img, rw, rh, sx + 8, sy);
+                        double botE = pixelLum(img, rw, rh, sx + 8, sy + 17);
+                        double leftE = pixelLum(img, rw, rh, sx, sy + 8);
+                        double rightE = pixelLum(img, rw, rh, sx + 17, sy + 8);
+                        if (tl < 0 || mid < 0 || br < 0 || topE < 0 || botE < 0) continue;
+                        if (topE < mid - 10 && botE > mid + 10 && tl < br - 16) {
+                            score += 3.0;
+                            hits++;
+                        } else if (leftE >= 0 && rightE >= 0) {
+                            double dT = Math.abs(topE - mid), dB = Math.abs(botE - mid);
+                            double dL = Math.abs(leftE - mid), dR = Math.abs(rightE - mid);
+                            if (dT > 12 && dB > 12 && dL > 12 && dR > 12) {
+                                score += 1.5;
+                                hits++;
+                            }
+                        }
+                    }
+                }
+                if (hits < 4) continue;
+                // Gentle tie-breaker favoring smaller deviation from base position
+                score -= (Math.abs(dx) + Math.abs(dy)) * 0.05;
+                if (dx == 0 && dy == 0) baseScore = score;
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestOx = ox;
+                    bestOy = oy;
+                }
+            }
+        }
+        // Only apply micro-snap when it clearly improves slot alignment over base position
+        if (bestScore > baseScore + 6.0) {
+            return new int[]{bestOx, bestOy};
+        }
+        return new int[]{baseOx, baseOy};
     }
 
     private static double pixelLum(BufferedImage img, int rw, int rh, int x, int y) {

@@ -34,3 +34,14 @@ delivery:
   kaizer-proxy: true
   # Automatically reload KaizerCore custom icon index after conversion finishes
   reload-kaizercore: true
+
+# Automatic confirmation & backup when overwriting previously converted packs
+backup:
+  # Ask the admin to run /kconvert confirm when existing converted packs will be overwritten
+  require-confirm-overwrite: true
+  # Confirmation timeout in seconds
+  confirm-timeout-seconds: 60
+  # Maximum number of timestamped backups kept in plugins/KaizerConverter/backups/ (oldest auto-deleted)
+  max-backups: 5
+  # Automatically remove stale managed packs (e.g. custom_hud.mcpack after uninstalling BetterHud) after backing them up
+  auto-clean-stale: true

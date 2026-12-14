@@ -49,7 +49,8 @@ public final class BetterHudConverter {
                                  Path hudYamlPath, Path mcpackPath) {}
 
     private record ImageDef(String name, String type, List<String> files, String listenerClass,
-                            String splitType, String listenerValue, String listenerMax, int splitCount) {}
+                            String splitType, String listenerValue, String listenerMax, int splitCount,
+                            double scale) {}
     private record CustomBarSpec(String channel, String key, String currentExpr, String maxExpr) {}
     private record VisCond(String id, String papi, String operator, String value, boolean invert) {}
     private record PlacedImage(String anchor, int x, int y, int layer, String slug, String barChannel,
@@ -62,7 +63,7 @@ public final class BetterHudConverter {
     private static final String TITLE_PREFIX = "@zelisce/custom_bossbars:";
     private static final int BAR_STEPS = 16;
     private static final int SLOT_PAD = 24;
-    private static final Pattern BH_PAPI = Pattern.compile("\\[(?:\\([a-zA-Z]+\\))?(?:papi:)?([a-zA-Z0-9_]+)]");
+    private static final Pattern BH_ANY_PLACEHOLDER = Pattern.compile("\\[([^\\[\\]]+)]");
     private static final Pattern HEX_TAG = Pattern.compile("<#([0-9a-fA-F]{6})>");
     private static final Pattern GRADIENT_TAG = Pattern.compile("<gradient:#([0-9a-fA-F]{6})[^>]*>");
     private static final Pattern ANY_MM_TAG = Pattern.compile("</?[a-zA-Z0-9_:#!-]+>");
@@ -170,6 +171,8 @@ public final class BetterHudConverter {
         Path assetsDir = betterHudDir.resolve("assets");
         Map<String, Integer> imageFrameCounts = new LinkedHashMap<>();
         Map<String, Integer> barChannelUseCount = new LinkedHashMap<>();
+        Map<String, String> customPlaceholders = loadCustomPlaceholders(betterHudDir.resolve("placeholders"));
+        int yShift = legacyOffsetEnabled(betterHudDir.resolve("config.yml")) ? LEGACY_HOTBAR_OFFSET : 0;
 
         for (var hudEntry : chosenHuds) {
             ConfigurationSection hudSec = hudEntry.getValue();
@@ -182,11 +185,26 @@ public final class BetterHudConverter {
                 String layoutName = hl.getString("name", "");
                 ConfigurationSection layoutSec = layouts.get(layoutName);
                 if (layoutSec == null) continue;
+                if (layoutSec.isConfigurationSection("layout")) layoutSec = layoutSec.getConfigurationSection("layout");
 
-                int ax = hl.isConfigurationSection("gui") ? hl.getInt("gui.x", 50) : hl.getInt("x", 50);
-                int ay = hl.isConfigurationSection("gui") ? hl.getInt("gui.y", 100) : hl.getInt("y", 100);
+                // HudImpl: the entry's x/y percent plus an optional nested gui: percent, plus a pixel: offset
+                int ax = (int) Math.round(Math.max(0, Math.min(100, hl.getDouble("x", 0) + hl.getDouble("gui.x", 0))));
+                int ay = (int) Math.round(Math.max(0, Math.min(100, hl.getDouble("y", 0) + hl.getDouble("gui.y", 0))));
                 String anchor = anchorFromPercent(ax, ay);
                 counters[0]++;
+
+                // LayoutGroup: `offset` (default CENTER) shifts the whole layout by 0 / -max/2 / -max of its
+                // widest image, `align` (default LEFT) moves each image inside that width.
+                double maxW = layoutMaxImageWidth(layoutSec, imageDefs, assetsDir);
+                String lOffset = layoutSec.getString("offset", "center").toLowerCase(Locale.ROOT);
+                String lAlign = layoutSec.getString("align", "left").toLowerCase(Locale.ROOT);
+                double lineOff = switch (lOffset) {
+                    case "left" -> 0;
+                    case "right" -> -maxW;
+                    default -> -maxW / 2.0;
+                };
+                int baseX = (int) Math.round(hl.getDouble("pixel.x", 0) + lineOff);
+                int baseY = (int) Math.round(hl.getDouble("pixel.y", 0)) + yShift;
 
                 // Images inside this layout
                 ConfigurationSection imgsSec = layoutSec.getConfigurationSection("images");
@@ -206,13 +224,19 @@ public final class BetterHudConverter {
                         if (frames.isEmpty()) continue;
 
                         BufferedImage first = frames.get(0);
-                        int ix = is.getInt("x", 0);
-                        int iy = is.getInt("y", 0);
                         int layer = is.getInt("layer", 100);
                         double scale = is.getDouble("scale", 1.0);
                         if (scale <= 0.05 || scale > 10.0) scale = 1.0;
+                        scale *= def.scale();
                         int w = Math.max(2, (int) Math.round(first.getWidth() * scale));
                         int h = Math.max(2, (int) Math.round(first.getHeight() * scale));
+                        double moveIn = switch (lAlign) {
+                            case "center" -> (maxW - w) / 2.0;
+                            case "right" -> maxW - w;
+                            default -> 0;
+                        };
+                        int ix = is.getInt("x", 0) + baseX + (int) Math.round(moveIn);
+                        int iy = is.getInt("y", 0) + baseY;
                         List<String> condIds = parseConditions(is.getConfigurationSection("conditions"), visConds);
 
                         String barCh = null;
@@ -270,11 +294,11 @@ public final class BetterHudConverter {
                         if (pattern == null || pattern.isBlank()) continue;
 
                         double[] rgb = extractColorRgb(pattern, ts.getString("color", "#ffffff"));
-                        String papi = convertBetterHudPlaceholders(stripMiniMessage(pattern));
+                        String papi = convertBetterHudPlaceholders(stripMiniMessage(pattern), customPlaceholders);
                         if (papi.isBlank()) continue;
 
-                        int tx = ts.getInt("x", 0);
-                        int ty = ts.getInt("y", 0);
+                        int tx = ts.getInt("x", 0) + baseX;
+                        int ty = ts.getInt("y", 0) + baseY;
                         int layer = ts.getInt("layer", 101);
                         String align = ts.getString("align", "left").toLowerCase(Locale.ROOT);
                         boolean shadow = ts.getBoolean("outline", false);
@@ -291,8 +315,8 @@ public final class BetterHudConverter {
                         if (hs == null) continue;
                         String headName = hs.getString("name", "");
                         int pixel = headPixels.getOrDefault(headName, 2);
-                        int hx = hs.getInt("x", 0);
-                        int hy = hs.getInt("y", 0);
+                        int hx = hs.getInt("x", 0) + baseX;
+                        int hy = hs.getInt("y", 0) + baseY;
                         int layer = hs.getInt("layer", 100);
                         List<String> condIds = parseConditions(hs.getConfigurationSection("conditions"), visConds);
                         placedHeads.add(new PlacedHead(anchor, hx, hy, layer, Math.max(1, pixel), condIds));
@@ -1284,9 +1308,11 @@ public final class BetterHudConverter {
             String splitType = s.getString("split-type", "left");
             int splitCount = s.getInt("split", 0);
             if (!files.isEmpty()) {
+                double defScale = s.getDouble("scale", 1.0);
+                if (defScale <= 0.05 || defScale > 10.0) defScale = 1.0;
                 out.put(e.getKey(), new ImageDef(e.getKey(), type, files,
                         listenerCls.trim().toLowerCase(Locale.ROOT), splitType,
-                        listenerVal, listenerMax, splitCount));
+                        listenerVal, listenerMax, splitCount, defScale));
             }
         }
         return out;
@@ -1503,28 +1529,104 @@ public final class BetterHudConverter {
     }
 
     private static String convertBetterHudPlaceholders(String pattern) {
-        Matcher m = BH_PAPI.matcher(pattern);
+        return convertBetterHudPlaceholders(pattern, Map.of());
+    }
+
+    /**
+     * BetterHud text pattern to a PlaceholderAPI string: {@code [papi:x]} → {@code %x%}; typed
+     * {@code [string:x]}/{@code [number:x]}/{@code [boolean:x]} and bare {@code [x]} use the pack's own
+     * {@code placeholders/*.yml} definitions first, then BetterHud's built-ins, else {@code %x%}.
+     */
+    private static String convertBetterHudPlaceholders(String pattern, Map<String, String> custom) {
+        Matcher m = BH_ANY_PLACEHOLDER.matcher(pattern);
         StringBuffer sb = new StringBuffer();
         while (m.find()) {
-            String key = m.group(1);
-            String mapped = switch (key.toLowerCase(Locale.ROOT)) {
-                case "level" -> "player_level";
-                case "health" -> "player_health_rounded";
-                case "max_health" -> "player_max_health_rounded";
-                case "food", "hunger" -> "player_food_level";
-                case "armor" -> "player_armor";
-                case "air" -> "player_air";
-                case "world" -> "player_world";
-                case "name", "player" -> "player_name";
-                case "x" -> "player_x";
-                case "y" -> "player_y";
-                case "z" -> "player_z";
-                default -> key;
-            };
-            m.appendReplacement(sb, Matcher.quoteReplacement("%" + mapped + "%"));
+            String inner = m.group(1).trim();
+            for (String pre : List.of("(number)", "(string)", "(boolean)")) {
+                if (inner.startsWith(pre)) inner = inner.substring(pre.length()).trim();
+            }
+            int at = inner.indexOf('@');
+            if (at >= 0) inner = inner.substring(0, at).trim();   // placeholder math is not supported
+            String replacement;
+            if (inner.startsWith("papi:")) {
+                replacement = "%" + inner.substring(5).trim() + "%";
+            } else {
+                String name = inner;
+                for (String t : List.of("string:", "number:", "boolean:")) {
+                    if (name.startsWith(t)) name = name.substring(t.length()).trim();
+                }
+                String def = custom.get(name);
+                replacement = def != null ? def : "%" + builtinPapi(name) + "%";
+            }
+            m.appendReplacement(sb, Matcher.quoteReplacement(replacement));
         }
         m.appendTail(sb);
         return sb.toString().trim();
+    }
+
+    /** BetterHud built-in placeholder names → PlaceholderAPI keys (unknown names pass through). */
+    private static String builtinPapi(String key) {
+        return switch (key.toLowerCase(Locale.ROOT)) {
+            case "level" -> "player_level";
+            case "health" -> "player_health_rounded";
+            case "max_health" -> "player_max_health_rounded";
+            case "food", "hunger" -> "player_food_level";
+            case "armor" -> "player_armor";
+            case "air" -> "player_air";
+            case "world" -> "player_world";
+            case "name", "player" -> "player_name";
+            case "x" -> "player_x";
+            case "y" -> "player_y";
+            case "z" -> "player_z";
+            default -> key;
+        };
+    }
+
+    /** BetterHud's {@code PixelLocation.hotBarHeight}: every layout moves up 54 px while the legacy offset is on. */
+    private static final int LEGACY_HOTBAR_OFFSET = -54;
+
+    /**
+     * True when the server's BetterHud draws layouts with its legacy (0, -54) offset, i.e. config.yml sets
+     * {@code disable-legacy-offset: false}. BetterHud 2.2 treats a missing key as {@code true} (no offset), so
+     * a config without it, or no config at all, converts without the shift — the same picture Java players see.
+     */
+    public static boolean legacyOffsetEnabled(Path configYml) {
+        if (configYml == null || !Files.isRegularFile(configYml)) return false;
+        YamlConfiguration cfg = YamlConfiguration.loadConfiguration(configYml.toFile());
+        return !cfg.getBoolean("disable-legacy-offset", true);
+    }
+
+    /** {@code placeholders/*.yml}: each entry's key (and its {@code variable}) → its {@code placeholder} string. */
+    static Map<String, String> loadCustomPlaceholders(Path dir) {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (var e : loadYamlSections(dir).entrySet()) {
+            ConfigurationSection s = e.getValue();
+            String ph = s.getString("placeholder", s.getString("value", null));
+            if (ph == null || ph.isBlank()) continue;
+            out.put(e.getKey(), ph);
+            String var = s.getString("variable", null);
+            if (var != null && !var.isBlank()) out.putIfAbsent(var, ph);
+        }
+        return out;
+    }
+
+    /** Widest image (after both scales) in a layout, used by BetterHud's layout offset/align. */
+    private static double layoutMaxImageWidth(ConfigurationSection layoutSec, Map<String, ImageDef> imageDefs, Path assetsDir) {
+        ConfigurationSection imgs = layoutSec.getConfigurationSection("images");
+        if (imgs == null) return 0;
+        double max = 0;
+        for (String k : imgs.getKeys(false)) {
+            ConfigurationSection is = imgs.getConfigurationSection(k);
+            if (is == null) continue;
+            ImageDef def = imageDefs.get(is.getString("name", ""));
+            if (def == null || def.files().isEmpty()) continue;
+            BufferedImage bi = loadBetterHudImage(assetsDir, def.files().get(0));
+            if (bi == null) continue;
+            double scale = is.getDouble("scale", 1.0);
+            if (scale <= 0.05 || scale > 10.0) scale = 1.0;
+            max = Math.max(max, bi.getWidth() * scale * def.scale());
+        }
+        return max;
     }
 
     private static String barChannelOf(String listenerClass) {

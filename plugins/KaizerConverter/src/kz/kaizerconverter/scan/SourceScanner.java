@@ -54,7 +54,18 @@ public final class SourceScanner {
     public ScanResult scan() {
         List<DetectedPack> packs = new ArrayList<>();
 
-        // 1. CraftEngine (prefer generated zip, fallback to resources/*/resourcepack folders)
+        // 1. CraftEngine: mount resources/*/resourcepack base layers UNDER generated/resource_pack.zip
+        Path ceRes = pluginsDir.resolve("CraftEngine").resolve("resources");
+        if (Files.isDirectory(ceRes)) {
+            try (Stream<Path> s = Files.list(ceRes)) {
+                s.sorted().forEach(sub -> {
+                    Path rp = sub.resolve("resourcepack");
+                    if (Files.isDirectory(rp.resolve("assets"))) {
+                        packs.add(new DetectedPack("CraftEngine:res:" + sub.getFileName(), rp, false));
+                    }
+                });
+            } catch (IOException ignored) {}
+        }
         Path ceGen = pluginsDir.resolve("CraftEngine").resolve("generated");
         Path ceZip = ceGen.resolve("resource_pack.zip");
         if (Files.isRegularFile(ceZip)) {
@@ -62,28 +73,74 @@ public final class SourceScanner {
         } else if (Files.isDirectory(ceGen)) {
             findNewestZip(ceGen).ifPresent(z -> packs.add(new DetectedPack("CraftEngine", z, true)));
         }
-        if (packs.stream().noneMatch(p -> p.sourceName().equals("CraftEngine"))) {
-            Path ceRes = pluginsDir.resolve("CraftEngine").resolve("resources");
-            if (Files.isDirectory(ceRes)) {
-                try (Stream<Path> s = Files.list(ceRes)) {
-                    s.sorted().forEach(sub -> {
-                        Path rp = sub.resolve("resourcepack");
-                        if (Files.isDirectory(rp.resolve("assets"))) {
-                            packs.add(new DetectedPack("CraftEngine:" + sub.getFileName(), rp, false));
-                        }
-                    });
-                } catch (IOException ignored) {}
+
+        // 2. ItemsAdder: mount contents/*/resourcepack base layers (raw armor layers & un-stripped textures!)
+        //    UNDER output/generated.zip (overlays, atlases, merged fonts & items)
+        Path iaContents = pluginsDir.resolve("ItemsAdder").resolve("contents");
+        if (Files.isDirectory(iaContents)) {
+            try (Stream<Path> s = Files.list(iaContents)) {
+                s.sorted().forEach(sub -> {
+                    Path rp = sub.resolve("resourcepack");
+                    if (Files.isDirectory(rp.resolve("assets"))) {
+                        packs.add(new DetectedPack("ItemsAdder:contents:" + sub.getFileName(), rp, false));
+                    }
+                });
+            } catch (IOException ignored) {}
+        }
+        Path iaOut = pluginsDir.resolve("ItemsAdder").resolve("output");
+        if (!addZipIfExists(packs, "ItemsAdder", iaOut.resolve("generated.zip"))) {
+            if (Files.isDirectory(iaOut)) {
+                findNewestZip(iaOut).ifPresent(z -> packs.add(new DetectedPack("ItemsAdder", z, true)));
+            }
+        }
+        if (packs.stream().noneMatch(p -> p.sourceName().equals("ItemsAdder"))) {
+            addZipIfExists(packs, "ItemsAdder", pluginsDir.resolve("ItemsAdder").resolve("storage").resolve("resource_pack.zip"));
+        }
+
+        // 3. Nexo: unzipped pack/assets + external_packs/*.zip UNDER pack/pack.zip
+        Path nexoPack = pluginsDir.resolve("Nexo").resolve("pack");
+        if (Files.isDirectory(nexoPack.resolve("assets"))) {
+            packs.add(new DetectedPack("Nexo:dir", nexoPack, false));
+        }
+        Path nexoExt = nexoPack.resolve("external_packs");
+        if (Files.isDirectory(nexoExt)) {
+            try (Stream<Path> s = Files.list(nexoExt)) {
+                s.filter(p -> Files.isRegularFile(p) && p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zip"))
+                        .sorted().forEach(z -> packs.add(new DetectedPack("Nexo:ext:" + z.getFileName(), z, true)));
+            } catch (IOException ignored) {}
+        }
+        if (!addZipIfExists(packs, "Nexo", nexoPack.resolve("pack.zip"))) {
+            if (Files.isDirectory(nexoPack)) {
+                findNewestZip(nexoPack).ifPresent(z -> packs.add(new DetectedPack("Nexo", z, true)));
             }
         }
 
-        // 2. ItemsAdder
-        addZipIfExists(packs, "ItemsAdder", pluginsDir.resolve("ItemsAdder").resolve("output").resolve("generated.zip"));
+        // 4. Oraxen: unzipped pack/assets UNDER pack/pack.zip
+        Path oraxenPack = pluginsDir.resolve("Oraxen").resolve("pack");
+        if (Files.isDirectory(oraxenPack.resolve("assets"))) {
+            packs.add(new DetectedPack("Oraxen:dir", oraxenPack, false));
+        }
+        if (!addZipIfExists(packs, "Oraxen", oraxenPack.resolve("pack.zip"))) {
+            if (Files.isDirectory(oraxenPack)) {
+                findNewestZip(oraxenPack).ifPresent(z -> packs.add(new DetectedPack("Oraxen", z, true)));
+            }
+        }
 
-        // 3. Nexo
-        addZipIfExists(packs, "Nexo", pluginsDir.resolve("Nexo").resolve("pack").resolve("pack.zip"));
-
-        // 4. Oraxen
-        addZipIfExists(packs, "Oraxen", pluginsDir.resolve("Oraxen").resolve("pack").resolve("pack.zip"));
+        // 4B. ModelEngine 4 & BetterModel generated packs (if standalone and not merged into the RP)
+        Path megDir = pluginsDir.resolve("ModelEngine");
+        if (!addZipIfExists(packs, "ModelEngine:rp", megDir.resolve("resource pack.zip"))) {
+            Path megRpDir = megDir.resolve("resource pack");
+            if (Files.isDirectory(megRpDir.resolve("assets"))) {
+                packs.add(new DetectedPack("ModelEngine:rp", megRpDir, false));
+            }
+        }
+        Path bmDir = pluginsDir.resolve("BetterModel");
+        if (!addZipIfExists(packs, "BetterModel:build", bmDir.resolve("build.zip"))) {
+            Path bmBuild = bmDir.resolve("build");
+            if (Files.isDirectory(bmBuild.resolve("assets"))) {
+                packs.add(new DetectedPack("BetterModel:build", bmBuild, false));
+            }
+        }
 
         // 5. Drop-in input/*.zip
         if (Files.isDirectory(inputDir)) {
@@ -184,10 +241,12 @@ public final class SourceScanner {
         );
     }
 
-    private static void addZipIfExists(List<DetectedPack> out, String name, Path zip) {
+    private static boolean addZipIfExists(List<DetectedPack> out, String name, Path zip) {
         if (Files.isRegularFile(zip)) {
             out.add(new DetectedPack(name, zip, true));
+            return true;
         }
+        return false;
     }
 
     private static java.util.Optional<Path> findNewestZip(Path dir) {

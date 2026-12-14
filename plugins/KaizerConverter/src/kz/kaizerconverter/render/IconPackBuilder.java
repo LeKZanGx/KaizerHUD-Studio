@@ -25,7 +25,7 @@ import java.util.zip.ZipOutputStream;
 /**
  * Scans all custom items in detected Java resource packs (both 1.21.4+ {@code items/*.json}
  * and legacy {@code custom_model_data} overrides), renders 2D/3D icons headlessly in Pure Java,
- * and streams them into {@code KaizerConverter_icons.mcpack} with {@code kaizer_icon_manifest.json}
+ * and streams them into {@code KaizerConverter_icons.mcpack} with {@code kaizer_icon_index.json}
  * so {@code KaizerCore}'s {@code CustomIconIndex} + Bedrock UIs display every custom icon automatically.
  */
 public final class IconPackBuilder {
@@ -123,7 +123,7 @@ public final class IconPackBuilder {
         try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(tmp))) {
             writeUtf8(zos, "manifest.json", buildManifest(patchVersion));
             writeUtf8(zos, "textures/item_texture.json", buildItemTextureAtlas(renderedPngs.keySet()));
-            writeUtf8(zos, "kaizer_icon_manifest.json", buildIconManifest(itemModelToKey, cmdToKey));
+            writeUtf8(zos, "kaizer_icon_index.json",buildIconManifest(itemModelToKey, cmdToKey));
             for (Map.Entry<String, byte[]> e : renderedPngs.entrySet()) {
                 zos.putNextEntry(new ZipEntry("textures/zicons/" + e.getKey() + ".png"));
                 zos.write(e.getValue());

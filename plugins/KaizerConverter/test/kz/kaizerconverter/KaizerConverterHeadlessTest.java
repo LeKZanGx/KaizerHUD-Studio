@@ -116,7 +116,8 @@ final class KaizerConverterHeadlessTest {
             try (ZipFile zf = new ZipFile(outMcpack.toFile())) {
                 assertNotNull(zf.getEntry("manifest.json"));
                 assertNotNull(zf.getEntry("textures/item_texture.json"));
-                ZipEntry im = zf.getEntry("kaizer_icon_manifest.json");
+                assertOnlyRootManifest(zf);
+                ZipEntry im = zf.getEntry("kaizer_icon_index.json");
                 assertNotNull(im);
                 JsonObject manifest = JsonParser.parseString(
                         new String(zf.getInputStream(im).readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
@@ -192,6 +193,7 @@ final class KaizerConverterHeadlessTest {
             try (ZipFile zf = new ZipFile(sum.mcpackPath().toFile())) {
                 assertNotNull(zf.getEntry("manifest.json"));
                 assertNotNull(zf.getEntry("kaizer_elytras.json"));
+                assertOnlyRootManifest(zf);
                 assertNotNull(zf.getEntry("attachables/elytra.json"));
                 assertNotNull(zf.getEntry("render_controllers/kaizer_elytra.render_controllers.json"));
                 assertNotNull(zf.getEntry("kaizer_models.json"));
@@ -466,6 +468,184 @@ final class KaizerConverterHeadlessTest {
         assertTrue(hasBlue && hasWarm && hasPastel, "First 12 OKLab bases must cover warm, blue, and pastel shades");
     }
 
+    @Test
+    void itemsAdderOverlaysAndAtlasAliasesConvertCleanly(@TempDir Path temp) throws Exception {
+        Path iaZip = temp.resolve("ia_generated.zip");
+        byte[] png = makeSolidPng(16, 16, new Color(80, 210, 255));
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(iaZip))) {
+            putStr(zos, "pack.mcmeta",
+                    "{\"pack\":{\"pack_format\":46},\"overlays\":{\"entries\":[{\"directory\":\"ia_overlay_1_21_6_plus\",\"min_format\":63,\"max_format\":9999}]}}");
+            putStr(zos, "assets/minecraft/atlases/blocks.json",
+                    "{\"sources\":[{\"type\":\"single\",\"resource\":\"test_ia:sword\",\"sprite\":\"ia:641\"}]}");
+            putBytes(zos, "assets/test_ia/textures/sword.png", png);
+            putStr(zos, "assets/test_ia/models/sword.json",
+                    "{\"textures\":{\"0\":\"ia:641\"},\"elements\":[{\"from\":[6,0,6],\"to\":[10,16,10],\"faces\":{\"north\":{\"uv\":[0,0,16,16],\"texture\":\"#0\"}}}]}");
+            putStr(zos, "ia_overlay_1_21_6_plus/assets/minecraft/items/netherite_sword.json",
+                    "{\"model\":{\"type\":\"range_dispatch\",\"property\":\"custom_model_data\",\"entries\":[{\"threshold\":10000,\"model\":{\"type\":\"model\",\"model\":\"test_ia:sword\"}}]}}");
+        }
+        try (PackAssetSource assets = new PackAssetSource()) {
+            assets.addZip(iaZip);
+            assertNotNull(assets.readTexture("ia:641"), "Atlas sprite alias ia:641 must resolve to test_ia:sword");
+            J2BPackBuilder builder = new J2BPackBuilder(assets, 32);
+            J2BPackBuilder.BuildSummary sum = builder.build(temp.resolve("out"), 1, List.of(), List.of(), new ReportWriter("IA"));
+            assertEquals(1, sum.items3D(), "ItemsAdder 4 overlay + atlas 3D item must convert!");
+            String mapJson = Files.readString(sum.itemMappingsPath(), StandardCharsets.UTF_8);
+            assertTrue(mapJson.contains("\"minecraft:netherite_sword\""));
+            assertTrue(mapJson.contains("\"custom_model_data\": 10000"));
+        }
+    }
+
+    @Test
+    void iaOriginalBlocksSkippedAndNexoMinecraftNamespaceModelsKept(@TempDir Path temp) throws Exception {
+        Path zip = temp.resolve("mixed.zip");
+        byte[] png = makeSolidPng(16, 16, new Color(200, 40, 60));
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(zip))) {
+            putBytes(zos, "assets/minecraft/textures/default/ruby.png", png);
+            // ItemsAdder vanilla remap + Nexo custom note block state (model in minecraft namespace)
+            putStr(zos, "assets/minecraft/blockstates/note_block.json",
+                    "{\"variants\":{\"instrument=harp\":{\"model\":\"block/original/note_block\"},"
+                            + "\"instrument=basedrum,note=1,powered=false\":{\"model\":\"default/ruby_block\"}}}");
+            putStr(zos, "assets/minecraft/models/block/original/note_block.json",
+                    "{\"parent\":\"block/cube_all\",\"textures\":{\"all\":\"minecraft:default/ruby\"}}");
+            putStr(zos, "assets/minecraft/models/default/ruby_block.json",
+                    "{\"parent\":\"block/cube_all\",\"textures\":{\"all\":\"minecraft:default/ruby\"}}");
+            // Nexo CMD item whose model lives in minecraft:default/* + vanilla reset sentinel
+            putStr(zos, "assets/minecraft/models/default/ruby_sword.json",
+                    "{\"parent\":\"item/handheld\",\"textures\":{\"layer0\":\"minecraft:default/ruby\"}}");
+            putStr(zos, "assets/minecraft/items/diamond_sword.json",
+                    "{\"model\":{\"type\":\"range_dispatch\",\"property\":\"custom_model_data\",\"entries\":["
+                            + "{\"threshold\":1,\"model\":{\"type\":\"model\",\"model\":\"minecraft:default/ruby_sword\"}},"
+                            + "{\"threshold\":2,\"model\":{\"type\":\"model\",\"model\":\"minecraft:item/diamond_sword\"}}]}}");
+            // ItemsAdder internal helpers must never become items
+            putStr(zos, "assets/_iainternal/items/player_model_head.json",
+                    "{\"model\":{\"type\":\"model\",\"model\":\"minecraft:default/ruby_sword\"}}");
+            putStr(zos, "assets/_iainternal/items/humanoid_equipment_chest.json",
+                    "{\"model\":{\"type\":\"model\",\"model\":\"minecraft:default/ruby_sword\"}}");
+        }
+        try (PackAssetSource assets = new PackAssetSource()) {
+            assets.addZip(zip);
+            J2BPackBuilder.BuildSummary sum = new J2BPackBuilder(assets, 32)
+                    .build(temp.resolve("out"), 1, List.of(), List.of(), new ReportWriter("Mixed"));
+            assertEquals(1, sum.blocks(), "Only the Nexo custom state converts; IA block/original stays vanilla");
+            String blocks = Files.readString(sum.blockMappingsPath(), StandardCharsets.UTF_8);
+            assertFalse(blocks.contains("\"instrument=harp\""));
+            assertTrue(blocks.contains("instrument=basedrum,note=1,powered=false"));
+            String items = Files.readString(sum.itemMappingsPath(), StandardCharsets.UTF_8);
+            assertTrue(items.contains("\"custom_model_data\": 1"), "Nexo minecraft:default/* CMD model must convert");
+            assertFalse(items.contains("\"custom_model_data\": 2"), "Vanilla reset sentinel must be skipped");
+            assertFalse(items.contains("_iainternal"), "ItemsAdder internal helper items must be skipped");
+        }
+    }
+
+    @Test
+    void cmdThresholdCollisionsAreReportedAndSkipsAreCounted(@TempDir Path temp) throws Exception {
+        Path zip = temp.resolve("cmd.zip");
+        byte[] png = makeSolidPng(16, 16, new Color(90, 60, 30));
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(zip))) {
+            putBytes(zos, "assets/demo/textures/item/a.png", png);
+            putStr(zos, "assets/demo/models/item/backpack.json",
+                    "{\"parent\":\"minecraft:item/generated\",\"textures\":{\"layer0\":\"demo:item/a\"}}");
+            putStr(zos, "assets/demo/models/item/bag.json",
+                    "{\"parent\":\"minecraft:item/generated\",\"textures\":{\"layer0\":\"demo:item/a\"}}");
+            putStr(zos, "assets/minecraft/items/paper.json",
+                    "{\"model\":{\"type\":\"range_dispatch\",\"property\":\"custom_model_data\",\"entries\":["
+                            + "{\"threshold\":1.1,\"model\":{\"type\":\"model\",\"model\":\"demo:item/backpack\"}},"
+                            + "{\"threshold\":1.4,\"model\":{\"type\":\"model\",\"model\":\"demo:item/bag\"}},"
+                            + "{\"threshold\":7,\"model\":{\"type\":\"model\",\"model\":\"demo:item/missing\"}}],"
+                            + "\"fallback\":{\"type\":\"model\",\"model\":\"minecraft:item/paper\"}}}");
+        }
+        ReportWriter report = new ReportWriter("Cmd");
+        try (PackAssetSource assets = new PackAssetSource()) {
+            assets.addZip(zip);
+            J2BPackBuilder.BuildSummary sum = new J2BPackBuilder(assets, 32)
+                    .build(temp.resolve("out"), 1, List.of(), List.of(), report);
+            assertEquals(1, sum.items2D(), "First entry for CMD 1 wins, nothing renumbered");
+            String r = report.render();
+            assertTrue(r.contains("both map to 1"), r);
+            assertTrue(r.contains("demo:item/bag"), r);
+            assertTrue(r.contains("1 missing model/texture"), r);
+            assertTrue(r.contains("demo:item/missing"), r);
+            assertEquals(1, KaizerConverterPlugin.countMappedItems(sum.itemMappingsPath()));
+        }
+        assertEquals(0, KaizerConverterPlugin.countMappedItems(temp.resolve("nope.json")));
+    }
+
+    @Test
+    void chestGuiNoNpeAndDefaultFontBeatsKaizerUiFonts(@TempDir Path temp) throws Exception {
+        // Reproduce Apex's exact Integer.intValue() NPE (menu title with glyph, no shift, no slots)
+        // AND verify KaizerGUI Studio font (auraskills_ui with kz_skin.json) never steals U+E003 from minecraft:default!
+        Path pluginsDir = temp.resolve("plugins");
+        Path menuDir = pluginsDir.resolve("MyMenus");
+        Files.createDirectories(menuDir);
+        Files.writeString(menuDir.resolve("shop.yml"),
+                "title: \"\uE003\"\n", StandardCharsets.UTF_8); // No shift, no size/rows!
+
+        Path packZip = temp.resolve("collision.zip");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(packZip))) {
+            // KaizerGUI Studio font (alphabetically BEFORE minecraft!)
+            putStr(zos, "assets/auraskills_ui/font/kz_skin.json", "{\"providers\":[]}");
+            putStr(zos, "assets/auraskills_ui/font/gui.json",
+                    "{\"providers\":[{\"type\":\"bitmap\",\"file\":\"auraskills_ui:mod_card.png\",\"height\":122,\"ascent\":60,\"chars\":[\"\\uE003\"]}]}");
+            putBytes(zos, "assets/auraskills_ui/textures/mod_card.png", makeSolidPng(126, 122, Color.BLUE));
+
+            // Actual server Chest GUI in minecraft:default
+            putStr(zos, "assets/minecraft/font/default.json",
+                    "{\"providers\":[{\"type\":\"bitmap\",\"file\":\"_iainternal:gui/blank_menu.png\",\"height\":170,\"ascent\":47,\"chars\":[\"\\uE003\"]}]}");
+            putBytes(zos, "assets/_iainternal/textures/gui/blank_menu.png", makeSolidPng(192, 170, Color.DARK_GRAY));
+        }
+
+        try (PackAssetSource src = new PackAssetSource()) {
+            src.addZip(packZip);
+            java.util.Map<String, byte[]> out = new java.util.LinkedHashMap<>();
+            ReportWriter rep = new ReportWriter("ChestGUI Collision Test");
+            int cnt = kz.kaizerconverter.j2b.ChestGuiConverter.convert(src, pluginsDir, out, rep);
+            assertEquals(1, cnt);
+            String chestJson = new String(out.get("ui/chest_screen.json"), StandardCharsets.UTF_8);
+            assertTrue(chestJson.contains("kz_gui_blank_menu"), "minecraft:default blank_menu must win U+E003");
+            assertFalse(chestJson.contains("mod_card"), "KaizerGUI Studio font must be ignored");
+        }
+    }
+
+    @Test
+    void backupManagerCreatesPrunesAndRestoresManagedFilesOnly(@TempDir Path temp) throws Exception {
+        Path pluginsDir = temp.resolve("plugins");
+        Path dataDir = pluginsDir.resolve("KaizerConverter");
+        Path outDir = dataDir.resolve("output");
+        Path gsPacks = pluginsDir.resolve("Geyser-Spigot").resolve("packs");
+        Path kcHud = pluginsDir.resolve("KaizerCore").resolve("hud");
+        Files.createDirectories(outDir);
+        Files.createDirectories(gsPacks);
+        Files.createDirectories(kcHud);
+
+        Files.writeString(outDir.resolve("kaizerj2b.mcpack"), "OLD_J2B", StandardCharsets.UTF_8);
+        Files.writeString(gsPacks.resolve("kaizerj2b.mcpack"), "OLD_J2B", StandardCharsets.UTF_8);
+        Files.writeString(gsPacks.resolve("KaizerUI_shop.mcpack"), "USER_UI_PACK", StandardCharsets.UTF_8);
+        Files.writeString(kcHud.resolve("hud.yml"), "old_hud: true\n", StandardCharsets.UTF_8);
+
+        kz.kaizerconverter.deliver.BackupManager bm =
+                new kz.kaizerconverter.deliver.BackupManager(pluginsDir, dataDir, outDir);
+        assertTrue(bm.listExistingOutputs("all").contains("kaizerj2b.mcpack"));
+        assertTrue(bm.listExistingOutputs("all").contains("KaizerCore/hud/hud.yml"));
+
+        Path b1 = bm.createBackup(2, null);
+        assertNotNull(b1);
+        Files.writeString(outDir.resolve("kaizerj2b.mcpack"), "NEW_J2B", StandardCharsets.UTF_8);
+        Files.writeString(gsPacks.resolve("kaizerj2b.mcpack"), "NEW_J2B", StandardCharsets.UTF_8);
+        Files.writeString(kcHud.resolve("hud.yml"), "new_hud: true\n", StandardCharsets.UTF_8);
+
+        // Restore latest backup -> brings back OLD_J2B & old_hud while preserving KaizerUI_shop.mcpack
+        var res = bm.restoreBackup("latest", null);
+        assertTrue(res.ok());
+        assertEquals("OLD_J2B", Files.readString(gsPacks.resolve("kaizerj2b.mcpack"), StandardCharsets.UTF_8));
+        assertEquals("old_hud: true\n", Files.readString(kcHud.resolve("hud.yml"), StandardCharsets.UTF_8));
+        assertEquals("USER_UI_PACK", Files.readString(gsPacks.resolve("KaizerUI_shop.mcpack"), StandardCharsets.UTF_8));
+
+        // Prune test: creating 3 backups with maxBackups=2 keeps only 2
+        bm.createBackup(2, null);
+        bm.createBackup(2, null);
+        assertEquals(2, bm.listBackups().size());
+    }
+
     private static byte[] makeSolidPng(int w, int h, Color color) throws Exception {
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = img.createGraphics();
@@ -495,5 +675,46 @@ final class KaizerConverterHeadlessTest {
         zos.putNextEntry(new ZipEntry(name));
         zos.write(b);
         zos.closeEntry();
+    }
+
+    @Test
+    void betterHudLegacyOffsetCenteringAndTypedPlaceholders(@TempDir Path temp) throws Exception {
+        // HudGraveyard-style pack: made for BetterHud's legacy (0,-54) offset, `[string:x]` from placeholders/*.yml
+        Path bh = temp.resolve("BetterHud");
+        for (String d : List.of("huds", "layouts", "images", "assets", "placeholders")) Files.createDirectories(bh.resolve(d));
+        Files.writeString(bh.resolve("config.yml"), "disable-legacy-offset: false\n", StandardCharsets.UTF_8);
+        Files.writeString(bh.resolve("placeholders").resolve("p.yml"),
+                "time:\n  variable: time\n  placeholder: \"%localtime_time_H%:%localtime_time_mm%\"\n", StandardCharsets.UTF_8);
+        Files.write(bh.resolve("assets").resolve("panel.png"), makeSolidPng(100, 40, new Color(30, 40, 60)));
+        Files.writeString(bh.resolve("images").resolve("i.yml"), "panel:\n  type: single\n  file: panel.png\n", StandardCharsets.UTF_8);
+        Files.writeString(bh.resolve("layouts").resolve("l.yml"),
+                "top_left:\n  images:\n    0:\n      name: panel\n      x: 60\n      y: 60\n"
+                        + "  texts:\n    1:\n      name: font\n      x: 112\n      y: 69\n      pattern: \"<white>[string:time] [string:vault_eco_balance_formatted]\"\n",
+                StandardCharsets.UTF_8);
+        Files.writeString(bh.resolve("huds").resolve("h.yml"),
+                "h:\n  layouts:\n    1:\n      name: top_left\n      x: 0\n      y: 0\n", StandardCharsets.UTF_8);
+
+        BetterHudConverter.ConvertSummary sum = BetterHudConverter.convert(
+                bh, temp.resolve("kc_hud"), temp.resolve("out"), 1, new ReportWriter("t"));
+        String hudYml = Files.readString(sum.hudYamlPath(), StandardCharsets.UTF_8);
+        assertTrue(hudYml.contains("%localtime_time_H%:%localtime_time_mm%"), hudYml);
+        assertTrue(hudYml.contains("%vault_eco_balance_formatted%"), hudYml);
+        assertFalse(hudYml.contains("string:"), hudYml);
+        try (ZipFile zf = new ZipFile(sum.mcpackPath().toFile())) {
+            JsonObject ui = JsonParser.parseString(new String(
+                    zf.getInputStream(zf.getEntry("ui/hud_screen.json")).readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
+            JsonObject img = ui.getAsJsonObject("custom_hud_panel").getAsJsonArray("controls").get(0)
+                    .getAsJsonObject().entrySet().iterator().next().getValue().getAsJsonObject();
+            // x: 60 - 100/2 (layout offset CENTER), y: 60 - 54 (legacy offset)
+            assertEquals(10, img.getAsJsonArray("offset").get(0).getAsInt());
+            assertEquals(6, img.getAsJsonArray("offset").get(1).getAsInt());
+        }
+        assertFalse(BetterHudConverter.legacyOffsetEnabled(temp.resolve("missing.yml")));
+    }
+
+    /** Older Geyser builds read every zip entry whose name contains "manifest.json" as the pack manifest. */
+    private static void assertOnlyRootManifest(ZipFile zf) {
+        zf.stream().map(ZipEntry::getName).filter(n -> n.contains("manifest.json"))
+                .forEach(n -> assertEquals("manifest.json", n, "extra manifest-like entry breaks Geyser: " + n));
     }
 }

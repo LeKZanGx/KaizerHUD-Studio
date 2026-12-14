@@ -199,6 +199,28 @@ fn is_entity_bone_item(base_item: &str, model_ref: &str, item_model: Option<&str
     base_item == "minecraft:leather_horse_armor" && (m_low.contains("modelengine") || m_low.contains("bettermodel"))
 }
 
+/// Dedicated 2D inventory icon taken from a `select(display_context)` `gui` case (see
+/// `DiscoveredItem::gui_model_ref`). Returns `(texture_ref, frame0_png)` only when that model is flat 2D.
+fn gui_icon_png(
+    vfs: &PackVfs,
+    item: &DiscoveredItem,
+    sprite_aliases: &HashMap<String, String>,
+) -> Option<(String, Vec<u8>)> {
+    let gref = item.gui_model_ref.as_deref()?;
+    let mut probe = item.clone();
+    probe.model_ref = gref.to_string();
+    probe.inline_textures.clear();
+    probe.inline_parent = None;
+    let m = resolve_item_model(vfs, &probe, sprite_aliases)?;
+    if !m.is_2d {
+        return None;
+    }
+    let ptex = m.primary_texture.clone()?;
+    let (_, bytes) = vfs.get_texture(&ptex)?;
+    let png = slice_frame0_png(bytes, vfs, &ptex).unwrap_or_else(|| bytes.to_vec());
+    Some((ptex, png))
+}
+
 fn run_scan(
     mut vfs: PackVfs,
     source_paths: Vec<String>,
@@ -250,8 +272,15 @@ fn run_scan(
         }
 
         let icon_key = item.bedrock_id.clone();
+        let gui_icon = gui_icon_png(&vfs, &item, &discovery.sprite_aliases);
+        let has_gui_icon = gui_icon.is_some();
         // Fast path for 2D thumbnails: only decode PNG if it has `.mcmeta`, otherwise base64 raw bytes directly!
-        let icon_data_url = if !is_3d {
+        let icon_data_url = if let Some((_, png)) = gui_icon {
+            Some(format!(
+                "data:image/png;base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(png)
+            ))
+        } else if !is_3d {
             primary_tex
                 .as_deref()
                 .and_then(|t| vfs.get_texture(t).map(|(_, b)| (t, b)))
@@ -303,7 +332,7 @@ fn run_scan(
             has_animation: has_anim,
             has_armor_layer,
             is_entity_bone,
-            needs_webgl_icon: is_3d && !is_entity_bone,
+            needs_webgl_icon: is_3d && !is_entity_bone && !has_gui_icon,
             icon_data_url,
             icon_key,
             predicate_count: item.predicates.len(),
@@ -555,7 +584,24 @@ fn run_conversion(
         let mut icon_data_url: Option<String> = None;
 
         // Register item icon in `item_texture.json`
-        if let Some(rendered_png) = session.rendered_icons.get(&icon_key) {
+        let gui_icon = gui_icon_png(&session.vfs, item, &session.discovery.sprite_aliases);
+        let has_gui_icon = gui_icon.is_some();
+        if let Some((gtex, gpng)) = gui_icon {
+            // Dedicated 2D inventory icon (`select(display_context=gui)`) wins over the 3D in-hand render.
+            let (tns, tpath) = split_ns(&gtex);
+            let rel = format!(
+                "textures/zitems/{}/{}",
+                sanitize_id(&tns),
+                tpath.strip_suffix(".png").unwrap_or(&tpath)
+            );
+            rp_entries.insert(format!("{}.png", rel), gpng.clone());
+            item_texture_data.insert(icon_key.clone(), json!({ "textures": rel }));
+            icon_targets.insert(icon_key.clone(), rel);
+            icon_data_url = Some(format!(
+                "data:image/png;base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(&gpng)
+            ));
+        } else if let Some(rendered_png) = session.rendered_icons.get(&icon_key) {
             let rel = format!("textures/zicons/{}", icon_key);
             rp_entries.insert(format!("{}.png", rel), rendered_png.clone());
             item_texture_data.insert(icon_key.clone(), json!({ "textures": rel }));
@@ -1146,7 +1192,10 @@ fn run_conversion(
             has_animation,
             has_armor_layer,
             is_entity_bone,
-            needs_webgl_icon: is_3d && !is_entity_bone && !session.rendered_icons.contains_key(&icon_key),
+            needs_webgl_icon: is_3d
+                && !is_entity_bone
+                && !has_gui_icon
+                && !session.rendered_icons.contains_key(&icon_key),
             icon_data_url,
             icon_key,
             predicate_count: item.predicates.len(),
@@ -3717,6 +3766,38 @@ size: 54
     }
 
     #[test]
+    fn skips_ia_internal_helpers_and_reads_special_base() {
+        let helper = json!({ "model": { "type": "minecraft:model", "model": "_iainternal:item/humanoid_equipment_x" } });
+        let special_item = json!({
+            "model": {
+                "type": "minecraft:special",
+                "base": "myns:item/relic_base",
+                "model": { "type": "minecraft:trident" }
+            }
+        });
+        let base_model = json!({
+            "parent": "minecraft:item/generated",
+            "textures": { "layer0": "myns:item/relic" }
+        });
+        let vfs = PackVfs::from_entries(
+            "IaInternalPack",
+            vec![
+                ("assets/_iainternal/items/player_model_head.json".into(), serde_json::to_vec(&helper).unwrap()),
+                ("assets/_iainternal/items/humanoid_equipment_x.json".into(), serde_json::to_vec(&helper).unwrap()),
+                ("assets/_iainternal/models/item/humanoid_equipment_x.json".into(), serde_json::to_vec(&base_model).unwrap()),
+                ("assets/myns/items/relic.json".into(), serde_json::to_vec(&special_item).unwrap()),
+                ("assets/myns/models/item/relic_base.json".into(), serde_json::to_vec(&base_model).unwrap()),
+                ("assets/myns/textures/item/relic.png".into(), dummy_png(16, 16, [200, 80, 40, 255])),
+            ],
+        );
+        let (_, scan) = run_scan(vfs, vec!["memory".into()], None);
+        assert!(scan.items.iter().all(|it| !it.model_ref.starts_with("_iainternal:")));
+        assert!(scan.items.iter().all(|it| it.item_model.as_deref().map(|m| !m.starts_with("_iainternal:")).unwrap_or(true)));
+        let relic = scan.items.iter().find(|it| it.item_model.as_deref() == Some("myns:relic")).expect("special item");
+        assert_eq!(relic.model_ref, "myns:item/relic_base");
+    }
+
+    #[test]
     fn converts_custom_spear_and_trident_with_vanilla_style_animations() {
         let spear_item = json!({
             "model": {
@@ -3830,6 +3911,10 @@ size: 54
         assert!(trident_row.is_3d);
         assert!(trident_row.is_handheld);
         assert!(trident_row.model_ref.ends_with("coral_trident_in_hand"));
+        // 1b. The dedicated 2D `gui` case becomes the inventory icon (no WebGL render of the 3D model needed)
+        assert!(!trident_row.needs_webgl_icon);
+        assert!(!spear_row.needs_webgl_icon);
+        assert!(built.icon_targets[&trident_row.icon_key].starts_with("textures/zitems/myns/"));
 
         // 2. Geyser V2 mappings emit `minecraft:is_spear` + custom tags for Spear and skip duplicate `throwing` state for Trident
         let spear_maps = built.item_mappings["items"]["minecraft:diamond_spear"].as_array().unwrap();
@@ -4547,9 +4632,20 @@ gui:
             "parent": "minecraft:block/cross",
             "textures": { "cross": "minecraft:block/custom/flame_cane_1" }
         });
+        // ItemsAdder vanilla remap (`block/original/*`) must be skipped; Nexo `minecraft:default/*` kept.
+        let note_bs = json!({
+            "variants": {
+                "instrument=harp": { "model": "block/original/note_block" },
+                "instrument=basedrum,note=1,powered=false": { "model": "default/ruby_block" }
+            }
+        });
+        let original_model = json!({ "parent": "block/cube_all", "textures": { "all": "minecraft:block/custom/hami_melon" } });
         let vfs = PackVfs::from_entries(
             "CraftEngineBlocksPack",
             vec![
+                ("assets/minecraft/blockstates/note_block.json".into(), serde_json::to_vec(&note_bs).unwrap()),
+                ("assets/minecraft/models/block/original/note_block.json".into(), serde_json::to_vec(&original_model).unwrap()),
+                ("assets/minecraft/models/default/ruby_block.json".into(), serde_json::to_vec(&original_model).unwrap()),
                 ("assets/minecraft/blockstates/brown_mushroom_block.json".into(), serde_json::to_vec(&mushroom_bs).unwrap()),
                 ("assets/minecraft/blockstates/sugar_cane.json".into(), serde_json::to_vec(&sugar_cane_bs).unwrap()),
                 ("assets/minecraft/models/block/custom/hami_melon.json".into(), serde_json::to_vec(&hami_model).unwrap()),
@@ -4563,11 +4659,14 @@ gui:
 
         let (mut session, _scan) = run_scan(vfs, vec!["memory".into()], None);
         let summary = run_conversion(&mut session, ConvertOptions::default(), None).unwrap();
-        assert_eq!(summary.blocks_converted, 2);
+        assert_eq!(summary.blocks_converted, 3);
 
         let built = session.built.as_ref().unwrap();
         let bm = built.block_mappings.as_ref().expect("geyser_block_mappings.json emitted");
         assert_eq!(bm["format_version"], 1);
+        let note = &bm["blocks"]["minecraft:note_block"]["state_overrides"];
+        assert!(note.get("instrument=harp").is_none(), "IA block/original remap must stay vanilla");
+        assert!(note.get("instrument=basedrum,note=1,powered=false").is_some());
 
         let mushroom = &bm["blocks"]["minecraft:brown_mushroom_block"];
         assert_eq!(mushroom["only_override_states"], true);

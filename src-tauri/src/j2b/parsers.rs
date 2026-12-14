@@ -417,6 +417,13 @@ fn discover_modern_items(
             continue;
         };
         let item_id = rel.strip_suffix(".json").unwrap_or(&rel).to_string();
+        // ItemsAdder internal player-skin emote / humanoid-equipment helper items are not real items.
+        if ns == "_iainternal" {
+            let low_id = item_id.to_ascii_lowercase();
+            if low_id.starts_with("player_model") || low_id.starts_with("humanoid_equipment") {
+                continue;
+            }
+        }
         let Ok(raw) = std::str::from_utf8(bytes) else {
             continue;
         };
@@ -566,6 +573,7 @@ fn walk_item_model_tree(
                 inline_textures: BTreeMap::new(),
                 inline_parent: None,
                 is_chest_glider: matches!(kind, ItemKind::Elytra),
+                gui_model_ref: None,
             });
         }
         "range_dispatch" => {
@@ -706,6 +714,11 @@ fn walk_item_model_tree(
                     }
                 }
                 let fallback_non_empty = node.get("fallback").filter(|m| !is_empty_node(m));
+                // Dedicated 2D inventory icon (`when: "gui"`) used when it differs from the in-hand model.
+                let gui_ref = picked_gui
+                    .and_then(primary_model_ref)
+                    .filter(|r| !is_vanilla_fallback_model(vfs, base_item, r));
+                let start_len = out.len();
                 if let Some(child) = picked_hand
                     .or(fallback_non_empty)
                     .or(picked_gui)
@@ -725,6 +738,13 @@ fn walk_item_model_tree(
                         diagnostics,
                         synthesized_models,
                     );
+                }
+                if let Some(g) = gui_ref {
+                    for it in out[start_len..].iter_mut() {
+                        if it.gui_model_ref.is_none() && it.model_ref != g {
+                            it.gui_model_ref = Some(g.clone());
+                        }
+                    }
                 }
                 return;
             }
@@ -996,6 +1016,41 @@ fn walk_item_model_tree(
                 message: format!("Skipped unsupported 1.21.4+ item model node type `{}`", other),
             });
         }
+    }
+}
+
+/// First concrete model reference of a 1.21.4+ item model node (`model`, `special.base`, then the
+/// first branch of `condition` / `select` / `range_dispatch` / `composite`), normalized to `ns:path`.
+fn primary_model_ref(node: &Value) -> Option<String> {
+    let raw_ty = node.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    let ty = raw_ty.strip_prefix("minecraft:").unwrap_or(raw_ty);
+    match ty {
+        "model" => node.get("model").and_then(|v| v.as_str()).map(normalize_ref),
+        "special" => node.get("base").and_then(|v| v.as_str()).map(normalize_ref),
+        "condition" => node
+            .get("on_false")
+            .and_then(primary_model_ref)
+            .or_else(|| node.get("on_true").and_then(primary_model_ref)),
+        "select" => node
+            .get("cases")
+            .and_then(|v| v.as_array())
+            .and_then(|a| a.first())
+            .and_then(|c| c.get("model"))
+            .and_then(primary_model_ref)
+            .or_else(|| node.get("fallback").and_then(primary_model_ref)),
+        "range_dispatch" => node
+            .get("entries")
+            .and_then(|v| v.as_array())
+            .and_then(|a| a.first())
+            .and_then(|e| e.get("model"))
+            .and_then(primary_model_ref)
+            .or_else(|| node.get("fallback").and_then(primary_model_ref)),
+        "composite" => node
+            .get("models")
+            .and_then(|v| v.as_array())
+            .and_then(|a| a.first())
+            .and_then(primary_model_ref),
+        _ => None,
     }
 }
 
@@ -1398,6 +1453,7 @@ fn discover_legacy_overrides(
                 inline_textures: BTreeMap::new(),
                 inline_parent: None,
                 is_chest_glider: matches!(kind, ItemKind::Elytra),
+                gui_model_ref: None,
             });
         }
     }
@@ -1658,6 +1714,7 @@ fn discover_plugin_yamls(
                 inline_textures,
                 inline_parent: parent_model.map(|p| normalize_ref(&p)),
                 is_chest_glider,
+                gui_model_ref: None,
             });
         }
         let _ = found_nexo_or_oraxen;
@@ -2116,6 +2173,7 @@ fn parse_itemsadder_map(
             inline_textures,
             inline_parent: Some("minecraft:item/generated".into()),
             is_chest_glider: matches!(kind, ItemKind::Elytra),
+            gui_model_ref: None,
         });
     }
 }
@@ -2331,6 +2389,7 @@ fn parse_craftengine_map(
             inline_textures,
             inline_parent,
             is_chest_glider,
+            gui_model_ref: None,
         });
     }
 }

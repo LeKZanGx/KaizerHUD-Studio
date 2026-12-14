@@ -1,4 +1,4 @@
-# KaizerConverter — Zero-PC Server-Side Auto-Converter (`KaizerConverter-1.0.0.jar`)
+# KaizerConverter — Zero-PC Server-Side Auto-Converter (`KaizerConverter-1.0.1.jar`)
 
 [English](#english) · [ภาษาไทย](#ภาษาไทย)
 

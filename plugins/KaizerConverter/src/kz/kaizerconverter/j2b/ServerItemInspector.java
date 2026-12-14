@@ -226,6 +226,16 @@ public final class ServerItemInspector {
                 cmd = meta.getCustomModelData();
             }
         } catch (Throwable ignored) {}
+        if (cmd == null) {
+            try {
+                if (meta.hasCustomModelDataComponent()) {
+                    var floats = meta.getCustomModelDataComponent().getFloats();
+                    if (floats != null && !floats.isEmpty()) {
+                        cmd = Math.round(floats.get(0));
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
 
         if (itemModel == null && cmd == null) return;
 
