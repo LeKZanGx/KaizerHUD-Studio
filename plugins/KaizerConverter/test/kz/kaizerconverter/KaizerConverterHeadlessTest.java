@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import kz.kaizerconverter.dialogue.LuxDialogueConverter;
 import kz.kaizerconverter.hud.BetterHudConverter;
+import kz.kaizerconverter.j2b.ConfigItemReader;
 import kz.kaizerconverter.j2b.J2BPackBuilder;
 import kz.kaizerconverter.j2b.ServerItemInspector;
 import kz.kaizerconverter.pack.PackAssetSource;
@@ -535,6 +536,163 @@ final class KaizerConverterHeadlessTest {
             assertFalse(items.contains("\"custom_model_data\": 2"), "Vanilla reset sentinel must be skipped");
             assertFalse(items.contains("_iainternal"), "ItemsAdder internal helper items must be skipped");
         }
+    }
+
+    @Test
+    void nexoItemConfigsGiveRealBaseMaterialWhenLiveReadIsEmpty(@TempDir Path temp) throws Exception {
+        Path items = temp.resolve("plugins/Nexo/items/set");
+        Files.createDirectories(items);
+        Files.writeString(items.resolve("weapons.yml"), String.join("\n",
+                "bee_staff:",
+                "  itemname: <gold>Bee Staff",
+                "  material: IRON_SWORD",
+                "  Pack:",
+                "    model: bee_set:beestaff",
+                "    custom_model_data: 10023",
+                "forest_boots:",
+                "  material: CHAINMAIL_BOOTS",
+                "  Pack:",
+                "    texture: nexo:item/forest_boots",
+                "  Components:",
+                "    equippable:",
+                "      slot: FEET",
+                "      asset_id: nexo:forest",
+                "not_an_item: 5",
+                ""), StandardCharsets.UTF_8);
+        Files.writeString(items.resolve("weapons.yml.bak"), "ignored_item:\n  material: STONE\n  Pack:\n    model: x:y\n");
+        Files.writeString(items.resolve("broken.yml"), "a: [unclosed\n");
+        // Loaded before weapons.yml, so its forest_boots is replaced (last definition wins, as in Nexo)
+        Files.writeString(items.resolve("a_first.yml"), "forest_boots:\n  material: PAPER\n  Pack:\n    model: x:y\n");
+
+        List<String> errors = new java.util.ArrayList<>();
+        List<ServerItemInspector.InspectedItem> fromConfig = ConfigItemReader.read(temp.resolve("plugins"), errors);
+        assertEquals(2, fromConfig.size(), "Only entries with a Pack section; .bak files ignored");
+        assertEquals(1, errors.size(), "Broken YAML is reported, not thrown");
+        ServerItemInspector.InspectedItem staff = fromConfig.stream()
+                .filter(i -> i.pluginItemId().equals("bee_staff")).findFirst().orElseThrow();
+        assertEquals("minecraft:iron_sword", staff.baseMaterial());
+        assertEquals("nexo:bee_staff", staff.itemModel());
+        assertEquals(10023, staff.customModelData());
+        assertEquals("Bee Staff", staff.displayName());
+        ServerItemInspector.InspectedItem boots = fromConfig.stream()
+                .filter(i -> i.pluginItemId().equals("forest_boots")).findFirst().orElseThrow();
+        assertEquals("minecraft:chainmail_boots", boots.baseMaterial());
+        assertEquals("feet", boots.equipSlot());
+        assertEquals("nexo:forest", boots.equipmentAsset());
+        assertTrue(boots.isArmor());
+
+        // A live read wins; config only fills what the live read missed
+        ServerItemInspector.InspectedItem liveStaff = new ServerItemInspector.InspectedItem(
+                "Nexo", "bee_staff", "minecraft:golden_sword", "nexo:bee_staff", null, "Live", null, null, true);
+        List<ServerItemInspector.InspectedItem> merged = ConfigItemReader.mergeMissing(List.of(liveStaff), fromConfig);
+        assertEquals(2, merged.size());
+        assertEquals("minecraft:golden_sword", merged.get(0).baseMaterial());
+
+        // With no live items at all, the pack maps nexo:bee_staff under iron_sword, not a name-guessed paper
+        Path zip = temp.resolve("nexo.zip");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(zip))) {
+            putBytes(zos, "assets/nexo/textures/item/bee_staff.png", makeSolidPng(16, 16, new Color(230, 190, 40)));
+            putStr(zos, "assets/nexo/models/item/bee_staff.json",
+                    "{\"parent\":\"item/handheld\",\"textures\":{\"layer0\":\"nexo:item/bee_staff\"}}");
+            putStr(zos, "assets/nexo/items/bee_staff.json",
+                    "{\"model\":{\"type\":\"model\",\"model\":\"nexo:item/bee_staff\"}}");
+        }
+        try (PackAssetSource assets = new PackAssetSource()) {
+            assets.addZip(zip);
+            J2BPackBuilder.BuildSummary sum = new J2BPackBuilder(assets, 32).build(temp.resolve("out"), 1,
+                    ConfigItemReader.mergeMissing(List.of(), fromConfig), List.of(), new ReportWriter("NexoConfig"));
+            JsonObject mapping = JsonParser.parseString(
+                    Files.readString(sum.itemMappingsPath(), StandardCharsets.UTF_8)).getAsJsonObject();
+            JsonObject byBase = mapping.getAsJsonObject("items");
+            assertTrue(byBase.has("minecraft:iron_sword"), "Mapped under the config's material: " + byBase.keySet());
+            assertTrue(byBase.getAsJsonArray("minecraft:iron_sword").toString().contains("nexo:bee_staff"));
+            assertFalse(byBase.has("minecraft:paper"), "Nothing falls back to paper");
+        }
+    }
+
+    /** 26.x models give element rotation per axis ({@code "x": 22.5}); it must convert like axis + angle. */
+    @Test
+    void perAxisElementRotationConvertsLikeAxisAngle(@TempDir Path temp) throws Exception {
+        JsonObject classic = JsonParser.parseString("{\"origin\":[8,8,8],\"axis\":\"z\",\"angle\":-22.5}").getAsJsonObject();
+        JsonObject perAxis = kz.kaizerconverter.j2b.ModelRotation.classic(
+                JsonParser.parseString("{\"origin\":[8,8,8],\"x\":0,\"y\":0,\"z\":-22.5}").getAsJsonObject());
+        assertEquals(classic.get("axis").getAsString(), perAxis.get("axis").getAsString());
+        assertEquals(classic.get("angle").getAsDouble(), perAxis.get("angle").getAsDouble());
+        assertSame(classic, kz.kaizerconverter.j2b.ModelRotation.classic(classic), "classic rotation is left alone");
+
+        Path zip = temp.resolve("peraxis.zip");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(zip))) {
+            putBytes(zos, "assets/myns/textures/item/staff.png", makeSolidPng(16, 16, new Color(120, 60, 200)));
+            putStr(zos, "assets/myns/items/staff.json", "{\"model\":{\"type\":\"model\",\"model\":\"myns:item/staff\"}}");
+            String face = "\"faces\":{\"north\":{\"uv\":[0,0,2,16],\"texture\":\"#0\"}}";
+            putStr(zos, "assets/myns/models/item/staff.json", "{\"textures\":{\"0\":\"myns:item/staff\"},\"elements\":["
+                    + "{\"from\":[7,0,7],\"to\":[9,16,9],\"rotation\":{\"origin\":[8,8,8],\"x\":22.5,\"y\":0,\"z\":0}," + face + "},"
+                    + "{\"from\":[7,0,7],\"to\":[9,16,9],\"rotation\":{\"origin\":[8,8,8],\"x\":0,\"y\":-45,\"z\":0}," + face + "},"
+                    + "{\"from\":[7,0,7],\"to\":[9,16,9],\"rotation\":{\"origin\":[8,8,8],\"x\":0,\"y\":0,\"z\":45}," + face + "}]}");
+        }
+        try (PackAssetSource assets = new PackAssetSource()) {
+            assets.addZip(zip);
+            J2BPackBuilder.BuildSummary sum = new J2BPackBuilder(assets, 32)
+                    .build(temp.resolve("out"), 1, List.of(), List.of(), new ReportWriter("PerAxis"));
+            java.util.List<String> rotations = new java.util.ArrayList<>();
+            try (ZipFile zf = new ZipFile(sum.mcpackPath().toFile())) {
+                var entries = zf.entries();
+                while (entries.hasMoreElements()) {
+                    ZipEntry e = entries.nextElement();
+                    if (!e.getName().endsWith(".geo.json")) continue;
+                    JsonObject geo = JsonParser.parseString(new String(zf.getInputStream(e).readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
+                    for (var bone : geo.getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject().getAsJsonArray("bones")) {
+                        JsonObject b = bone.getAsJsonObject();
+                        if (!b.has("cubes")) continue;
+                        for (var cube : b.getAsJsonArray("cubes")) {
+                            JsonObject c = cube.getAsJsonObject();
+                            if (c.has("rotation")) rotations.add(c.get("rotation").toString());
+                        }
+                    }
+                }
+            }
+            // Same Java -> Bedrock signs as axis + angle: X and Y flip, Z keeps its sign.
+            assertTrue(rotations.contains("[-22.5,0.0,0.0]"), rotations.toString());
+            assertTrue(rotations.contains("[0.0,45.0,0.0]"), rotations.toString());
+            assertTrue(rotations.contains("[0.0,0.0,45.0]"), rotations.toString());
+        }
+    }
+
+    @Test
+    void oldConfigIsUpgradedButAdminValuesAreKept() throws Exception {
+        org.bukkit.configuration.file.YamlConfiguration defaults = new org.bukkit.configuration.file.YamlConfiguration();
+        try (var in = getClass().getResourceAsStream("/config.yml")) {
+            assertNotNull(in, "config.yml must be on the classpath");
+            defaults.loadFromString(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        assertEquals(kz.kaizerconverter.util.ConfigUpgrade.VERSION, defaults.getInt("config-version"));
+        assertEquals(kz.kaizerconverter.util.ConfigUpgrade.DEFAULT_ICON_SIZE, defaults.getInt("icon-size"));
+
+        // A pre-v2 config on the old default: icon-size moves to 128, missing keys are added
+        org.bukkit.configuration.file.YamlConfiguration old = new org.bukkit.configuration.file.YamlConfiguration();
+        old.loadFromString("icon-size: 32\nmodules:\n  j2b: false\n");
+        old.setDefaults(defaults);
+        List<String> changes = kz.kaizerconverter.util.ConfigUpgrade.apply(old);
+        assertFalse(changes.isEmpty());
+        String saved = old.saveToString();
+        assertTrue(saved.contains("icon-size: 128"), saved);
+        assertTrue(saved.contains("config-version: 2"), saved);
+        assertTrue(saved.contains("auto-scan-delay-seconds"), "Keys new to the jar are written: " + saved);
+        assertFalse(old.getBoolean("modules.j2b"), "Admin's own values stay");
+
+        // A size the admin picked stays
+        org.bukkit.configuration.file.YamlConfiguration custom = new org.bukkit.configuration.file.YamlConfiguration();
+        custom.loadFromString("icon-size: 64\n");
+        custom.setDefaults(defaults);
+        kz.kaizerconverter.util.ConfigUpgrade.apply(custom);
+        assertEquals(64, custom.getInt("icon-size"));
+
+        // Already current: nothing changes, even 32 set back on purpose
+        org.bukkit.configuration.file.YamlConfiguration current = new org.bukkit.configuration.file.YamlConfiguration();
+        current.loadFromString("config-version: 2\nicon-size: 32\n");
+        current.setDefaults(defaults);
+        assertTrue(kz.kaizerconverter.util.ConfigUpgrade.apply(current).isEmpty());
+        assertEquals(32, current.getInt("icon-size"));
     }
 
     @Test

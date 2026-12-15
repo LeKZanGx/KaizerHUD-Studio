@@ -278,7 +278,7 @@ public final class BedrockGeometryBuilder {
 
             // Apply Java `rescale: true` compensation around rotation origin
             if (obj.has("rotation") && obj.get("rotation").isJsonObject()) {
-                JsonObject rot = obj.getAsJsonObject("rotation");
+                JsonObject rot = ModelRotation.classic(obj.getAsJsonObject("rotation"));
                 if (rot.has("rescale") && rot.get("rescale").isJsonPrimitive() && rot.get("rescale").getAsBoolean()) {
                     double angle = rot.has("angle") ? rot.get("angle").getAsDouble() : 0.0;
                     double c = Math.abs(Math.cos(Math.toRadians(angle)));
@@ -314,7 +314,7 @@ public final class BedrockGeometryBuilder {
             cube.add("size", vec3(round4(sizeX), round4(sizeY), round4(sizeZ)));
 
             if (obj.has("rotation") && obj.get("rotation").isJsonObject()) {
-                JsonObject rot = obj.getAsJsonObject("rotation");
+                JsonObject rot = ModelRotation.classic(obj.getAsJsonObject("rotation"));
                 double[] orig = readVec3(rot.getAsJsonArray("origin"), 8, 8, 8);
                 String axis = rot.has("axis") ? rot.get("axis").getAsString().toLowerCase(Locale.ROOT) : "y";
                 double angle = rot.has("angle") ? rot.get("angle").getAsDouble() : 0.0;
@@ -449,7 +449,7 @@ public final class BedrockGeometryBuilder {
 
             // Apply Java `rescale: true` compensation around rotation origin
             if (obj.has("rotation") && obj.get("rotation").isJsonObject()) {
-                JsonObject rot = obj.getAsJsonObject("rotation");
+                JsonObject rot = ModelRotation.classic(obj.getAsJsonObject("rotation"));
                 if (rot.has("rescale") && rot.get("rescale").isJsonPrimitive() && rot.get("rescale").getAsBoolean()) {
                     double angle = rot.has("angle") ? rot.get("angle").getAsDouble() : 0.0;
                     double c = Math.abs(Math.cos(Math.toRadians(angle)));
@@ -485,7 +485,7 @@ public final class BedrockGeometryBuilder {
             cube.add("size", vec3(round4(sizeX), round4(sizeY), round4(sizeZ)));
 
             if (obj.has("rotation") && obj.get("rotation").isJsonObject()) {
-                JsonObject rot = obj.getAsJsonObject("rotation");
+                JsonObject rot = ModelRotation.classic(obj.getAsJsonObject("rotation"));
                 double[] orig = readVec3(rot.getAsJsonArray("origin"), 8, 8, 8);
                 String axis = rot.has("axis") ? rot.get("axis").getAsString().toLowerCase(Locale.ROOT) : "y";
                 double angle = rot.has("angle") ? rot.get("angle").getAsDouble() : 0.0;

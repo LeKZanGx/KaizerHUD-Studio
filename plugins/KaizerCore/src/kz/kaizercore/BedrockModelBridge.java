@@ -1297,8 +1297,9 @@ final class BedrockModelBridge implements Listener {
             return all;
         }
 
-        // Exact bone+channel overlap hiding (ported from GeyserModelEngine ModelEnginePropertyHandler.shownAnimations,
-        // plus mutual exclusion for base locomotion states so walk+idle never stack 2x in Bedrock).
+        // Exact bone+channel overlap hiding, adapted from GeyserModelEngine ModelEnginePropertyHandler.shownAnimations
+        // (MIT License, Copyright (c) 2024 zimzaza4, https://github.com/GeyserExtensionists/GeyserModelEngine),
+        // plus mutual exclusion for base locomotion states so walk+idle never stack 2x in Bedrock.
         Map<UUID, Set<Object>> hidden = new HashMap<>();
         boolean hasWalkLike = false;
         for (Object prop : active) {

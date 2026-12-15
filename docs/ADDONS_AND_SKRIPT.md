@@ -2,8 +2,8 @@
 
 [English](#english) · [ภาษาไทย](#ภาษาไทย)
 
-> **Status:** Prepared for **v1.2.2** (`KaizerCore 1.1.2+`, unreleased preview).
-> **สถานะ:** เอกสารเตรียมพร้อมสำหรับ **v1.2.2** (`KaizerCore 1.1.2+` — ยังไม่เปิดปล่อยสาธารณะ)
+> **Status:** Available since **v1.2.2** (`KaizerCore 1.1.2+`).
+> **สถานะ:** ใช้งานได้ตั้งแต่ **v1.2.2** (`KaizerCore 1.1.2+`)
 
 ---
 

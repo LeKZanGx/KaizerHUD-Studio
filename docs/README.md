@@ -14,7 +14,7 @@
 - **[../plugins/README.md](../plugins/README.md)** — Setup, configuration, and commands for `KaizerCore`, `KaizerConverter`, `KaizerProxy`, and `KaizerExtension`.
 
 ### 2. Developer & Technical Reference
-- **[ADDONS_AND_SKRIPT.md](ADDONS_AND_SKRIPT.md)** *(Upcoming in v1.2.2)* — Build hot-reloadable Java addons (`plugins/KaizerCore/addons/*.jar`) or Skript (`.sk`) integrations for Java & Bedrock menus.
+- **[ADDONS_AND_SKRIPT.md](ADDONS_AND_SKRIPT.md)** — Build hot-reloadable Java addons (`plugins/KaizerCore/addons/*.jar`) or Skript (`.sk`) integrations for Java & Bedrock menus.
 - **[DEVELOPMENT.md](DEVELOPMENT.md)** — Fork, clone, dev mode, unit tests, and building `.exe` / `.jar` from source.
 - **[../ARCHITECTURE.md](../ARCHITECTURE.md)** — Codebase map, data flow, and contributor roadmap.
 - **[../CONTRIBUTING.md](../CONTRIBUTING.md)** — Pull request workflow and asset licensing guidelines.
@@ -45,7 +45,7 @@
 - **[../plugins/README.md](../plugins/README.md)** — วิธีติดตั้ง ตั้งค่า และคำสั่งของปลั๊กอิน `KaizerCore`, `KaizerConverter`, `KaizerProxy`, และ `KaizerExtension`
 
 ### 2. คู่มือนักพัฒนาและเอกสารเทคนิค
-- **[ADDONS_AND_SKRIPT.md](ADDONS_AND_SKRIPT.md)** *(เตรียมปล่อยใน v1.2.2)* — คู่มือสร้าง Java Addon (`plugins/KaizerCore/addons/*.jar`) และเขียน Skript (`.sk`) เชื่อมเมนูทั้ง Java และ Bedrock
+- **[ADDONS_AND_SKRIPT.md](ADDONS_AND_SKRIPT.md)** — คู่มือสร้าง Java Addon (`plugins/KaizerCore/addons/*.jar`) และเขียน Skript (`.sk`) เชื่อมเมนูทั้ง Java และ Bedrock
 - **[DEVELOPMENT.md](DEVELOPMENT.md)** — วิธี Fork, Clone, รัน Dev Mode, รัน Test และ Build `.exe` / `.jar` เองจากซอร์สโค้ด
 - **[../ARCHITECTURE.md](../ARCHITECTURE.md)** — แผนผังสถาปัตยกรรมระบบและงานที่เปิดรับอาสาสมัคร
 - **[../CONTRIBUTING.md](../CONTRIBUTING.md)** — ขั้นตอนการส่ง Pull Request และกฎด้านลิขสิทธิ์ไฟล์

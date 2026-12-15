@@ -24,6 +24,8 @@ pub struct RegisteredDisplayAnims {
     pub fp_main: String,
     pub fp_off: String,
     pub fp_head: String,
+    /// Pose inside `kaizer:item_display` (Java item displays): `tp_m` with no hand transform.
+    pub tp_display: String,
 }
 
 impl DisplayAnimationRegistry {
@@ -96,6 +98,7 @@ impl DisplayAnimationRegistry {
         let head = disp.head.as_ref().unwrap_or(&identity);
 
         let tp_main = self.insert_thirdperson("tp_m", &tp_r, false);
+        let tp_display = self.insert_thirdperson("tp_m", &identity, false);
         let tp_off = self.insert_thirdperson("tp_o", &tp_l, true);
         let tp_head = self.insert_head("tp_h", head);
         let fp_main = self.insert_firstperson("fp_m", &fp_r, false, is_shield);
@@ -113,6 +116,7 @@ impl DisplayAnimationRegistry {
             fp_main,
             fp_off,
             fp_head,
+            tp_display,
         }
     }
 
@@ -935,8 +939,11 @@ pub fn build_item_attachable(
         spec.is_furniture,
     );
 
+    // `kaizer:mode` exists only on `kaizer:item_display`, the stand-in for Java item displays
+    // (furniture, floating items). Java draws those with no hand transform, so they get `tp_display`.
     let pre_anim: Vec<String> = vec![
-        "v.main_hand = c.item_slot == 'main_hand';".into(),
+        "v.kz_disp = q.has_property('kaizer:mode');".into(),
+        "v.main_hand = c.item_slot == 'main_hand' && !v.kz_disp;".into(),
         "v.off_hand = c.item_slot == 'off_hand';".into(),
         "v.head = c.item_slot == 'head';".into(),
         "v.is_enchanted = c.is_enchanted;".into(),
@@ -950,8 +957,9 @@ pub fn build_item_attachable(
     animations.insert("firstperson_main_hand".into(), json!(anims.fp_main));
     animations.insert("firstperson_off_hand".into(), json!(anims.fp_off));
     animations.insert("firstperson_head".into(), json!(anims.fp_head));
+    animations.insert("thirdperson_display".into(), json!(anims.tp_display));
 
-    let animate_list: Vec<Value> = if is_shield {
+    let mut animate_list: Vec<Value> = if is_shield {
         // Bedrock's native `first_person_shield_block`, `shield_block_main_hand`, and `shield_block_off_hand`
         // (via `player.animation_controllers.json`) already animate the player's blocking arm in both 1st-person
         // and 3rd-person! Keeping clean slot-only conditions (never gating on `v.is_blocking = q.is_sneaking || ...`
@@ -1038,6 +1046,7 @@ pub fn build_item_attachable(
             json!({ "firstperson_head": "v.head && c.is_first_person" }),
         ]
     };
+    animate_list.push(json!({ "thirdperson_display": "v.kz_disp && c.item_slot == 'main_hand'" }));
 
     json!({
         "format_version": "1.10.0",

@@ -2,6 +2,46 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.2.5 (2026-12-15)
+
+### English
+
+#### Plugins Updated
+- **Updated `KaizerConverter-1.0.2.jar`** (`KaizerCore-1.1.4.jar`, `KaizerExtension-1.0.3.jar`, and `KaizerProxy-1.0.1.jar` unchanged)
+
+#### Desktop Studio
+- **Pixel Theme (default)**: clean Bedrock OreUI-inspired slate theme with crisp pixel typography (`KzPixel.ttf`) scaled cleanly to the display's DPI; switch anytime via `View > Pixel Theme`.
+- **Interactive Guided Tour**: step-by-step walkthroughs (`Help > Guided Tour`) across HUD Studio, GUI Studio, J2B Converter, and Dialogue Studio with hands-on highlighted actions.
+- **Fixed — Java 26.x 3D model rotations**: J2B model compilation and GUI Studio's 3D item preview now parse both classic (`axis`/`angle`) and per-axis (`{origin, x, y, z}`) element rotations so bows, staves, and multi-part weapons keep their angles intact.
+- **Fixed — J2B 3D Preview & icon UV orientation**: corrected face UV rotation direction (90°/270° clockwise) and enabled 3D backface culling so animated/layered effects match Java Edition.
+- **Fixed — `kaizer:item_display` orientation**: attachables rendered inside `kaizer:item_display` (furniture & floating parts) now use the `thirdperson_display` pose without hand transforms.
+- **MCP Server**: added GUI Studio `control` and `map` element support in the bridge and safer recovery when `catalog.json` is malformed.
+
+#### KaizerConverter 1.0.2
+- **Fixed — Java 26.x 3D model rotations**: `BedrockGeometryBuilder` and `PureJavaIconRenderer` now read per-axis `{origin, x, y, z}` element rotations as well as `axis`/`angle`.
+- **Fixed — `kaizer:item_display` orientation**: attachables on `kaizer:item_display` use `thirdperson_display` without hand rotation/scaling.
+- **Item config fallback**: when live server item inspection returns 0 items or fails, reads base material, CustomModelData, `item_model`, and `equippable` from Nexo/Oraxen YAML item configs and reports any scan warnings clearly.
+- **Higher-resolution icons (`icon-size: 128`)**: raised default rendered icon size from `32` to `128` (`config-version: 2`) with automatic upgrade for unmodified existing configs.
+
+### ภาษาไทย
+
+#### ปลั๊กอินที่อัปเดตในเวอร์ชันนี้
+- **อัปเดต `KaizerConverter-1.0.2.jar`** (`KaizerCore-1.1.4.jar`, `KaizerExtension-1.0.3.jar` และ `KaizerProxy-1.0.1.jar` ไม่เปลี่ยน)
+
+#### Desktop Studio
+- **Pixel Theme (ค่าเริ่มต้น)**: ธีมโทน OreUI พร้อมฟอนต์พิกเซลคมชัด (`KzPixel.ttf`) ที่ปรับสเกลตาม DPI หน้าจออัตโนมัติ สลับกลับได้ตลอดที่ `View > Pixel Theme`
+- **Guided Tour พาทำทีละขั้น**: คู่มือแนะนำการใช้งานแบบโต้ตอบ (`Help > Guided Tour`) ครบทั้ง HUD Studio, GUI Studio, J2B Converter และ Dialogue Studio
+- **แก้ — โมเดล 3D รุ่น Java 26.x ชิ้นส่วนแตก**: ตัวแปลง J2B และพรีวิว 3D ใน GUI Studio รองรับการหมุนแบบแยกแกน `{origin, x, y, z}` ควบคู่กับ `axis`/`angle` เดิมแล้ว ทำให้ธนู คทา และอาวุธ 3D ไม่ตั้งตรงผิดมุม
+- **แก้ — ทิศ UV และหน้าหลังใน J2B 3D Preview**: แก้ทิศทางการหมุน UV ของ face (90°/270° ตามเข็มนาฬิกา) และเปิด backface culling สำหรับโมเดล 3D ให้แสดงผลตรงกับ Java
+- **แก้ — ทิศของ `kaizer:item_display`**: attachable ที่แสดงบน `kaizer:item_display` (เฟอร์นิเจอร์และชิ้นส่วนลอย) ใช้ท่า `thirdperson_display` ที่ไม่มีการหมุนของมือแล้ว
+- **MCP Server**: รองรับ element ชนิด `control` และ `map` ใน GUI Studio bridge และป้องกันการเขียนทับเมื่อ `catalog.json` เสียหาย
+
+#### KaizerConverter 1.0.2
+- **แก้ — โมเดล 3D รุ่น Java 26.x ชิ้นส่วนแตก**: `BedrockGeometryBuilder` และ `PureJavaIconRenderer` รองรับการหมุนแบบแยกแกน `{origin, x, y, z}` แล้ว
+- **แก้ — ทิศของ `kaizer:item_display`**: attachable บน `kaizer:item_display` ใช้ท่า `thirdperson_display` โดยไม่ติดท่าถือในมือ
+- **Fallback อ่านค่าไอเทมจาก YAML**: เมื่อการดึงข้อมูลไอเทมสดจากเซิร์ฟเวอร์ได้ 0 หรือเกิด error จะเติมข้อมูล base material, CustomModelData, `item_model` และ `equippable` จากไฟล์ YAML ของ Nexo/Oraxen พร้อมแจ้งเตือนในรายงาน
+- **ไอคอนคมชัดขึ้น (`icon-size: 128`)**: ปรับค่าเริ่มต้นความละเอียดไอคอนจาก `32` เป็น `128` (`config-version: 2`) พร้อมอัปเกรด config เดิมที่ยังไม่เคยแก้ให้อัตโนมัติ
+
 ## v1.2.4 (2026-12-14)
 
 ### English

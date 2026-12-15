@@ -68,6 +68,14 @@ public final class AttachableBuilder {
         return root;
     }
 
+    /**
+     * Pose for an item held by {@code kaizer:item_display} (the Bedrock stand-in for Java item displays:
+     * furniture, floating items, model parts). Java renders those with no hand transform, so this is
+     * {@code tp_m} without {@code thirdperson_righthand}. Picked when the owner has {@code kaizer:mode},
+     * a property only that entity registers.
+     */
+    public static final String DISPLAY_ENTITY_ANIM = "animation.kaizer_j2b.tp_display";
+
     /** Builds the {@code animation.kaizer_j2b.disable} animation (hides head items in 1st person). */
     public static JsonObject disableAnimation() {
         JsonObject anim = new JsonObject();
@@ -162,6 +170,7 @@ public final class AttachableBuilder {
         anims.addProperty("firstperson_main_hand", fpMainAnim);
         anims.addProperty("firstperson_off_hand", fpOffAnim);
         anims.addProperty("firstperson_head", "animation.kaizer_j2b.disable");
+        anims.addProperty("thirdperson_display", DISPLAY_ENTITY_ANIM);
         if (fpBowPullAnim != null) anims.addProperty("firstperson_pull", fpBowPullAnim);
         if (tpTridentMainAnim != null) anims.addProperty("tp_trident_raise", tpTridentMainAnim);
         if (tpTridentOffAnim != null) anims.addProperty("tp_trident_raise_off", tpTridentOffAnim);
@@ -173,7 +182,8 @@ public final class AttachableBuilder {
 
         JsonObject scripts = new JsonObject();
         JsonArray pre = new JsonArray();
-        pre.add("v.main_hand = c.item_slot == 'main_hand';");
+        pre.add("v.kz_disp = q.has_property('kaizer:mode');");
+        pre.add("v.main_hand = c.item_slot == 'main_hand' && !v.kz_disp;");
         pre.add("v.off_hand = c.item_slot == 'off_hand';");
         pre.add("v.head = c.item_slot == 'head';");
         pre.add("v.is_enchanted = c.is_enchanted;");
@@ -196,6 +206,7 @@ public final class AttachableBuilder {
             animate.add(condObj("thirdperson_off_hand", "v.off_hand && !c.is_first_person"));
         }
         animate.add(condObj("thirdperson_head", "v.head && !c.is_first_person"));
+        animate.add(condObj("thirdperson_display", "v.kz_disp && c.item_slot == 'main_hand'"));
 
         if (fpBowPullAnim != null) {
             animate.add(condObj("firstperson_main_hand", "v.main_hand && c.is_first_person && !q.is_using_item"));

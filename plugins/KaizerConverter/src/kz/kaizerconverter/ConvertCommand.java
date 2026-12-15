@@ -86,7 +86,7 @@ public final class ConvertCommand implements CommandExecutor, TabCompleter {
                         if (!sb.isEmpty()) sb.append(", ");
                         sb.append(dp.sourceName());
                     }
-                    boolean upToDate = cache.isUpToDate("icons", scan.moduleHashes().get("icons"),
+                    boolean upToDate = cache.isUpToDate("icons", plugin.iconsHash(scan, plugin.iconSize()),
                             plugin.outputDir().resolve("KaizerConverter_icons.mcpack"));
                     sender.sendMessage(Component.text("  [OK] Resource Packs: " + sb
                             + (upToDate ? " (cached)" : " (needs convert)"), NamedTextColor.GREEN));

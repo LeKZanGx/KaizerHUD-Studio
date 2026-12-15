@@ -122,6 +122,7 @@ public final class J2BPackBuilder {
         List<String> spear3DIds = new ArrayList<>();
         boolean has2DSpears = false;
         allItemAnims.add("animation.kaizer_j2b.disable", AttachableBuilder.disableAnimation());
+        allItemAnims.add(AttachableBuilder.DISPLAY_ENTITY_ANIM, AttachableBuilder.buildDisplayAnimation("tp_m", null));
 
         // ──────────────── 1. CUSTOM ITEMS (1.21.4+ client items + live inspected items) ────────────────
         for (String itemId : assets.listClientItemIds()) {

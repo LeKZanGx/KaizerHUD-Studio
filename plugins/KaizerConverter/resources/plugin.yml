@@ -21,7 +21,7 @@ softdepend:
 commands:
   kconvert:
     description: Auto-detect and convert installed server packs/plugins for Bedrock & KaizerCore
-    usage: /kconvert [auto|status|icons|force|reload]
+    usage: /kconvert [auto|confirm|j2b|dialogues|hud|icons|status|force|backups|restore|reload]
     aliases: [kaizerconvert]
     permission: kaizerconverter.admin
 

@@ -4,12 +4,14 @@ import kz.kaizerconverter.deliver.BackupManager;
 import kz.kaizerconverter.deliver.DeliveryManager;
 import kz.kaizerconverter.dialogue.LuxDialogueConverter;
 import kz.kaizerconverter.hud.BetterHudConverter;
+import kz.kaizerconverter.j2b.ConfigItemReader;
 import kz.kaizerconverter.j2b.J2BPackBuilder;
 import kz.kaizerconverter.j2b.ServerItemInspector;
 import kz.kaizerconverter.pack.PackAssetSource;
 import kz.kaizerconverter.render.IconPackBuilder;
 import kz.kaizerconverter.scan.HashCache;
 import kz.kaizerconverter.scan.SourceScanner;
+import kz.kaizerconverter.util.ConfigUpgrade;
 import kz.kaizerconverter.util.ReportWriter;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -53,6 +55,11 @@ public final class KaizerConverterPlugin extends JavaPlugin {
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        List<String> upgraded = ConfigUpgrade.apply(getConfig());
+        if (!upgraded.isEmpty()) {
+            saveConfig();
+            getLogger().info("Updated config.yml: " + String.join(", ", upgraded));
+        }
         Path data = getDataFolder().toPath();
         this.pluginsDir = data.getParent() != null ? data.getParent() : Path.of("plugins");
         this.inputDir = data.resolve("input");
@@ -189,7 +196,7 @@ public final class KaizerConverterPlugin extends JavaPlugin {
         }
 
         sender.sendMessage(Component.text("[KaizerConverter] Scanning server packs & plugins...", NamedTextColor.AQUA));
-        int iconSize = getConfig().getInt("icon-size", 32);
+        int iconSize = getConfig().getInt("icon-size", ConfigUpgrade.DEFAULT_ICON_SIZE);
         boolean doJ2b = getConfig().getBoolean("modules.j2b", true)
                 && ("all".equals(moduleFilter) || "j2b".equals(moduleFilter));
         boolean doModels = getConfig().getBoolean("modules.models", true)
@@ -206,27 +213,35 @@ public final class KaizerConverterPlugin extends JavaPlugin {
         boolean autoCleanStale = getConfig().getBoolean("backup.auto-clean-stale", true);
 
         // Inspect live server ItemStacks safely on the main/global thread before launching async conversion
-        List<ServerItemInspector.InspectedItem> liveItems = doJ2b
-                ? ServerItemInspector.inspectLiveServer()
-                : List.of();
+        ServerItemInspector.LiveScan liveScan = doJ2b
+                ? ServerItemInspector.inspect()
+                : new ServerItemInspector.LiveScan(List.of(), List.of());
 
         Sched.async(this, () -> {
             ReportWriter report = new ReportWriter("KaizerConverter v" + getDescription().getVersion() + " Run Report");
             try {
                 SourceScanner.ScanResult scan = createScanner().scan();
+                List<ServerItemInspector.InspectedItem> liveItems = doJ2b
+                        ? withConfigFallback(liveScan, report)
+                        : List.of();
                 report.info("Detected resource packs: " + scan.resourcePacks().size()
-                        + ", live server items: " + liveItems.size()
+                        + ", live server items: " + liveScan.items().size()
+                        + (liveItems.size() > liveScan.items().size()
+                            ? " (+" + (liveItems.size() - liveScan.items().size()) + " from item configs)" : "")
                         + ", .bbmodel files: " + scan.bbmodelCount()
                         + ", LuxDialogues: " + scan.hasLuxDialogues()
                         + ", BetterHud: " + scan.hasBetterHud());
 
                 // Pre-check which modules will actually rebuild (so unchanged runs never nag for confirmation)
+                // The icon size is part of both hashes, so changing icon-size rebuilds without /kconvert force
                 String j2bHash = scan.moduleHashes().getOrDefault("j2b", "")
-                        + "|" + (doModels ? scan.moduleHashes().getOrDefault("models", "") : "");
+                        + "|" + (doModels ? scan.moduleHashes().getOrDefault("models", "") : "")
+                        + "|icon" + iconSize;
+                String iconsHash = iconsHash(scan, iconSize);
                 boolean willRunJ2b = doJ2b && (scan.hasResourcePacks() || scan.hasModels())
                         && (force || !hashCache.isUpToDate("j2b", j2bHash, outputDir.resolve("kaizerj2b.mcpack")));
                 boolean willRunIcons = !doJ2b && doIconsOnly && scan.hasResourcePacks()
-                        && (force || !hashCache.isUpToDate("icons", scan.moduleHashes().get("icons"),
+                        && (force || !hashCache.isUpToDate("icons", iconsHash,
                         outputDir.resolve("KaizerConverter_icons.mcpack")));
                 boolean willRunDialogues = doDialogues && scan.hasLuxDialogues()
                         && (force || !hashCache.isUpToDate("dialogues", scan.moduleHashes().get("dialogues"),
@@ -405,7 +420,7 @@ public final class KaizerConverterPlugin extends JavaPlugin {
 
                 if (stagedIconsPack != null && iconsSum != null) {
                     Path outPack = moveAtomic(stagedIconsPack, outputDir.resolve("KaizerConverter_icons.mcpack"));
-                    hashCache.record("icons", scan.moduleHashes().get("icons"), iconsSum.totalRendered(), outPack.getFileName().toString());
+                    hashCache.record("icons", iconsHash, iconsSum.totalRendered(), outPack.getFileName().toString());
                     anyChanged = true;
 
                     DeliveryManager.DeliveryReport dr = delivery.deliverMcpack("kaizerconverter_icons", outPack, report);
@@ -513,6 +528,45 @@ public final class KaizerConverterPlugin extends JavaPlugin {
                 moveAtomic(p, dstDir.resolve(rel));
             }
         }
+    }
+
+    /** Cache key of the icons-only module: the source hash plus the configured icon size. */
+    String iconsHash(SourceScanner.ScanResult scan, int iconSize) {
+        return scan.moduleHashes().get("icons") + "|icon" + iconSize;
+    }
+
+    int iconSize() {
+        return getConfig().getInt("icon-size", ConfigUpgrade.DEFAULT_ICON_SIZE);
+    }
+
+    /**
+     * Live items plus whatever the Nexo / Oraxen item configs add that the live read missed, with a report
+     * warning for every item plugin that is installed but gave back nothing or threw on some items.
+     */
+    private List<ServerItemInspector.InspectedItem> withConfigFallback(ServerItemInspector.LiveScan liveScan,
+                                                                       ReportWriter report) {
+        for (ServerItemInspector.PluginStats s : liveScan.plugins()) {
+            if (s.apiError() != null) {
+                report.warn(s.plugin() + " is installed but its item API failed: " + s.apiError());
+            } else if (s.read() == 0 && s.failed() == 0) {
+                report.warn(s.plugin() + " is installed but returned 0 items. It may still have been loading:"
+                        + " run /kconvert force again once the server has fully started.");
+            }
+            if (s.failed() > 0) {
+                report.warn(s.failed() + " " + s.plugin() + " item(s) could not be read and were skipped (first: "
+                        + s.firstError() + ")");
+            }
+        }
+        List<String> errors = new ArrayList<>();
+        List<ServerItemInspector.InspectedItem> fromConfig = ConfigItemReader.read(pluginsDir, errors);
+        for (String e : errors) report.warn("Item config not readable: " + e);
+        List<ServerItemInspector.InspectedItem> merged = ConfigItemReader.mergeMissing(liveScan.items(), fromConfig);
+        int added = merged.size() - liveScan.items().size();
+        if (added > 0) {
+            report.info("Item configs filled in " + added + " item(s) the live server did not return"
+                    + " (base material from Nexo/Oraxen items/*.yml).");
+        }
+        return merged;
     }
 
     private static void cleanDirectory(Path dir) {

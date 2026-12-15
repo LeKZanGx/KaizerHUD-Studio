@@ -1,4 +1,4 @@
-# KaizerConverter — Zero-PC Server-Side Auto-Converter (`KaizerConverter-1.0.1.jar`)
+# KaizerConverter — Zero-PC Server-Side Auto-Converter (`KaizerConverter-1.0.2.jar`)
 
 [English](#english) · [ภาษาไทย](#ภาษาไทย)
 
@@ -62,11 +62,16 @@ Permission: `kaizerconverter.admin` (default: OP)
 
 | Command | Description |
 |---|---|
-| `/kconvert` | Auto-detect and convert all changed modules (uses SHA-256 cache) |
-| `/kconvert force` | Force full rebuild of all modules (ignores cache) |
-| `/kconvert status` | Scan `plugins/` and report detected packs, `.bbmodel` count, dialogue/HUD plugins, cache status & free heap |
+| `/kconvert` *(same as `/kconvert auto`)* | Auto-detect and convert all changed modules (uses SHA-256 cache) |
+| `/kconvert j2b` | Convert J2B packs + BetterModel/ModelEngine `.bbmodel` + Geyser mappings |
+| `/kconvert dialogues` | Convert LuxDialogues → KaizerCore + Bedrock |
+| `/kconvert hud` | Convert BetterHud / MythicHUD / HappyHUD → KaizerCore + Bedrock HUD |
 | `/kconvert icons` | Convert/render custom icons only (`KaizerConverter_icons.mcpack`) |
-| `/kconvert models` | Convert J2B + `.bbmodel` models |
+| `/kconvert status` | Scan `plugins/` and report detected packs, `.bbmodel` count, dialogue/HUD plugins, cache status & free heap |
+| `/kconvert force [all\|j2b\|dialogues\|hud\|icons]` | Force rebuild ignoring cache — all modules or one module |
+| `/kconvert confirm` | Confirm overwriting existing converted packs (old files are auto-backed up) |
+| `/kconvert backups` | List automatic backups in `plugins/KaizerConverter/backups/` |
+| `/kconvert restore [latest\|<name>]` | Restore a previous backup (latest or a specific backup name) |
 | `/kconvert reload` | Reload `plugins/KaizerConverter/config.yml` |
 
 ### When to Use Desktop Studio vs KaizerConverter
@@ -127,9 +132,14 @@ Permission: `kaizerconverter.admin` (default: OP)
 
 สิทธิ์: `kaizerconverter.admin` (ค่าเริ่มต้น: OP)
 
-- `/kconvert` — สแกนและแปลงเฉพาะส่วนที่มีการเปลี่ยนแปลง (ใช้แคช SHA-256)
-- `/kconvert force` — บังคับแปลงใหม่ทั้งหมด
-- `/kconvert status` — ตรวจดูปลั๊กอินแพ็ก, จำนวน `.bbmodel`, ปลั๊กอิน Dialogue/HUD, สถานะแคช และแรมคงเหลือ
+- `/kconvert` (หรือ `/kconvert auto`) — สแกนและแปลงเฉพาะส่วนที่มีการเปลี่ยนแปลง (ใช้แคช SHA-256)
+- `/kconvert j2b` — แปลง J2B + โมเดล `.bbmodel` (BetterModel / ModelEngine) + Geyser mappings
+- `/kconvert dialogues` — แปลง LuxDialogues → KaizerCore + Bedrock
+- `/kconvert hud` — แปลง BetterHud / MythicHUD / HappyHUD → KaizerCore + Bedrock HUD
 - `/kconvert icons` — แปลงเฉพาะไอคอน (`KaizerConverter_icons.mcpack`)
-- `/kconvert models` — แปลง J2B + โมเดล `.bbmodel`
+- `/kconvert status` — ตรวจดูปลั๊กอินแพ็ก, จำนวน `.bbmodel`, ปลั๊กอิน Dialogue/HUD, สถานะแคช และแรมคงเหลือ
+- `/kconvert force [all|j2b|dialogues|hud|icons]` — บังคับแปลงใหม่ทั้งหมดหรือเฉพาะโมดูล (ข้ามแคช SHA-256)
+- `/kconvert confirm` — ยืนยันเขียนทับไฟล์ที่แปลงไว้แล้ว (ระบบสำรองไฟล์เก่าให้อัตโนมัติ)
+- `/kconvert backups` — ดูรายการไฟล์สำรองใน `plugins/KaizerConverter/backups/`
+- `/kconvert restore [latest|<ชื่อ>]` — กู้ไฟล์จากสำรอง (ล่าสุดหรือระบุชื่อ)
 - `/kconvert reload` — โหลด `config.yml` ใหม่

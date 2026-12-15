@@ -1,4 +1,4 @@
-# KaizerHUD Studio Unified MCP Server (`kaizer-studio-mcp` v2.0)
+# KaizerHUD Studio Unified MCP Server (`kaizer-studio-mcp` v2.2.0)
 
 Zero-dependency Node.js (`>= 18`) Model Context Protocol (MCP) stdio server for **KaizerHUD Studio** — supporting **both HUD Studio and GUI Studio**, a **Creative Art Engine** (so AI designs from scratch in any aesthetic instead of copying templates), and a **Real-Time Live Bridge** to watch AI build inside your open window.
 
@@ -91,6 +91,7 @@ Dialogue projects live in `dlg_projects/` next to `gui_projects/` (env `KAIZER_D
 
 ```bash
 node mcp-server/test.mjs
+node mcp-server/test_gui_types.mjs          # GUI element-type drift regression (control/map)
 node tests/studio_export.test.mjs        # GUI Studio export snapshots (template sets) + groups, repeat, components, conditions, {bar:}/{countdown:}
 node tests/studio_export.test.mjs --update   # after an intended change to the exported YAML
 ```

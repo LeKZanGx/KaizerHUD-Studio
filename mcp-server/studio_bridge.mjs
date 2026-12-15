@@ -4,7 +4,8 @@ export const ID_RE = /^[a-z0-9_]{1,32}$/;
 export const DEFAULT_W = 640;
 export const DEFAULT_H = 360;
 export const MAX_SIDE = 960;
-export const TYPES = ['image', 'button', 'text', 'player_head', 'player_model', 'item', 'custom_model', 'input', 'roulette', 'scroll_area'];
+// keep in sync with TYPES in ui/js/guistudio/gs_model.js
+export const TYPES = ['image', 'button', 'text', 'player_head', 'player_model', 'item', 'custom_model', 'input', 'control', 'roulette', 'scroll_area', 'map'];
 
 export function slug(s, fallback = 'menu') {
   const out = String(s || '').toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32);
@@ -116,6 +117,17 @@ export function newElement(type, menu) {
       textColor: '#ffffff', bgColor: '#161b26', borderColor: '#52a0f0',
       scale: 1, shadow: true, align: 'center', actions: [], tooltip: '',
     });
+  } else if (t === 'control') {
+    // GS.Controls.defaultsFor('slider') — inline stateful control
+    Object.assign(base, {
+      w: 136, h: 18, controlKind: 'slider', skin: 'pixel', remember: true, applyOnJoin: false,
+      onActions: [], offActions: [],
+      varName: 'density', defaultValue: '70', min: 0, max: 100, step: 10, unit: '%',
+      showArrows: true, showValue: true, choices: ['Low', 'Med', 'High'],
+      onLabel: 'On', offLabel: 'Off',
+      accentColor: '#3c8527', bgColor: '#2b2c31', textColor: '#ffffff', borderColor: '#4a4b52',
+      actions: [], tooltip: '',
+    });
   } else if (t === 'roulette') {
     Object.assign(base, {
       w: 260, h: 56, slotSize: 44, slotGap: 6, durationSec: 4.2, spinStyle: 'csgo',
@@ -133,6 +145,12 @@ export function newElement(type, menu) {
     Object.assign(base, {
       w: 360, h: 200, scrollMode: 'pan2d', contentW: 720, contentH: 480,
       stepPx: 28, bgColor: '#0e131f', borderColor: '#3a8ee6', showScrollbar: true, tooltip: '',
+    });
+  } else if (t === 'map') {
+    // live area/world map drawn by KaizerCore when the menu opens
+    Object.assign(base, {
+      w: 128, h: 128, mapMode: 'area', mapViewCells: 24, mapCenter: 'player', mapWorld: '', mapX: 0, mapZ: 0, mapBlocksPerCell: 2,
+      mapShape: 'square', mapBgColor: '#000000', mapBgAlpha: 0.45, mapBorder: true, mapBorderColor: '#d9d9d9', mapJavaTiles: 1, tooltip: '',
     });
   }
   if (menu) {
@@ -170,7 +188,7 @@ export function normalizeProject(raw) {
       ee.h = Math.max(1, int(ee.h, 16));
       if (ee.type === 'button' && !Array.isArray(ee.actions)) ee.actions = [];
       ee.scrollGroup = ee.type === 'scroll_area' ? '' : String(ee.scrollGroup || '');
-      if (['button', 'item', 'player_head', 'player_model', 'custom_model', 'input', 'roulette', 'scroll_area'].includes(ee.type)) ee.tooltip = String(ee.tooltip || '');
+      if (['button', 'item', 'player_head', 'player_model', 'custom_model', 'input', 'control', 'roulette', 'scroll_area'].includes(ee.type)) ee.tooltip = String(ee.tooltip || '');
       if (ee.type === 'player_model') {
         ee.bedrockRenderer = ['auto', 'live', 'doll'].includes(ee.bedrockRenderer) ? ee.bedrockRenderer : 'auto';
       }
@@ -204,10 +222,38 @@ export function normalizeProject(raw) {
         ee.align = ['left', 'center', 'right'].includes(ee.align) ? ee.align : 'center';
         ee.actions = Array.isArray(ee.actions) ? ee.actions.filter(Boolean) : [];
       }
+      if (ee.type === 'control') {
+        ee.skin = e && e.skin === 'pixel' ? 'pixel' : 'smooth';
+        ee.remember = !!(e && e.remember);
+        ee.applyOnJoin = ee.remember && !!(e && e.applyOnJoin);
+        ee.onActions = Array.isArray(ee.onActions) ? ee.onActions.filter(Boolean) : [];
+        ee.offActions = Array.isArray(ee.offActions) ? ee.offActions.filter(Boolean) : [];
+        ee.controlKind = ['slider', 'stepper', 'segmented', 'dropdown', 'switch', 'checkbox', 'picture'].includes(ee.controlKind) ? ee.controlKind : 'slider';
+        ee.varName = String(ee.varName || 'setting').trim() || 'setting';
+        ee.defaultValue = String(ee.defaultValue == null ? '' : ee.defaultValue);
+        ee.min = num(ee.min, 0);
+        ee.max = num(ee.max, 100);
+        ee.step = Math.max(0.01, num(ee.step, 1));
+        ee.unit = (ee.controlKind === 'slider' || ee.controlKind === 'stepper')
+          ? String(e && e.unit != null ? e.unit : (ee.controlKind === 'slider' ? '%' : ''))
+          : '';
+        ee.showArrows = ee.showArrows !== false;
+        ee.showValue = ee.showValue !== false;
+        const rawChoices = Array.isArray(ee.choices) ? ee.choices : String(ee.choices || '').split(/\r?\n/);
+        ee.choices = rawChoices.map(x => String(x == null ? '' : x).trim()).filter(Boolean);
+        if (!ee.choices.length) ee.choices = ['Low', 'Med', 'High'];
+        ee.onLabel = String(ee.onLabel == null ? 'On' : ee.onLabel);
+        ee.offLabel = String(ee.offLabel == null ? 'Off' : ee.offLabel);
+        ee.accentColor = String(ee.accentColor || '#58a6ff');
+        ee.bgColor = String(ee.bgColor || '#1b2434');
+        ee.textColor = String(ee.textColor || '#eef4ff');
+        ee.borderColor = String(ee.borderColor || '#3b4f73');
+        ee.actions = Array.isArray(ee.actions) ? ee.actions.filter(Boolean) : [];
+      }
       if (ee.type === 'roulette') {
         ee.slotSize = clamp(int(ee.slotSize, 44), 16, 128);
         ee.slotGap = clamp(int(ee.slotGap, 6), 0, 32);
-        ee.durationSec = clamp(num(ee.durationSec, 4.2), 1.0, 15.0);
+        ee.durationSec = clamp(num(ee.durationSec, 4.2), 1, 60);   // same range as gs_model.js
         ee.spinStyle = ['csgo', 'tease', 'slot_v', 'flash', 'flip'].includes(ee.spinStyle) ? ee.spinStyle : 'csgo';
         ee.reels = clamp(int(ee.reels, 3), 1, 5);
         ee.cardCount = clamp(int(ee.cardCount, 5), 3, 9);
@@ -233,6 +279,21 @@ export function normalizeProject(raw) {
         ee.bgColor = String(ee.bgColor || '#0e131f');
         ee.borderColor = String(ee.borderColor || '#3a8ee6');
         ee.showScrollbar = ee.showScrollbar !== false;
+      }
+      if (ee.type === 'map') {
+        ee.mapMode = ee.mapMode === 'world' ? 'world' : 'area';
+        ee.mapViewCells = 24;
+        ee.mapCenter = ee.mapCenter === 'point' ? 'point' : 'player';
+        ee.mapWorld = String(ee.mapWorld || '').trim();
+        ee.mapX = int(ee.mapX, 0);
+        ee.mapZ = int(ee.mapZ, 0);
+        ee.mapBlocksPerCell = [1, 2, 4, 8, 16].includes(int(ee.mapBlocksPerCell, 2)) ? int(ee.mapBlocksPerCell, 2) : 2;
+        ee.mapShape = ee.mapShape === 'circle' ? 'circle' : 'square';
+        ee.mapBgColor = String(ee.mapBgColor || '#000000');
+        ee.mapBgAlpha = clamp(num(ee.mapBgAlpha, 0.45), 0, 1);
+        ee.mapBorder = ee.mapBorder !== false;
+        ee.mapBorderColor = String(ee.mapBorderColor || '#d9d9d9');
+        ee.mapJavaTiles = clamp(int(ee.mapJavaTiles, 1), 1, 4);
       }
       if (ee.type === 'image' || ee.type === 'button') {
         ee.detail = [1, 2, 4, 8].includes(Number(ee.detail)) ? Number(ee.detail) : 1;

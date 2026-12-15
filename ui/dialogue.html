@@ -7,6 +7,9 @@
   <title>Dialogue Studio — KaizerHUD Studio</title>
   <link rel="stylesheet" href="css/shell.css" />
   <link rel="stylesheet" href="css/dialogue.css" />
+  <link rel="stylesheet" href="css/tour.css" />
+  <link rel="stylesheet" href="css/theme_pixel.css" />
+  <script src="js/theme_pixel.js"></script>
   <link rel="shortcut icon" href="img/favicon.png" type="image/x-icon" />
   <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
     <symbol id="d-page" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></symbol>
@@ -86,6 +89,14 @@
             <button data-cmd="mode-java"><span>Java HUD</span></button>
             <button data-cmd="mode-bedrock-hud"><span>Bedrock HUD (Typewriter)</span></button>
             <button data-cmd="mode-bedrock-form"><span>Bedrock Choice Form</span></button>
+            <div class="menu-sep"></div>
+            <button data-theme-pixel><span>Pixel Theme</span></button>
+          </div>
+        </div>
+        <div class="menu">
+          <button class="menu-trigger">Help</button>
+          <div class="menu-pop">
+            <button data-tour-start><span>Guided Tour</span></button>
           </div>
         </div>
       </nav>
@@ -516,6 +527,7 @@
   <script src="js/dialogue_examples.js"></script>
   <script src="js/dialogue_app.js"></script>
   <script src="js/dlg_mcp_live.js"></script>
+  <script src="js/tour.js"></script>
 </body>
 
 </html>

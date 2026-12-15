@@ -7,6 +7,9 @@
   <title>J2B Pack Converter — KaizerHUD Studio</title>
   <link rel="stylesheet" href="css/shell.css" />
   <link rel="stylesheet" href="css/j2b.css" />
+  <link rel="stylesheet" href="css/tour.css" />
+  <link rel="stylesheet" href="css/theme_pixel.css" />
+  <script src="js/theme_pixel.js"></script>
   <link rel="shortcut icon" href="img/favicon.png" type="image/x-icon" />
   <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
     <symbol id="j-zip" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9z"/><path d="M14 3v6h6M10 12h2M10 15h2M10 9h2"/></symbol>
@@ -57,12 +60,15 @@
             <button data-cmd="tab-emoji"><span>Emoji &amp; Bitmap Fonts</span></button>
             <button data-cmd="tab-armor"><span>Armor Layers</span></button>
             <button data-cmd="tab-report"><span>Report &amp; Warnings</span></button>
+            <div class="menu-sep"></div>
+            <button data-theme-pixel><span>Pixel Theme</span></button>
           </div>
         </div>
         <div class="menu">
           <button class="menu-trigger">Help</button>
           <div class="menu-pop">
             <button data-cmd="zip-guide"><span>How to Bundle Your Zip…</span><kbd>F1</kbd></button>
+            <button data-tour-start><span>Guided Tour</span></button>
           </div>
         </div>
       </nav>
@@ -672,6 +678,7 @@
   <script src="js/j2b/j2b_gui_emoji.js"></script>
   <script src="js/j2b/j2b_tooltip.js"></script>
   <script src="js/j2b/j2b_app.js"></script>
+  <script src="js/tour.js"></script>
 </body>
 
 </html>

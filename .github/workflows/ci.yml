@@ -121,3 +121,7 @@ jobs:
         run: node mcp-server/test.mjs
       - name: GUI Studio export regression (template snapshots)
         run: node tests/studio_export.test.mjs
+      - name: Real mouse export regression (Java Dialog menus)
+        run: node tests/mouse_export.test.mjs
+      - name: GUI element-type drift regression
+        run: node mcp-server/test_gui_types.mjs

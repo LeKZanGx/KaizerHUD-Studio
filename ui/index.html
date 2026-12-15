@@ -7,6 +7,9 @@
   <title>KaizerHUD Studio</title>
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/shell.css" />
+  <link rel="stylesheet" href="css/tour.css" />
+  <link rel="stylesheet" href="css/theme_pixel.css" />
+  <script src="js/theme_pixel.js"></script>
   <link rel="shortcut icon" href="img/favicon.png" type="image/x-icon" />
   <!-- SVG icon sprite -->
   <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
@@ -107,12 +110,15 @@
             <button data-cmd="toggle-panels"><span>Show / Hide Panels</span><kbd>Tab</kbd></button>
             <div class="menu-sep"></div>
             <button data-cmd="fullscreen"><span>Maximize Window</span><kbd>F11</kbd></button>
+            <div class="menu-sep"></div>
+            <button data-theme-pixel><span>Pixel Theme</span></button>
           </div>
         </div>
         <div class="menu" data-menu="help">
           <button class="menu-trigger">Help</button>
           <div class="menu-pop">
             <button data-cmd="wiki"><span>User Guide &amp; Wiki</span><kbd>F1</kbd></button>
+            <button data-tour-start><span>Guided Tour</span></button>
             <button data-cmd="shortcuts"><span>Keyboard Shortcuts</span></button>
             <button data-cmd="mcp-connect"><span>Connect AI (MCP)…</span></button>
             <div class="menu-sep"></div>
@@ -540,6 +546,7 @@
   <script src="js/workspace_switch.js"></script>
   <script src="js/mcp_live.js"></script>
   <script src="js/updater.js"></script>
+  <script src="js/tour.js"></script>
 </body>
 
 </html>

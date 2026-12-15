@@ -52,7 +52,9 @@ pub struct CustomAssetItem {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct Catalog {
+    #[serde(default)]
     sources: Vec<CustomSource>,
+    #[serde(default)]
     items: Vec<CustomAssetItem>,
 }
 
@@ -148,12 +150,25 @@ fn safe_key(id: &str) -> String {
         .collect()
 }
 
-fn read_catalog(root: &Path) -> Catalog {
+/// A missing catalog.json means an empty catalog; one that is there but cannot be
+/// parsed is a hard error so a later write never replaces it with an empty file.
+fn read_catalog(root: &Path) -> Result<Catalog, String> {
     let p = root.join("catalog.json");
-    let Ok(raw) = fs::read_to_string(&p) else {
-        return Catalog::default();
-    };
-    serde_json::from_str(&raw).unwrap_or_default()
+    match fs::read_to_string(&p) {
+        Ok(raw) => serde_json::from_str(&raw).map_err(|e| {
+            format!(
+                "Custom assets catalog is corrupt and was left untouched ({}): {}",
+                p.display(),
+                e
+            )
+        }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Catalog::default()),
+        Err(e) => Err(format!(
+            "Cannot read custom assets catalog ({}): {}",
+            p.display(),
+            e
+        )),
+    }
 }
 
 fn write_catalog(root: &Path, cat: &Catalog) -> Result<(), String> {
@@ -1273,7 +1288,7 @@ fn commit_scan(root: &Path, scans: Vec<(CustomSource, Vec<CustomAssetItem>)>, la
         .collect();
 
     let _guard = lock_catalog();
-    let mut cat = read_catalog(root);
+    let mut cat = read_catalog(root)?;
     let gone: std::collections::HashSet<String> = cat
         .sources
         .iter()
@@ -1315,7 +1330,7 @@ fn commit_scan(root: &Path, scans: Vec<(CustomSource, Vec<CustomAssetItem>)>, la
 #[tauri::command(async)]
 pub fn custom_assets_list(state: State<CustomAssetsState>) -> Result<Value, String> {
     let root = state.root();
-    let cat = read_catalog(&root);
+    let cat = read_catalog(&root)?;
     let icons_dir = root.join("icons");
     let enriched: Vec<Value> = cat
         .items
@@ -1348,7 +1363,7 @@ pub fn custom_assets_list(state: State<CustomAssetsState>) -> Result<Value, Stri
 #[tauri::command(async)]
 pub fn custom_assets_get_model(state: State<CustomAssetsState>, item_id: String) -> Result<Value, String> {
     let root = state.root();
-    let cat = read_catalog(&root);
+    let cat = read_catalog(&root)?;
     let item = cat
         .items
         .into_iter()
@@ -1375,7 +1390,7 @@ pub fn custom_assets_save_icon(
         .map_err(|e| format!("Invalid PNG base64: {}", e))?;
     let fname = save_icon_bytes(&root, &item_id, &bytes).ok_or("Could not save PNG icon")?;
     let _guard = lock_catalog();
-    let mut cat = read_catalog(&root);
+    let mut cat = read_catalog(&root)?;
     if let Some(it) = cat.items.iter_mut().find(|x| x.id.eq_ignore_ascii_case(&item_id)) {
         it.icon_file = Some(fname.clone());
         write_catalog(&root, &cat)?;
@@ -1428,7 +1443,7 @@ pub async fn custom_assets_pick_and_import(
 pub fn custom_assets_clear_model_icons(state: State<CustomAssetsState>) -> Result<Value, String> {
     let root = state.root();
     let _guard = lock_catalog();
-    let mut cat = read_catalog(&root);
+    let mut cat = read_catalog(&root)?;
     let mut cleared = 0usize;
     for it in cat.items.iter_mut() {
         if it.has_model {
@@ -1451,7 +1466,7 @@ pub fn custom_assets_remove_source(
 ) -> Result<Value, String> {
     let root = state.root();
     let _guard = lock_catalog();
-    let mut cat = read_catalog(&root);
+    let mut cat = read_catalog(&root)?;
     for it in cat.items.iter().filter(|x| x.source_id == source_id) {
         if let Some(ic) = &it.icon_file {
             let _ = fs::remove_file(root.join("icons").join(ic));
@@ -1539,7 +1554,7 @@ mod tests {
         assert_eq!(meg_res["provider"], "modelengine");
         assert_eq!(meg_res["count"], 1);
 
-        let cat = read_catalog(&cache);
+        let cat = read_catalog(&cache).unwrap();
         assert_eq!(cat.sources.len(), 3);
         assert_eq!(cat.items.len(), 3);
         let ia_item = cat.items.iter().find(|i| i.id == "ia:fantasy:ruby_blade").unwrap();
@@ -1575,13 +1590,13 @@ mod tests {
         let target = plugins.to_string_lossy().to_string();
         let old = scan_pack(&cache, &plugins, Some("modelengine"), None).unwrap();
         commit_scan(&cache, vec![old], None, None).unwrap();
-        assert!(read_catalog(&cache).items.iter().any(|i| i.id == "meg:stray"));
+        assert!(read_catalog(&cache).unwrap().items.iter().any(|i| i.id == "meg:stray"));
 
         for t in [plugins.clone(), tmp.join("server")] {
             let res = scan_path(&cache, &t, None).unwrap();
             assert_eq!(res["count"], 3);
             assert_eq!(res["sources"], 3);
-            let cat = read_catalog(&cache);
+            let cat = read_catalog(&cache).unwrap();
             let mut ids: Vec<&str> = cat.items.iter().map(|i| i.id.as_str()).collect();
             ids.sort();
             assert_eq!(ids, ["bm:boss", "craftengine:my_pack:ruby", "meg:dragon"]);
@@ -1602,7 +1617,7 @@ mod tests {
         let cache = std::env::temp_dir().join(format!("kz_scan_real_{}", std::process::id()));
         let start = std::time::Instant::now();
         println!("{} in {:?}", scan_path(&cache, Path::new(&target), None).unwrap(), start.elapsed());
-        let cat = read_catalog(&cache);
+        let cat = read_catalog(&cache).unwrap();
         for s in &cat.sources {
             println!("{} ({}): {}", s.label, s.provider, s.item_count);
         }
@@ -1645,7 +1660,7 @@ mod tests {
         fs::write(assets.join("textures/item/coin.png"), tiny_png()).unwrap();
 
         assert_eq!(scan_path(&cache, &tmp.join("CraftEngine/resources"), None).unwrap()["count"], 2);
-        let cat = read_catalog(&cache);
+        let cat = read_catalog(&cache).unwrap();
         let bow = cat.items.iter().find(|i| i.id == "craftengine:bee:bow").unwrap();
         assert!(bow.has_model && bow.icon_file.is_none());
         assert!(!cache.join("icons/craftengine_bee_bow.png").exists());
@@ -1686,7 +1701,7 @@ mod tests {
         let res = scan_path(&cache, &ce_dir, None).unwrap();
         assert_eq!(res["provider"], "craftengine");
         assert_eq!(res["count"], 1);
-        let cat = read_catalog(&cache);
+        let cat = read_catalog(&cache).unwrap();
         let ce_item = cat.items.iter().find(|i| i.id == "craftengine:my_pack:frost_blade").unwrap();
         assert_eq!(ce_item.name, "Frost Blade");
         assert!(ce_item.icon_file.is_some());
@@ -1750,7 +1765,7 @@ mod tests {
 
         let ia_res = scan_path(&cache, &ia_dir, None).unwrap();
         assert_eq!(ia_res["count"], 2);
-        let cat = read_catalog(&cache);
+        let cat = read_catalog(&cache).unwrap();
         let wing = cat.items.iter().find(|i| i.id == "ia:wings:seraph_wing").unwrap();
         assert!(wing.has_model);
         let helm = cat.items.iter().find(|i| i.id == "ia:wings:ruby_helm").unwrap();
@@ -1780,12 +1795,40 @@ mod tests {
         )
         .unwrap();
         scan_path(&cache, &bb_dir, None).unwrap();
-        let cat2 = read_catalog(&cache);
+        let cat2 = read_catalog(&cache).unwrap();
         let wraith = cat2.items.iter().find(|i| i.id == "meg:wraith").unwrap();
         let wr_raw = fs::read_to_string(cache.join("models").join(wraith.model_file.as_ref().unwrap())).unwrap();
         let wr_json: Value = serde_json::from_str(&wr_raw).unwrap();
         assert!(wr_json["outliner"].is_array() && wr_json["outliner"].as_array().unwrap().len() == 1);
         assert!(wr_json["groups"].is_array());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    /// A malformed catalog.json must surface an error instead of being read as an
+    /// empty catalog that the next write then saves over the user's data.
+    #[test]
+    fn corrupt_catalog_errors_instead_of_being_overwritten() {
+        let tmp = std::env::temp_dir().join(format!("kz_corrupt_catalog_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let cache = tmp.join("cache");
+        fs::create_dir_all(&cache).unwrap();
+        let catalog_path = cache.join("catalog.json");
+        let corrupt = "not json at all !!!";
+        fs::write(&catalog_path, corrupt).unwrap();
+
+        let err = read_catalog(&cache).unwrap_err();
+        assert!(err.contains("corrupt"), "unexpected error: {}", err);
+
+        // a mutating op fails and leaves the file on disk untouched
+        assert!(commit_scan(&cache, vec![], None, None).is_err());
+        assert_eq!(fs::read_to_string(&catalog_path).unwrap(), corrupt);
+
+        // a missing file is still an empty catalog and a valid file still loads
+        fs::remove_file(&catalog_path).unwrap();
+        assert!(read_catalog(&cache).unwrap().items.is_empty());
+        fs::write(&catalog_path, r#"{"sources":[],"items":[]}"#).unwrap();
+        assert!(read_catalog(&cache).unwrap().items.is_empty());
 
         let _ = fs::remove_dir_all(&tmp);
     }

@@ -91,7 +91,23 @@
         return add(p, o);
     }
 
+    /**
+     * Element rotation as `axis` + `angle`. 26.x models (Nexo writes every pack this way) give the
+     * angle per axis instead (`{ origin, x, y, z }`, same signs); the largest axis is kept, like
+     * the converters (src-tauri/src/j2b/model.rs, KaizerConverter ModelRotation).
+     */
+    function classicMcRotation(rotObj) {
+        if (!rotObj || rotObj.axis != null || rotObj.angle != null) return rotObj;
+        let axis = 'y', angle = 0;
+        for (const a of ['x', 'y', 'z']) {
+            const v = Number(rotObj[a]) || 0;
+            if (Math.abs(v) > Math.abs(angle)) { axis = a; angle = v; }
+        }
+        return Object.assign({}, rotObj, { axis, angle });
+    }
+
     function applyMcRotation(pt, rotObj) {
+        rotObj = classicMcRotation(rotObj);
         if (!rotObj || !rotObj.angle) return pt;
         const o = rotObj.origin || [8, 8, 8];
         let p = sub(pt, o);

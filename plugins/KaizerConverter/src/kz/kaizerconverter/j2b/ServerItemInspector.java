@@ -48,32 +48,87 @@ public final class ServerItemInspector {
         }
     }
 
+    /**
+     * What one item plugin gave back: {@code read} items, {@code failed} that threw, and the first error. An
+     * {@code apiError} means the plugin's item API could not be used at all (nothing was read).
+     */
+    public record PluginStats(String plugin, int read, int failed, String firstError, String apiError) {}
+
+    public record LiveScan(List<InspectedItem> items, List<PluginStats> plugins) {}
+
+    /** Per-plugin tally while reading; one bad item never stops the rest. */
+    private static final class Tally {
+        final String plugin;
+        int read;
+        int failed;
+        String firstError;
+        String apiError;
+
+        Tally(String plugin) { this.plugin = plugin; }
+
+        void fail(String id, Throwable t) {
+            failed++;
+            if (firstError == null) firstError = id + ": " + describe(t);
+        }
+
+        PluginStats stats() { return new PluginStats(plugin, read, failed, firstError, apiError); }
+    }
+
     private ServerItemInspector() {}
 
     /** Inspects all registered custom items on the live server (returns empty list in headless unit tests). */
     public static List<InspectedItem> inspectLiveServer() {
-        List<InspectedItem> out = new ArrayList<>();
-        try {
-            if (Bukkit.getServer() == null) return out;
-        } catch (Throwable t) {
-            return out;
-        }
-        inspectCraftEngine(out);
-        inspectItemsAdder(out);
-        inspectNexo(out);
-        inspectOraxen(out);
-        return out;
+        return inspect().items();
     }
 
-    private static void inspectCraftEngine(List<InspectedItem> out) {
-        if (Bukkit.getPluginManager().getPlugin("CraftEngine") == null) return;
+    /** Like {@link #inspectLiveServer()}, plus what each installed item plugin returned. */
+    public static LiveScan inspect() {
+        List<InspectedItem> out = new ArrayList<>();
+        List<PluginStats> stats = new ArrayList<>();
         try {
-            Class<?> api = Class.forName("net.momirealms.craftengine.bukkit.api.CraftEngineItems");
-            Method loaded = api.getMethod("loadedItems");
-            Object res = loaded.invoke(null);
-            if (!(res instanceof Map<?, ?> map)) return;
-            for (Map.Entry<?, ?> e : map.entrySet()) {
-                String id = String.valueOf(e.getKey());
+            if (Bukkit.getServer() == null) return new LiveScan(out, stats);
+        } catch (Throwable t) {
+            return new LiveScan(out, stats);
+        }
+        run("CraftEngine", out, stats, ServerItemInspector::inspectCraftEngine);
+        run("ItemsAdder", out, stats, ServerItemInspector::inspectItemsAdder);
+        run("Nexo", out, stats, ServerItemInspector::inspectNexo);
+        run("Oraxen", out, stats, ServerItemInspector::inspectOraxen);
+        return new LiveScan(out, stats);
+    }
+
+    private interface Inspector {
+        void inspect(List<InspectedItem> out, Tally tally) throws Throwable;
+    }
+
+    private static void run(String plugin, List<InspectedItem> out, List<PluginStats> stats, Inspector inspector) {
+        if (Bukkit.getPluginManager().getPlugin(plugin) == null) return;
+        Tally tally = new Tally(plugin);
+        int before = out.size();
+        try {
+            inspector.inspect(out, tally);
+        } catch (Throwable t) {
+            tally.apiError = describe(t);
+        }
+        tally.read = out.size() - before;
+        stats.add(tally.stats());
+    }
+
+    private static String describe(Throwable t) {
+        Throwable root = t;
+        while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+        String msg = root.getMessage();
+        return root.getClass().getSimpleName() + (msg == null || msg.isBlank() ? "" : " (" + msg.lines().findFirst().orElse("") + ")");
+    }
+
+    private static void inspectCraftEngine(List<InspectedItem> out, Tally tally) throws Throwable {
+        Class<?> api = Class.forName("net.momirealms.craftengine.bukkit.api.CraftEngineItems");
+        Method loaded = api.getMethod("loadedItems");
+        Object res = loaded.invoke(null);
+        if (!(res instanceof Map<?, ?> map)) return;
+        for (Map.Entry<?, ?> e : map.entrySet()) {
+            String id = String.valueOf(e.getKey());
+            try {
                 Object customItem = e.getValue();
                 if (customItem == null) continue;
                 ItemStack stack = null;
@@ -126,71 +181,63 @@ public final class ServerItemInspector {
                     } catch (Throwable ignored) {}
                     extractFromStack("CraftEngine", id, stack, overrideBaseMat, overrideSlot, overrideAsset, out);
                 }
+            } catch (Throwable t) {
+                tally.fail(id, t);
             }
-        } catch (Throwable ignored) {}
+        }
     }
 
-    private static void inspectItemsAdder(List<InspectedItem> out) {
-        if (Bukkit.getPluginManager().getPlugin("ItemsAdder") == null) return;
-        try {
-            Class<?> cs = Class.forName("dev.lone.itemsadder.api.CustomStack");
-            Method getIds = cs.getMethod("getNamespacedIdsInRegistry");
-            Method getInst = cs.getMethod("getInstance", String.class);
-            Method getStack = cs.getMethod("getItemStack");
-            Object ids = getIds.invoke(null);
-            if (!(ids instanceof Collection<?> col)) return;
-            for (Object idObj : col) {
-                String id = String.valueOf(idObj);
+    private static void inspectItemsAdder(List<InspectedItem> out, Tally tally) throws Throwable {
+        Class<?> cs = Class.forName("dev.lone.itemsadder.api.CustomStack");
+        Method getIds = cs.getMethod("getNamespacedIdsInRegistry");
+        Method getInst = cs.getMethod("getInstance", String.class);
+        Method getStack = cs.getMethod("getItemStack");
+        Object ids = getIds.invoke(null);
+        if (!(ids instanceof Collection<?> col)) return;
+        for (Object idObj : col) {
+            String id = String.valueOf(idObj);
+            try {
                 Object inst = getInst.invoke(null, id);
                 if (inst == null) continue;
                 Object st = getStack.invoke(inst);
                 if (st instanceof ItemStack is && !is.getType().isAir()) {
                     extractFromStack("ItemsAdder", id, is, out);
                 }
+            } catch (Throwable t) {
+                tally.fail(id, t);
             }
-        } catch (Throwable ignored) {}
+        }
     }
 
-    private static void inspectNexo(List<InspectedItem> out) {
-        if (Bukkit.getPluginManager().getPlugin("Nexo") == null) return;
-        try {
-            Class<?> api = Class.forName("com.nexomc.nexo.api.NexoItems");
-            Method names = api.getMethod("itemNames");
-            Method byId = api.getMethod("itemFromId", String.class);
-            Object res = names.invoke(null);
-            if (!(res instanceof Collection<?> col)) return;
-            for (Object idObj : col) {
-                String id = String.valueOf(idObj);
+    private static void inspectNexo(List<InspectedItem> out, Tally tally) throws Throwable {
+        Class<?> api = Class.forName("com.nexomc.nexo.api.NexoItems");
+        inspectBuilders("Nexo", api.getMethod("itemNames"), api.getMethod("itemFromId", String.class), out, tally);
+    }
+
+    private static void inspectOraxen(List<InspectedItem> out, Tally tally) throws Throwable {
+        Class<?> api = Class.forName("io.th0rgal.oraxen.api.OraxenItems");
+        inspectBuilders("Oraxen", api.getMethod("getItemNames"), api.getMethod("getItemById", String.class), out, tally);
+    }
+
+    /** Nexo / Oraxen: a static id list plus an id -> ItemBuilder lookup whose {@code build()} gives the stack. */
+    private static void inspectBuilders(String plugin, Method names, Method byId,
+                                        List<InspectedItem> out, Tally tally) throws Throwable {
+        Object res = names.invoke(null);
+        if (!(res instanceof Collection<?> col)) return;
+        for (Object idObj : col) {
+            String id = String.valueOf(idObj);
+            try {
                 Object builder = byId.invoke(null, id);
                 if (builder == null) continue;
                 Method build = builder.getClass().getMethod("build");
                 Object st = build.invoke(builder);
                 if (st instanceof ItemStack is && !is.getType().isAir()) {
-                    extractFromStack("Nexo", id, is, out);
+                    extractFromStack(plugin, id, is, out);
                 }
+            } catch (Throwable t) {
+                tally.fail(id, t);
             }
-        } catch (Throwable ignored) {}
-    }
-
-    private static void inspectOraxen(List<InspectedItem> out) {
-        if (Bukkit.getPluginManager().getPlugin("Oraxen") == null) return;
-        try {
-            Class<?> api = Class.forName("io.th0rgal.oraxen.api.OraxenItems");
-            Method names = api.getMethod("getItemNames");
-            Method byId = api.getMethod("getItemById", String.class);
-            Object res = names.invoke(null);
-            if (!(res instanceof Collection<?> col)) return;
-            for (Object idObj : col) {
-                String id = String.valueOf(idObj);
-                Object builder = byId.invoke(null, id);
-                if (builder == null) continue;
-                Method build = builder.getClass().getMethod("build");
-                Object st = build.invoke(builder);
-                if (st instanceof ItemStack is && !is.getType().isAir()) {
-                    extractFromStack("Oraxen", id, is, out);
-                }
-            }
-        } catch (Throwable ignored) {}
+        }
     }
 
     private static void extractFromStack(String srcPlugin, String id, ItemStack stack, List<InspectedItem> out) {

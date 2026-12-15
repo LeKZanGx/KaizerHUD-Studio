@@ -3,11 +3,14 @@
 # Drop alongside KaizerCore.jar and run /kconvert on your server!
 # ==============================================================================
 
+# Do not edit: lets a newer KaizerConverter update this file by itself
+config-version: 2
+
 # Automatically run an incremental hash-checked scan after server startup (seconds; 0 = manual /kconvert only)
 auto-scan-delay-seconds: 0
 
-# Output icon resolution for headless 2D/3D item rendering (32 = compact & crisp, 64 = high-res)
-icon-size: 32
+# Output icon resolution for headless 3D item rendering (16-128; 128 = sharpest, 64 = smaller pack)
+icon-size: 128
 
 # Minimum free heap (MB) recommended before starting a conversion job (logs a warning if lower)
 min-free-heap-mb: 128

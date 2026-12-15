@@ -3050,6 +3050,50 @@ mod tests {
         assert_eq!(cube["uv"]["north"]["uv_rotation"], 90);
     }
 
+    /// 26.x models (Nexo writes every pack this way) give the element angle per axis
+    /// (`"x": 22.5`) instead of `axis` + `angle`; before this the rotation was dropped and
+    /// rotated parts came out flat ("exploded" bows and staffs).
+    #[test]
+    fn per_axis_element_rotation_is_read_like_axis_angle() {
+        use super::model::parse_element_rotation;
+        let classic = parse_element_rotation(&json!({ "origin": [8, 8, 8], "axis": "z", "angle": -22.5 })).unwrap();
+        let per_axis = parse_element_rotation(&json!({ "origin": [8, 8, 8], "x": 0, "y": 0, "z": -22.5 })).unwrap();
+        assert_eq!((classic.axis, classic.angle), (per_axis.axis, per_axis.angle));
+        assert_eq!(per_axis.origin, [8.0, 8.0, 8.0]);
+        assert!(parse_element_rotation(&json!({ "origin": [8, 8, 8], "x": 0, "y": 0, "z": 0 })).is_none());
+
+        let item_def = json!({ "model": { "type": "minecraft:model", "model": "myns:item/staff" } });
+        let model = json!({
+            "textures": { "0": "myns:item/staff" },
+            "elements": [
+                { "from": [7, 0, 7], "to": [9, 16, 9], "rotation": { "origin": [8, 8, 8], "x": 22.5, "y": 0, "z": 0 },
+                  "faces": { "north": { "uv": [0, 0, 2, 16], "texture": "#0" } } },
+                { "from": [7, 0, 7], "to": [9, 16, 9], "rotation": { "origin": [8, 8, 8], "x": 0, "y": -45, "z": 0 },
+                  "faces": { "north": { "uv": [0, 0, 2, 16], "texture": "#0" } } },
+                { "from": [7, 0, 7], "to": [9, 16, 9], "rotation": { "origin": [8, 8, 8], "x": 0, "y": 0, "z": 45 },
+                  "faces": { "north": { "uv": [0, 0, 2, 16], "texture": "#0" } } }
+            ]
+        });
+        let vfs = PackVfs::from_entries(
+            "PerAxis",
+            vec![
+                ("pack.mcmeta".into(), b"{}".to_vec()),
+                ("assets/myns/items/staff.json".into(), serde_json::to_vec(&item_def).unwrap()),
+                ("assets/myns/models/item/staff.json".into(), serde_json::to_vec(&model).unwrap()),
+                ("assets/myns/textures/item/staff.png".into(), dummy_png(16, 16, [120, 60, 200, 255])),
+            ],
+        );
+        let (mut session, _) = run_scan(vfs, vec!["memory".into()], None);
+        run_conversion(&mut session, ConvertOptions::default(), None).unwrap();
+        let built = session.built.as_ref().unwrap();
+        let geo_bytes = &built.rp_entries.iter().find(|(k, _)| k.ends_with(".geo.json")).unwrap().1;
+        let geo: Value = serde_json::from_slice(geo_bytes).unwrap();
+        let bone = geo["minecraft:geometry"][0]["bones"].as_array().unwrap().iter().find(|b| b["name"] == "kz_z").unwrap().clone();
+        let rots: Vec<Value> = bone["cubes"].as_array().unwrap().iter().map(|c| c["rotation"].clone()).collect();
+        // Same Java -> Bedrock signs as `axis` + `angle`: X and Y flip, Z keeps its sign.
+        assert_eq!(rots, vec![json!([-22.5, 0.0, 0.0]), json!([0.0, 45.0, 0.0]), json!([0.0, 0.0, 45.0])]);
+    }
+
     #[test]
     fn converts_multi_char_bitmap_font_into_16x16_glyph_sheet() {
         let font_json = json!({
@@ -3582,6 +3626,15 @@ size: 54
                 assert_eq!(fp_m["kz_x"]["position"], json!([-2.25, 2.0, 0.25]));
                 assert_eq!(fp_m["kz_x"]["rotation"], json!([5.0, 0.0, 0.0]));
                 assert_eq!(fp_m["kz_x"]["scale"], json!([0.7, 0.7, 0.7]));
+
+                // Inside kaizer:item_display the hand transform is dropped (Java item displays use none)
+                let disp_id = desc["animations"]["thirdperson_display"].as_str().unwrap();
+                let disp = &anims[disp_id]["bones"];
+                assert_eq!(disp["kz_root"]["rotation"], json!([90.0, 0.0, 0.0]));
+                assert!(disp.get("kz_x").map_or(true, |b| b.get("position").is_none()));
+                let scripts = &desc["scripts"];
+                assert!(scripts["pre_animation"].to_string().contains("!v.kz_disp"));
+                assert!(scripts["animate"].to_string().contains("thirdperson_display"));
             }
         }
         assert!(saw_wings && saw_axe);

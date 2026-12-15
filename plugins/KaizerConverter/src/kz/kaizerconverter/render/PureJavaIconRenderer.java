@@ -44,9 +44,9 @@ public final class PureJavaIconRenderer {
     }
 
     private record GuiTransform(double[] rot, double[] trans, double[] scale) {
-        static final GuiTransform BLOCK_DEFAULT = new GuiTransform(
-                new double[]{30, 225, 0}, new double[]{0, 0, 0}, new double[]{0.625, 0.625, 0.625});
-        static final GuiTransform IDENTITY = new GuiTransform(
+        /** Used when no model in the parent chain has {@code display.gui}: the isometric
+         *  block view, for blocks and 3D items alike, as Desktop's j2b_renderer.js does. */
+        static final GuiTransform DEFAULT_GUI = new GuiTransform(
                 new double[]{30, 225, 0}, new double[]{0, 0, 0}, new double[]{0.625, 0.625, 0.625});
     }
 
@@ -194,7 +194,6 @@ public final class PureJavaIconRenderer {
         JsonArray elements = null;
         GuiTransform gui = null;
         boolean generated = false;
-        boolean sawBlockParent = false;
 
         String cur = ref;
         for (int depth = 0; depth < 24 && cur != null && !cur.isEmpty(); depth++) {
@@ -205,18 +204,12 @@ public final class PureJavaIconRenderer {
                 generated = true;
                 break;
             }
-            if (clean.equals("block/block") || clean.startsWith("block/cube")) {
-                sawBlockParent = true;
-            }
             Optional<JsonObject> opt = assets.readModel(cur);
             if (opt.isEmpty()) {
                 // Synthesize standard vanilla block parents (anvil, stairs, slab, trapdoor, door, fence, cactus, terracotta, cube_*, etc.)
                 if (elements == null && !textures.isEmpty()) {
                     JsonArray synth = VanillaBlockTemplates.synthesize(clean, textures, true);
-                    if (synth != null) {
-                        elements = synth;
-                        sawBlockParent = true;
-                    }
+                    if (synth != null) elements = synth;
                 }
                 break;
             }
@@ -241,7 +234,7 @@ public final class PureJavaIconRenderer {
         }
 
         if (textures.isEmpty() && elements == null) return null;
-        if (gui == null) gui = sawBlockParent ? GuiTransform.BLOCK_DEFAULT : GuiTransform.IDENTITY;
+        if (gui == null) gui = GuiTransform.DEFAULT_GUI;
         return new ResolvedModel(ref, textures, elements, gui, generated);
     }
 
@@ -364,7 +357,7 @@ public final class PureJavaIconRenderer {
             double[] from = readVec3(elem.getAsJsonArray("from"), 0, 0, 0);
             double[] to = readVec3(elem.getAsJsonArray("to"), 16, 16, 16);
             JsonObject rotObj = elem.has("rotation") && elem.get("rotation").isJsonObject()
-                    ? elem.getAsJsonObject("rotation") : null;
+                    ? kz.kaizerconverter.j2b.ModelRotation.classic(elem.getAsJsonObject("rotation")) : null;
             JsonObject faces = elem.has("faces") && elem.get("faces").isJsonObject()
                     ? elem.getAsJsonObject("faces") : null;
             if (faces == null) continue;
