@@ -11,8 +11,9 @@ import java.util.List;
  */
 public final class ConfigUpgrade {
 
-    public static final int VERSION = 2;
+    public static final int VERSION = 4;
     public static final int DEFAULT_ICON_SIZE = 128;
+    public static final int DEFAULT_MAX_BACKUPS = 2;
 
     private ConfigUpgrade() {}
 
@@ -23,13 +24,19 @@ public final class ConfigUpgrade {
         if (from >= VERSION) return changes;
 
         // v2: 3D icons render at 128 px. 32 was the old default; any other value was picked on purpose.
-        if (cfg.contains("icon-size", true) && cfg.getInt("icon-size") == 32) {
+        if (from < 2 && cfg.contains("icon-size", true) && cfg.getInt("icon-size") == 32) {
             cfg.set("icon-size", DEFAULT_ICON_SIZE);
             try {
                 cfg.setComments("icon-size", List.of(
                         "Output icon resolution for headless 3D item rendering (16-128; 128 = sharpest, 64 = smaller pack)"));
             } catch (Throwable ignored) {}
             changes.add("icon-size 32 -> " + DEFAULT_ICON_SIZE);
+        }
+
+        // v4: keep at most 2 automatic backups by default instead of 5 so disk usage stays bounded.
+        if (from < 4 && cfg.contains("backup.max-backups", true) && cfg.getInt("backup.max-backups") == 5) {
+            cfg.set("backup.max-backups", DEFAULT_MAX_BACKUPS);
+            changes.add("backup.max-backups 5 -> " + DEFAULT_MAX_BACKUPS);
         }
 
         cfg.options().copyDefaults(true);

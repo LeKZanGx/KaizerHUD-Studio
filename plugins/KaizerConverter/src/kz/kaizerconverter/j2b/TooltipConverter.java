@@ -585,9 +585,7 @@ public final class TooltipConverter {
 
     private static byte[] toPng(BufferedImage img) {
         try {
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            ImageIO.write(img, "PNG", bos);
-            return bos.toByteArray();
+            return CompactPngEncoder.encode(img);
         } catch (IOException e) {
             return new byte[0];
         }

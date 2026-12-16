@@ -719,6 +719,11 @@ where
         }
     };
 
+    mitigate_z_fighting(&mut base_cubes);
+    for grp in &mut sub_groups {
+        mitigate_z_fighting(&mut grp.cubes);
+    }
+
     CompiledCubes {
         base_cubes,
         sub_groups,
@@ -752,4 +757,261 @@ fn round4(v: f32) -> f64 {
 fn round2(v: f32) -> f64 {
     let r = ((v as f64) * 100.0).round() / 100.0;
     if r == 0.0 { 0.0 } else { r }
+}
+
+const ZF_PLANE_EPS: f64 = 0.02;
+const ZF_COPLANAR_TOL: f64 = 0.015;
+const ZF_OVERLAP_MIN: f64 = 0.01;
+const ZF_BIAS: f64 = 0.02;
+const ZF_NEG_FACES: [&str; 3] = ["east", "down", "north"];
+const ZF_POS_FACES: [&str; 3] = ["west", "up", "south"];
+
+fn zf_round4(v: f64) -> f64 {
+    let r = (v * 10000.0).round() / 10000.0;
+    if r == 0.0 { 0.0 } else { r }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::j2b::types::{ModelElement, ModelFace};
+
+    fn make_face() -> ModelFace {
+        ModelFace {
+            uv: [0.0, 0.0, 16.0, 16.0],
+            texture: "#0".into(),
+            rotation: 0,
+            tintindex: None,
+        }
+    }
+
+    fn all_faces() -> BTreeMap<String, ModelFace> {
+        let mut m = BTreeMap::new();
+        for k in ["north", "east", "south", "west", "up", "down"] {
+            m.insert(k.to_string(), make_face());
+        }
+        m
+    }
+
+    #[test]
+    fn z_fighting_mitigation_expands_flat_planes_and_separates_coplanar_without_touching_side_by_side() {
+        let el_flat = ModelElement {
+            from: [-6.0, 8.0, 14.0],
+            to: [22.0, 22.0, 14.0],
+            rotation: None,
+            shade: true,
+            light_emission: 0,
+            faces: all_faces(),
+            sub_transform: None,
+        };
+        let compiled_flat = compile_cubes(&[el_flat], |_t, uv| uv, |_| true);
+        assert_eq!(compiled_flat.base_cubes.len(), 1);
+        let fc = &compiled_flat.base_cubes[0];
+        assert_eq!(fc["size"], json!([28.0, 14.0, 0.02]));
+        assert!((fc["origin"][2].as_f64().unwrap() - 5.99).abs() < 1e-4);
+        let uv_obj = fc["uv"].as_object().unwrap();
+        assert_eq!(uv_obj.len(), 2);
+        assert!(uv_obj.contains_key("north") && uv_obj.contains_key("south"));
+
+        // Coplanar overlapping chest + badge at z=0, plus a side-by-side cube touching at x=8
+        let el_big = ModelElement {
+            from: [0.0, 0.0, 0.0],
+            to: [8.0, 8.0, 8.0],
+            rotation: None,
+            shade: true,
+            light_emission: 0,
+            faces: all_faces(),
+            sub_transform: None,
+        };
+        let el_small = ModelElement {
+            from: [2.0, 2.0, 0.0],
+            to: [6.0, 6.0, 4.0],
+            rotation: None,
+            shade: true,
+            light_emission: 0,
+            faces: all_faces(),
+            sub_transform: None,
+        };
+        let el_side = ModelElement {
+            from: [8.0, 0.0, 0.0],
+            to: [16.0, 8.0, 8.0],
+            rotation: None,
+            shade: true,
+            light_emission: 0,
+            faces: all_faces(),
+            sub_transform: None,
+        };
+        let compiled = compile_cubes(&[el_big, el_small, el_side], |_t, uv| uv, |_| true);
+        assert_eq!(compiled.base_cubes.len(), 3);
+        // el_big untouched at z=-8, size z=8
+        assert_eq!(compiled.base_cubes[0]["origin"], json!([0.0, 0.0, -8.0]));
+        assert_eq!(compiled.base_cubes[0]["size"], json!([8.0, 8.0, 8.0]));
+        // el_small nudged on north (-0.02)
+        assert_eq!(compiled.base_cubes[1]["origin"], json!([2.0, 2.0, -8.02]));
+        assert_eq!(compiled.base_cubes[1]["size"], json!([4.0, 4.0, 4.02]));
+        // el_side (touching side-by-side at x=8, non-overlapping on Y/Z vs el_small? wait el_side shares z=0 with el_big with no X overlap!) untouched!
+        assert_eq!(compiled.base_cubes[2]["origin"], json!([-8.0, 0.0, -8.0]));
+        assert_eq!(compiled.base_cubes[2]["size"], json!([8.0, 8.0, 8.0]));
+    }
+}
+
+fn read_vec3_f64(cube: &Value, key: &str) -> [f64; 3] {
+    let Some(arr) = cube.get(key).and_then(|v| v.as_array()) else {
+        return [0.0, 0.0, 0.0];
+    };
+    if arr.len() < 3 {
+        return [0.0, 0.0, 0.0];
+    }
+    [
+        arr[0].as_f64().unwrap_or(0.0),
+        arr[1].as_f64().unwrap_or(0.0),
+        arr[2].as_f64().unwrap_or(0.0),
+    ]
+}
+
+fn has_cube_face(cube: &Value, face_name: &str) -> bool {
+    match cube.get("uv") {
+        Some(Value::Object(m)) => m.contains_key(face_name),
+        Some(Value::Array(_)) => true,
+        _ => false,
+    }
+}
+
+fn quantized_cube_rot_key(cube: &Value) -> String {
+    let r = read_vec3_f64(cube, "rotation");
+    if r[0].abs() <= 1e-4 && r[1].abs() <= 1e-4 && r[2].abs() <= 1e-4 {
+        return "0".to_string();
+    }
+    let p = read_vec3_f64(cube, "pivot");
+    format!("{:.2},{:.2},{:.2}@{:.2},{:.2},{:.2}", r[0], r[1], r[2], p[0], p[1], p[2])
+}
+
+/// Prevent Bedrock Z-fighting on compiled cubes:
+/// 1) Expand zero-thickness double-sided planes (`size[a] == 0` with both opposite faces) by 0.02 px
+///    and strip the 4 degenerate zero-width edge faces.
+/// 2) Separate coplanar overlapping outward faces across up to 3 passes so smaller detail cubes nudge
+///    outward by 0.02 px while leaving side-by-side touching cubes untouched.
+pub(crate) fn mitigate_z_fighting(cubes: &mut [Value]) {
+    if cubes.is_empty() {
+        return;
+    }
+
+    // Pass 0: zero-thickness double-sided planes
+    for cube in cubes.iter_mut() {
+        let mut orig = read_vec3_f64(cube, "origin");
+        let mut size = read_vec3_f64(cube, "size");
+        let mut flat_axis = None;
+        let mut flat_count = 0usize;
+        for a in 0..3 {
+            if size[a] < 0.001 {
+                flat_axis = Some(a);
+                flat_count += 1;
+            }
+        }
+        let Some(a) = flat_axis.filter(|_| flat_count == 1) else {
+            continue;
+        };
+        let neg = ZF_NEG_FACES[a];
+        let pos = ZF_POS_FACES[a];
+        let has_both = cube
+            .get("uv")
+            .and_then(|v| v.as_object())
+            .map(|uv| uv.contains_key(neg) && uv.contains_key(pos))
+            .unwrap_or(false);
+        if !has_both {
+            continue;
+        }
+        orig[a] -= ZF_PLANE_EPS * 0.5;
+        size[a] = ZF_PLANE_EPS;
+        if let Some(obj) = cube.as_object_mut() {
+            obj.insert("origin".into(), json!([zf_round4(orig[0]), zf_round4(orig[1]), zf_round4(orig[2])]));
+            obj.insert("size".into(), json!([zf_round4(size[0]), zf_round4(size[1]), zf_round4(size[2])]));
+            if let Some(Value::Object(uv)) = obj.get_mut("uv") {
+                uv.retain(|k, _| k == neg || k == pos);
+            }
+        }
+    }
+
+    // Pass 1..3: coplanar overlapping faces
+    let count = cubes.len();
+    if count < 2 {
+        return;
+    }
+    let rot_keys: Vec<String> = cubes.iter().map(quantized_cube_rot_key).collect();
+    let mut mins = vec![[0.0_f64; 3]; count];
+    let mut maxs = vec![[0.0_f64; 3]; count];
+    let mut vols = vec![0.0_f64; count];
+
+    for _pass in 0..3 {
+        for i in 0..count {
+            let orig = read_vec3_f64(&cubes[i], "origin");
+            let size = read_vec3_f64(&cubes[i], "size");
+            let inf = cubes[i].get("inflate").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let mut v = 1.0;
+            for a in 0..3 {
+                mins[i][a] = orig[a] - inf;
+                maxs[i][a] = orig[a] + size[a] + inf;
+                v *= (maxs[i][a] - mins[i][a]).max(1e-4);
+            }
+            vols[i] = v.max(1e-4);
+        }
+
+        let mut nudge = vec![[false; 6]; count];
+        let mut any = false;
+        for i in 0..count {
+            for j in (i + 1)..count {
+                if rot_keys[i] != rot_keys[j] {
+                    continue;
+                }
+                for a in 0..3 {
+                    let o1 = (a + 1) % 3;
+                    let o2 = (a + 2) % 3;
+                    let ov1 = maxs[i][o1].min(maxs[j][o1]) - mins[i][o1].max(mins[j][o1]);
+                    let ov2 = maxs[i][o2].min(maxs[j][o2]) - mins[i][o2].max(mins[j][o2]);
+                    if ov1 <= ZF_OVERLAP_MIN || ov2 <= ZF_OVERLAP_MIN {
+                        continue;
+                    }
+                    if has_cube_face(&cubes[i], ZF_NEG_FACES[a])
+                        && has_cube_face(&cubes[j], ZF_NEG_FACES[a])
+                        && (mins[i][a] - mins[j][a]).abs() < ZF_COPLANAR_TOL
+                    {
+                        let w = if vols[i] < vols[j] - 1e-3 { i } else { j };
+                        nudge[w][a * 2] = true;
+                        any = true;
+                    }
+                    if has_cube_face(&cubes[i], ZF_POS_FACES[a])
+                        && has_cube_face(&cubes[j], ZF_POS_FACES[a])
+                        && (maxs[i][a] - maxs[j][a]).abs() < ZF_COPLANAR_TOL
+                    {
+                        let w = if vols[i] < vols[j] - 1e-3 { i } else { j };
+                        nudge[w][a * 2 + 1] = true;
+                        any = true;
+                    }
+                }
+            }
+        }
+        if !any {
+            break;
+        }
+        for i in 0..count {
+            if !nudge[i].iter().any(|&b| b) {
+                continue;
+            }
+            let mut orig = read_vec3_f64(&cubes[i], "origin");
+            let mut size = read_vec3_f64(&cubes[i], "size");
+            for a in 0..3 {
+                if nudge[i][a * 2] {
+                    orig[a] -= ZF_BIAS;
+                    size[a] += ZF_BIAS;
+                }
+                if nudge[i][a * 2 + 1] {
+                    size[a] += ZF_BIAS;
+                }
+            }
+            if let Some(obj) = cubes[i].as_object_mut() {
+                obj.insert("origin".into(), json!([zf_round4(orig[0]), zf_round4(orig[1]), zf_round4(orig[2])]));
+                obj.insert("size".into(), json!([zf_round4(size[0]), zf_round4(size[1]), zf_round4(size[2])]));
+            }
+        }
+    }
 }

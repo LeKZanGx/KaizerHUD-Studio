@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="css/shell.css" />
   <link rel="stylesheet" href="css/dialogue.css" />
   <link rel="stylesheet" href="css/tour.css" />
+  <link rel="stylesheet" href="css/pixelstudio.css" />
   <link rel="stylesheet" href="css/theme_pixel.css" />
   <script src="js/theme_pixel.js"></script>
   <link rel="shortcut icon" href="img/favicon.png" type="image/x-icon" />
@@ -26,6 +27,7 @@
     <symbol id="d-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 15l-5-5L5 20"/></symbol>
     <symbol id="d-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
     <symbol id="d-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+    <symbol id="d-pixel" viewBox="0 0 24 24"><rect x="3" y="3" width="12" height="12"/><path d="M3 9h12M9 3v12"/><path d="M13 21l.8-3.5 5.7-5.7 2.7 2.7-5.7 5.7z"/></symbol>
     <symbol id="d-reset" viewBox="0 0 24 24"><path d="M4 11a8 8 0 112.3 5.7M4 4v7h7"/></symbol>
     <symbol id="d-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
     <symbol id="d-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/></symbol>
@@ -75,6 +77,7 @@
             <div class="menu-sep"></div>
             <button data-cmd="add-answer"><span>Add Choice</span></button>
             <div class="menu-sep"></div>
+            <button data-cmd="draw-tex"><span>Draw Pictures (Pixel Studio)…</span><kbd>Shift+P</kbd></button>
             <button data-cmd="reset-tex"><span>Reset Custom PNGs</span></button>
           </div>
         </div>
@@ -151,6 +154,7 @@
       <div class="tool-sep"></div>
       <button class="tool" data-cmd="templates" title="Dialogue Templates (M)"><svg><use href="#d-template"/></svg></button>
       <button class="tool" data-cmd="tab-style" title="Style &amp; Custom PNGs"><svg><use href="#d-palette"/></svg></button>
+      <button class="tool" data-cmd="draw-tex" title="Draw the dialogue pictures — Pixel Studio (Shift+P)" aria-label="Draw pixel art"><svg><use href="#d-pixel"/></svg></button>
       <button class="tool" data-cmd="view-flow" title="Page Flow — see and drag page links"><svg><use href="#d-flow"/></svg></button>
       <div class="tool-sep"></div>
       <button class="tool" data-cmd="play-toggle" title="Play / stop test (Space)"><svg><use href="#d-play"/></svg></button>
@@ -392,6 +396,7 @@
           <div class="dlg-section">
             <div class="dlg-sec-row">
               <span class="dlg-sec-head">Custom PNGs</span>
+              <button class="dlg-draw-btn" data-cmd="draw-tex" title="Draw or touch up these pictures in Pixel Studio (all five as tabs)">Draw…</button>
               <button class="icon-btn small" data-cmd="reset-tex" title="Reset all custom PNGs to the active template"><svg><use href="#d-reset"/></svg></button>
             </div>
             <div class="dlg-tex-list">
@@ -525,6 +530,7 @@
   <script src="js/desktop.js"></script>
   <script src="js/geyser_platforms.js"></script>
   <script src="js/dialogue_examples.js"></script>
+  <script src="js/pixelstudio.js"></script>
   <script src="js/dialogue_app.js"></script>
   <script src="js/dlg_mcp_live.js"></script>
   <script src="js/tour.js"></script>

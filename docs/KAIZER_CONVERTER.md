@@ -1,4 +1,4 @@
-# KaizerConverter — Zero-PC Server-Side Auto-Converter (`KaizerConverter-1.0.2.jar`)
+# KaizerConverter — Zero-PC Server-Side Auto-Converter (`KaizerConverter-1.0.3.jar`)
 
 [English](#english) · [ภาษาไทย](#ภาษาไทย)
 
@@ -27,6 +27,7 @@ It scans your server's `plugins/` folder, detects what you already have installe
 - **Items & Combat**: 1.21.4+ client items (`assets/<ns>/items/*.json`), legacy & `range_dispatch` `custom_model_data` (MMOItems / IA-to-CE), multi-frame animated textures, Java-style tip-down 1st-person sword swing, bow pull, trident raise, and **2D/3D custom Spears** (jab, hold-charge, couched-lance, recoil).
 - **Armor, Wings & Elytras**: 2D custom armor, offhand 3D wings/cosmetics, and 2D/3D custom Elytras with `kaizer_elytras.json` + `attachables/elytra.json` + `minecraft:elytra` Geyser icons (keeping 100% native Bedrock gliding).
 - **Custom Blocks & Furniture**: Cross crops/flowers, full multi-face blocks, custom 3D blocks, `kaizer:item_display` furniture, plus built-in **Vanilla Block Geometry Templates** (`anvil`, `trapdoor`, `door`, `stairs`, `slab`, `fence`, `wall`, `button`, `pressure_plate`, `cactus`, `glazed_terracotta`, `torch`, `lantern`) with matched unrotated `selection_box` & `collision_box`.
+- **Lossless J2B Pack Optimizer & Auto-Backup Cap**: encodes indexed/truecolor PNGs losslessly (`CompactPngEncoder`), SHA-256 deduplicates icons, 3D atlases/frames, `.geo.json`, and display animations, skips unused textures, packs tight `align4` atlases, compacts pack JSONs, and automatically caps backups to 2 (`backup.max-backups: 2`).
 - **SHA-256 Incremental Caching**: Unchanged modules are automatically skipped (`plugins/KaizerConverter/cache.json`); run `/kconvert force` to rebuild everything.
 
 ### Requirements
@@ -62,14 +63,16 @@ Permission: `kaizerconverter.admin` (default: OP)
 
 | Command | Description |
 |---|---|
-| `/kconvert` *(same as `/kconvert auto`)* | Auto-detect and convert all changed modules (uses SHA-256 cache) |
+| `/kconvert` *(players)* / `/kconvert gui` (`settings`) | Open the in-game Settings UI (Paper `1.21.6+` Native Dialog on Java with zero RP collision; Cumulus `CustomForm` on Bedrock) |
+| `/kconvert anim` (`animations`) | Open the **Animation Namespaces** sub-page to toggle `.png.mcmeta` / item animations per pack namespace |
+| `/kconvert auto` *(or console `/kconvert`)* | Auto-detect and convert all changed modules (uses SHA-256 cache) |
 | `/kconvert j2b` | Convert J2B packs + BetterModel/ModelEngine `.bbmodel` + Geyser mappings |
 | `/kconvert dialogues` | Convert LuxDialogues → KaizerCore + Bedrock |
 | `/kconvert hud` | Convert BetterHud / MythicHUD / HappyHUD → KaizerCore + Bedrock HUD |
 | `/kconvert icons` | Convert/render custom icons only (`KaizerConverter_icons.mcpack`) |
 | `/kconvert status` | Scan `plugins/` and report detected packs, `.bbmodel` count, dialogue/HUD plugins, cache status & free heap |
 | `/kconvert force [all\|j2b\|dialogues\|hud\|icons]` | Force rebuild ignoring cache — all modules or one module |
-| `/kconvert confirm` | Confirm overwriting existing converted packs (old files are auto-backed up) |
+| `/kconvert confirm` | Confirm overwriting existing converted packs (auto-backed up, keeping latest 2) |
 | `/kconvert backups` | List automatic backups in `plugins/KaizerConverter/backups/` |
 | `/kconvert restore [latest\|<name>]` | Restore a previous backup (latest or a specific backup name) |
 | `/kconvert reload` | Reload `plugins/KaizerConverter/config.yml` |
@@ -99,6 +102,7 @@ Permission: `kaizerconverter.admin` (default: OP)
 - **อาวุธและแอนิเมชันครบ:** รองรับไอเทม 1.21.4+ และ `range_dispatch` (MMOItems), ภาพเคลื่อนไหวหลายเฟรม, ท่าตีดาบมุมมองบุคคลที่ 1 แบบ Java (ปลายดาบงุ้มลง), ง้างธนู, ยกสามง่าม, และ **หอก 2D/3D** (แทง, กดคลิกค้างชาร์จ, ท่าแทงค้าง)
 - **ชุดเกราะ ปีก และ Elytra:** เกราะ 2D, ปีก 3D มือซ้าย, และปีก Elytra 2D/3D ที่เห็นไอคอนจริงทั้งใน `/ce` หีบ และช่องสวมใส่ พร้อมบินได้เหมือนของแท้ 100%
 - **บล็อค Custom และเฟอร์นิเจอร์:** บล็อคดอกไม้/พืช, บล็อคหลายหน้า, บล็อค 3D, เฟอร์นิเจอร์ `item_display`, พร้อมทรงบล็อค Vanilla 3D (`anvil`, `trapdoor`, `door`, `stairs`, `slab`, `fence`, `cactus`, `glazed_terracotta` ฯลฯ) และกรอบ `selection_box` / `collision_box` ตรงบานทุกทิศ
+- **Lossless J2B Optimizer & จำกัด Backup อัตโนมัติ:** บีบอัด PNG แบบ Lossless (`CompactPngEncoder`), แชร์ไฟล์ PNG/geo/animation ที่ซ้ำกันด้วย SHA-256, ข้าม texture ที่ไม่ถูกใช้งาน, จัด Atlas แบบ `align4` และลบไฟล์สำรองอัตโนมัติให้เหลือสูงสุด 2 ชุด
 - **แคช SHA-256 อัจฉริยะ:** ถ้าไฟล์เดิมไม่เปลี่ยนจะข้ามให้อัตโนมัติ (ใช้ `/kconvert force` เพื่อบังคับแปลงใหม่ทั้งหมด)
 
 ### ปลั๊กอินที่ต้องมี (Requirements)
@@ -132,14 +136,16 @@ Permission: `kaizerconverter.admin` (default: OP)
 
 สิทธิ์: `kaizerconverter.admin` (ค่าเริ่มต้น: OP)
 
-- `/kconvert` (หรือ `/kconvert auto`) — สแกนและแปลงเฉพาะส่วนที่มีการเปลี่ยนแปลง (ใช้แคช SHA-256)
+- `/kconvert` *(ผู้เล่น)* / `/kconvert gui` (`settings`) — เปิดหน้าตั้งค่าในเกม (Java `1.21.6+` ใช้ Native Dialog ไม่พึ่ง RP ไม่ชนแพ็ก; Bedrock ใช้ Cumulus `CustomForm`)
+- `/kconvert anim` (`animations`) — เปิดหน้า **Animation Namespaces** เลือกเปิด/ปิดแอนิเมชันแยกตามแพ็ก
+- `/kconvert auto` *(หรือ `/kconvert` บน Console)* — สแกนและแปลงเฉพาะส่วนที่มีการเปลี่ยนแปลง (ใช้แคช SHA-256)
 - `/kconvert j2b` — แปลง J2B + โมเดล `.bbmodel` (BetterModel / ModelEngine) + Geyser mappings
 - `/kconvert dialogues` — แปลง LuxDialogues → KaizerCore + Bedrock
 - `/kconvert hud` — แปลง BetterHud / MythicHUD / HappyHUD → KaizerCore + Bedrock HUD
 - `/kconvert icons` — แปลงเฉพาะไอคอน (`KaizerConverter_icons.mcpack`)
 - `/kconvert status` — ตรวจดูปลั๊กอินแพ็ก, จำนวน `.bbmodel`, ปลั๊กอิน Dialogue/HUD, สถานะแคช และแรมคงเหลือ
 - `/kconvert force [all|j2b|dialogues|hud|icons]` — บังคับแปลงใหม่ทั้งหมดหรือเฉพาะโมดูล (ข้ามแคช SHA-256)
-- `/kconvert confirm` — ยืนยันเขียนทับไฟล์ที่แปลงไว้แล้ว (ระบบสำรองไฟล์เก่าให้อัตโนมัติ)
+- `/kconvert confirm` — ยืนยันเขียนทับไฟล์ที่แปลงไว้แล้ว (สำรองไฟล์เก่าให้อัตโนมัติ เก็บสูงสุด 2 ชุดล่าสุด)
 - `/kconvert backups` — ดูรายการไฟล์สำรองใน `plugins/KaizerConverter/backups/`
 - `/kconvert restore [latest|<ชื่อ>]` — กู้ไฟล์จากสำรอง (ล่าสุดหรือระบุชื่อ)
 - `/kconvert reload` — โหลด `config.yml` ใหม่

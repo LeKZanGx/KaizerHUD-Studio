@@ -1,18 +1,24 @@
 package kz.kaizerconverter;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import kz.kaizerconverter.deliver.BackupManager;
 import kz.kaizerconverter.dialogue.LuxDialogueConverter;
 import kz.kaizerconverter.hud.BetterHudConverter;
+import kz.kaizerconverter.j2b.CompactPngEncoder;
 import kz.kaizerconverter.j2b.ConfigItemReader;
 import kz.kaizerconverter.j2b.J2BPackBuilder;
 import kz.kaizerconverter.j2b.ServerItemInspector;
+import kz.kaizerconverter.j2b.TextureStitcher;
 import kz.kaizerconverter.pack.PackAssetSource;
 import kz.kaizerconverter.render.IconPackBuilder;
 import kz.kaizerconverter.render.PureJavaIconRenderer;
 import kz.kaizerconverter.scan.HashCache;
 import kz.kaizerconverter.scan.SourceScanner;
+import kz.kaizerconverter.util.ConfigUpgrade;
 import kz.kaizerconverter.util.ReportWriter;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -20,12 +26,17 @@ import javax.imageio.ImageIO;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
@@ -676,20 +687,29 @@ final class KaizerConverterHeadlessTest {
         assertFalse(changes.isEmpty());
         String saved = old.saveToString();
         assertTrue(saved.contains("icon-size: 128"), saved);
-        assertTrue(saved.contains("config-version: 2"), saved);
+        assertTrue(saved.contains("config-version: " + ConfigUpgrade.VERSION), saved);
         assertTrue(saved.contains("auto-scan-delay-seconds"), "Keys new to the jar are written: " + saved);
+        assertTrue(saved.contains("animated-textures: true"), "v3 j2b toggles must be populated: " + saved);
         assertFalse(old.getBoolean("modules.j2b"), "Admin's own values stay");
 
-        // A size the admin picked stays
+        // A size the admin picked stays, and v2->v3 keeps explicit icon-size: 32 while populating j2b.*
         org.bukkit.configuration.file.YamlConfiguration custom = new org.bukkit.configuration.file.YamlConfiguration();
         custom.loadFromString("icon-size: 64\n");
         custom.setDefaults(defaults);
         kz.kaizerconverter.util.ConfigUpgrade.apply(custom);
         assertEquals(64, custom.getInt("icon-size"));
 
+        org.bukkit.configuration.file.YamlConfiguration v2Custom32 = new org.bukkit.configuration.file.YamlConfiguration();
+        v2Custom32.loadFromString("config-version: 2\nicon-size: 32\nj2b:\n  animated-textures: false\n");
+        v2Custom32.setDefaults(defaults);
+        kz.kaizerconverter.util.ConfigUpgrade.apply(v2Custom32);
+        assertEquals(32, v2Custom32.getInt("icon-size"), "v2->v3 must keep admin's intentional 32");
+        assertFalse(v2Custom32.getBoolean("j2b.animated-textures"), "Admin's own j2b toggle stays");
+        assertTrue(v2Custom32.getBoolean("j2b.armor-elytra"), "New j2b toggles copied from defaults");
+
         // Already current: nothing changes, even 32 set back on purpose
         org.bukkit.configuration.file.YamlConfiguration current = new org.bukkit.configuration.file.YamlConfiguration();
-        current.loadFromString("config-version: 2\nicon-size: 32\n");
+        current.loadFromString("config-version: " + ConfigUpgrade.VERSION + "\nicon-size: 32\n");
         current.setDefaults(defaults);
         assertTrue(kz.kaizerconverter.util.ConfigUpgrade.apply(current).isEmpty());
         assertEquals(32, current.getInt("icon-size"));
@@ -868,6 +888,700 @@ final class KaizerConverterHeadlessTest {
             assertEquals(6, img.getAsJsonArray("offset").get(1).getAsInt());
         }
         assertFalse(BetterHudConverter.legacyOffsetEnabled(temp.resolve("missing.yml")));
+    }
+
+    @Test
+    void bbmodelConverterMatchesDesktopParityForV4AnimationsHitboxAndFaces(@TempDir Path temp) throws Exception {
+        String b64 = java.util.Base64.getEncoder().encodeToString(makeSolidPng(64, 32, new Color(40, 140, 90)));
+        String bodyAndWalk = """
+                {
+                  "meta": { "format_version": "%s", "model_format": "free" },
+                  "resolution": { "width": 64, "height": 32 },
+                  "textures": [
+                    { "name": "mob.png", "source": "data:image/png;base64,%s" }
+                  ],
+                  "elements": [
+                    {
+                      "uuid": "el_body", "name": "body", "type": "cube",
+                      "from": [-4, 12, -2], "to": [4, 24, 2], "origin": [0, 15, 0],
+                      "faces": {
+                        "east": { "uv": [16, 10, 20, 16], "texture": 0, "rotation": 90 },
+                        "west": { "uv": [24, 10, 28, 16], "texture": 0 },
+                        "up": { "uv": [8, 22, 0, 16], "texture": 0 }
+                      }
+                    },
+                    {
+                      "uuid": "el_head", "name": "head", "type": "cube",
+                      "from": [-4, 24, -4], "to": [4, 32, 4], "origin": [0, 24, 0],
+                      "faces": { "north": { "uv": [8, 4, 16, 8], "texture": 0 } }
+                    },
+                    {
+                      "uuid": "el_headbox", "name": "b_headbox_cube", "type": "cube",
+                      "from": [-4, 24, -4], "to": [4, 32, 4], "origin": [0, 28, 0],
+                      "faces": { "north": { "uv": [0, 0, 8, 8], "texture": 0 } }
+                    },
+                    {
+                      "uuid": "el_hitbox", "name": "hitbox_cube", "type": "cube",
+                      "from": [-5, 0, -5], "to": [5, 20, 5], "origin": [0, 0, 0],
+                      "faces": { "north": { "uv": [0, 0, 10, 20], "texture": 0 } }
+                    },
+                    {
+                      "uuid": "el_hidden", "name": "hidden_part", "type": "cube", "visibility": false,
+                      "from": [-2, 0, -2], "to": [2, 4, 2], "origin": [0, 0, 0],
+                      "faces": { "north": { "uv": [0, 0, 4, 4], "texture": 0 } }
+                    }
+                  ],
+                  "outliner": [
+                    {
+                      "uuid": "b_body", "name": "body", "origin": [0, 15, 0],
+                      "children": [
+                        "el_body", "el_hidden",
+                        {
+                          "uuid": "b_head", "name": "h_head", "origin": [0, 24, 0],
+                          "children": [
+                            "el_head",
+                            { "uuid": "b_hb", "name": "b_headbox", "origin": [0, 28, 0], "children": ["el_headbox"] }
+                          ]
+                        }
+                      ]
+                    },
+                    { "uuid": "b_hit", "name": "hitbox", "origin": [0, 0, 0], "children": ["el_hitbox"] }
+                  ],
+                  "animations": [
+                    {
+                      "name": "walk", "loop": "loop", "length": 1.0, "override": false,
+                      "animators": {
+                        "b_body": {
+                          "type": "bone", "name": "body",
+                          "keyframes": [
+                            { "channel": "rotation", "time": 0.0, "interpolation": "catmullrom", "data_points": [{ "x": 25, "y": -10, "z": 5 }] },
+                            { "channel": "rotation", "time": 0.5, "interpolation": "catmullrom", "data_points": [{ "x": 35, "y": -10, "z": 5 }] },
+                            { "channel": "rotation", "time": 1.0, "interpolation": "catmullrom", "data_points": [{ "x": 25, "y": -10, "z": 5 }] }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "attack", "loop": "once", "length": 0.5, "override": true,
+                      "animators": {
+                        "b_body": {
+                          "type": "bone", "name": "body",
+                          "keyframes": [
+                            { "channel": "rotation", "time": 0.0, "interpolation": "linear", "data_points": [{ "x": -40, "y": 0, "z": 0 }] }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+                """;
+
+        // 1. Pre-5.0 (.bbmodel 4.0): Bedrock signs preserved, utility bones & hidden cubes stripped, east/west kept
+        Path dirV4 = temp.resolve("v4");
+        Files.createDirectories(dirV4);
+        Files.writeString(dirV4.resolve("test_zombie.bbmodel"), bodyAndWalk.formatted("4.0", b64), StandardCharsets.UTF_8);
+        java.util.Map<String, byte[]> filesV4 = new java.util.LinkedHashMap<>();
+        var sumV4 = kz.kaizerconverter.model.BbModelConverter.convertAll(List.of(dirV4), filesV4, new ReportWriter("bbv4"));
+        assertEquals(1, sumV4.convertedCount());
+
+        JsonObject manifest = JsonParser.parseString(new String(filesV4.get("kaizer_models.json"), StandardCharsets.UTF_8))
+                .getAsJsonObject().getAsJsonObject("models").getAsJsonObject("test_zombie");
+        assertTrue(manifest.get("hasHead").getAsBoolean());
+        String bonesStr = manifest.getAsJsonArray("bones").toString();
+        assertFalse(bonesStr.contains("hitbox"), "hitbox utility bone must be filtered: " + bonesStr);
+        assertFalse(bonesStr.contains("b_headbox"), "b_* utility bone must be filtered: " + bonesStr);
+
+        String geoKey = filesV4.keySet().stream().filter(k -> k.endsWith(".geo.json")).findFirst().orElseThrow();
+        JsonObject geo = JsonParser.parseString(new String(filesV4.get(geoKey), StandardCharsets.UTF_8)).getAsJsonObject();
+        assertEquals("1.21.0", geo.get("format_version").getAsString(), "uv_rotation requires 1.21.0 geometry");
+        var geoBones = geo.getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject().getAsJsonArray("bones");
+        JsonObject bodyBone = null;
+        for (var b : geoBones) {
+            if ("body".equals(b.getAsJsonObject().get("name").getAsString())) bodyBone = b.getAsJsonObject();
+        }
+        assertNotNull(bodyBone);
+        assertEquals(1, bodyBone.getAsJsonArray("cubes").size(), "hidden element must be skipped");
+        JsonObject cubeUv = bodyBone.getAsJsonArray("cubes").get(0).getAsJsonObject().getAsJsonObject("uv");
+        // east stays east (u=16), west stays west (u=24), uv_rotation preserved
+        assertEquals(16.0, cubeUv.getAsJsonObject("east").getAsJsonArray("uv").get(0).getAsDouble(), 1e-4);
+        assertEquals(90, cubeUv.getAsJsonObject("east").get("uv_rotation").getAsInt());
+        assertEquals(24.0, cubeUv.getAsJsonObject("west").getAsJsonArray("uv").get(0).getAsDouble(), 1e-4);
+
+        String animKey = filesV4.keySet().stream().filter(k -> k.endsWith(".animation.json")).findFirst().orElseThrow();
+        JsonObject anims = JsonParser.parseString(new String(filesV4.get(animKey), StandardCharsets.UTF_8))
+                .getAsJsonObject().getAsJsonObject("animations");
+        assertTrue(anims.has("animation.kaizer_meg.test_zombie.look_at_target"));
+        JsonObject walkBodyRot = anims.getAsJsonObject("animation.kaizer_meg.test_zombie.walk")
+                .getAsJsonObject("bones").getAsJsonObject("body").getAsJsonObject("rotation");
+        // Baked catmullrom at t=0 preserves [25, -10, 5] without double-flipping
+        var rot0 = walkBodyRot.getAsJsonArray("0");
+        assertEquals(25.0, rot0.get(0).getAsDouble(), 1e-4);
+        assertEquals(-10.0, rot0.get(1).getAsDouble(), 1e-4);
+        assertEquals(5.0, rot0.get(2).getAsDouble(), 1e-4);
+        assertEquals("hold_on_last_frame", anims.getAsJsonObject("animation.kaizer_meg.test_zombie.attack")
+                .get("loop").getAsString());
+
+        String entKey = filesV4.keySet().stream().filter(k -> k.endsWith(".entity.json")).findFirst().orElseThrow();
+        JsonObject ent = JsonParser.parseString(new String(filesV4.get(entKey), StandardCharsets.UTF_8)).getAsJsonObject();
+        assertEquals("look_at_target", ent.getAsJsonObject("minecraft:client_entity")
+                .getAsJsonObject("description").getAsJsonObject("scripts").getAsJsonArray("animate").get(0).getAsString());
+
+        // 2. Blockbench 5.0+: X/Y rotation ARE negated ([-25, 10, 5])
+        Path dirV5 = temp.resolve("v5");
+        Files.createDirectories(dirV5);
+        Files.writeString(dirV5.resolve("test_zombie.bbmodel"), bodyAndWalk.formatted("5.0", b64), StandardCharsets.UTF_8);
+        java.util.Map<String, byte[]> filesV5 = new java.util.LinkedHashMap<>();
+        kz.kaizerconverter.model.BbModelConverter.convertAll(List.of(dirV5), filesV5, new ReportWriter("bbv5"));
+        String animKey5 = filesV5.keySet().stream().filter(k -> k.endsWith(".animation.json")).findFirst().orElseThrow();
+        var rot0V5 = JsonParser.parseString(new String(filesV5.get(animKey5), StandardCharsets.UTF_8))
+                .getAsJsonObject().getAsJsonObject("animations")
+                .getAsJsonObject("animation.kaizer_meg.test_zombie.walk")
+                .getAsJsonObject("bones").getAsJsonObject("body").getAsJsonObject("rotation").getAsJsonArray("0");
+        assertEquals(-25.0, rot0V5.get(0).getAsDouble(), 1e-4);
+        assertEquals(10.0, rot0V5.get(1).getAsDouble(), 1e-4);
+        assertEquals(5.0, rot0V5.get(2).getAsDouble(), 1e-4);
+    }
+
+    @Test
+    void bbmodelTextureCroppingPreservesSkinsAndHdButCropsAnimStrips(@TempDir Path temp) throws Exception {
+        // 1. Skin with 64x32 res (zombie-style): 64x64 PNG, resolution 64x32, no uv_width/uv_height on texture
+        String b64Skin = java.util.Base64.getEncoder().encodeToString(makeSolidPng(64, 64, new Color(60, 160, 60)));
+        String skinJson = """
+                {
+                  "meta": { "format_version": "4.0", "model_format": "free" },
+                  "resolution": { "width": 64, "height": 32 },
+                  "textures": [
+                    { "name": "zombie.png", "source": "data:image/png;base64,%s" }
+                  ],
+                  "elements": [
+                    {
+                      "uuid": "el_h", "name": "head", "type": "cube",
+                      "from": [-4, 24, -4], "to": [4, 32, 4], "origin": [0, 24, 0],
+                      "faces": { "north": { "uv": [8, 4, 16, 8], "texture": 0 } }
+                    }
+                  ],
+                  "outliner": [
+                    { "uuid": "b_h", "name": "h_head", "origin": [0, 24, 0], "children": ["el_h"] }
+                  ]
+                }
+                """.formatted(b64Skin);
+        Path dirSkin = temp.resolve("skin");
+        Files.createDirectories(dirSkin);
+        Files.writeString(dirSkin.resolve("zombie_skin.bbmodel"), skinJson, StandardCharsets.UTF_8);
+        java.util.Map<String, byte[]> filesSkin = new java.util.LinkedHashMap<>();
+        var sumSkin = kz.kaizerconverter.model.BbModelConverter.convertAll(List.of(dirSkin), filesSkin, new ReportWriter("skin"));
+        assertEquals(1, sumSkin.convertedCount());
+        String skinPngKey = filesSkin.keySet().stream().filter(k -> k.endsWith(".png")).findFirst().orElseThrow();
+        var skinImg = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(filesSkin.get(skinPngKey)));
+        assertEquals(64, skinImg.getWidth());
+        assertEquals(64, skinImg.getHeight(), "64x64 skin must not be cropped to res.height=32");
+        String skinGeoKey = filesSkin.keySet().stream().filter(k -> k.endsWith(".geo.json")).findFirst().orElseThrow();
+        JsonObject skinGeo = JsonParser.parseString(new String(filesSkin.get(skinGeoKey), StandardCharsets.UTF_8)).getAsJsonObject();
+        JsonObject skinDesc = skinGeo.getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject().getAsJsonObject("description");
+        assertEquals(64, skinDesc.get("texture_width").getAsInt());
+        assertEquals(64, skinDesc.get("texture_height").getAsInt());
+        JsonObject skinHeadNorth = skinGeo.getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject()
+                .getAsJsonArray("bones").get(0).getAsJsonObject()
+                .getAsJsonArray("cubes").get(0).getAsJsonObject()
+                .getAsJsonObject("uv").getAsJsonObject("north");
+        assertEquals(8.0, skinHeadNorth.getAsJsonArray("uv").get(0).getAsDouble(), 1e-4);
+        assertEquals(8.0, skinHeadNorth.getAsJsonArray("uv").get(1).getAsDouble(), 1e-4);
+        assertEquals(8.0, skinHeadNorth.getAsJsonArray("uv_size").get(0).getAsDouble(), 1e-4);
+        assertEquals(8.0, skinHeadNorth.getAsJsonArray("uv_size").get(1).getAsDouble(), 1e-4);
+
+        // 2. HD square texture (m4a1-style): 128x128 PNG with width/height=128, uv_width/uv_height=32
+        String b64Hd = java.util.Base64.getEncoder().encodeToString(makeSolidPng(128, 128, new Color(80, 80, 90)));
+        String hdJson = """
+                {
+                  "meta": { "format_version": "5.0", "model_format": "free" },
+                  "resolution": { "width": 32, "height": 32 },
+                  "textures": [
+                    { "name": "hd.png", "width": 128, "height": 128, "uv_width": 32, "uv_height": 32, "source": "data:image/png;base64,%s" }
+                  ],
+                  "elements": [
+                    {
+                      "uuid": "el_g", "name": "gun", "type": "cube",
+                      "from": [-1, 0, -1], "to": [1, 2, 1], "origin": [0, 0, 0],
+                      "faces": { "north": { "uv": [4, 8, 12, 16], "texture": 0 } }
+                    }
+                  ],
+                  "outliner": [
+                    { "uuid": "b_g", "name": "root", "origin": [0, 0, 0], "children": ["el_g"] }
+                  ]
+                }
+                """.formatted(b64Hd);
+        Path dirHd = temp.resolve("hd");
+        Files.createDirectories(dirHd);
+        Files.writeString(dirHd.resolve("hd_gun.bbmodel"), hdJson, StandardCharsets.UTF_8);
+        java.util.Map<String, byte[]> filesHd = new java.util.LinkedHashMap<>();
+        kz.kaizerconverter.model.BbModelConverter.convertAll(List.of(dirHd), filesHd, new ReportWriter("hd"));
+        String hdPngKey = filesHd.keySet().stream().filter(k -> k.endsWith(".png")).findFirst().orElseThrow();
+        var hdImg = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(filesHd.get(hdPngKey)));
+        assertEquals(128, hdImg.getWidth());
+        assertEquals(128, hdImg.getHeight(), "HD square texture must not be cropped to uv_height=32");
+        String hdGeoKey = filesHd.keySet().stream().filter(k -> k.endsWith(".geo.json")).findFirst().orElseThrow();
+        JsonObject hdGeo = JsonParser.parseString(new String(filesHd.get(hdGeoKey), StandardCharsets.UTF_8)).getAsJsonObject();
+        JsonObject hdDesc = hdGeo.getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject().getAsJsonObject("description");
+        assertEquals(128, hdDesc.get("texture_width").getAsInt());
+        assertEquals(128, hdDesc.get("texture_height").getAsInt());
+        JsonObject hdNorth = hdGeo.getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject()
+                .getAsJsonArray("bones").get(0).getAsJsonObject()
+                .getAsJsonArray("cubes").get(0).getAsJsonObject()
+                .getAsJsonObject("uv").getAsJsonObject("north");
+        assertEquals(16.0, hdNorth.getAsJsonArray("uv").get(0).getAsDouble(), 1e-4);
+        assertEquals(32.0, hdNorth.getAsJsonArray("uv").get(1).getAsDouble(), 1e-4);
+        assertEquals(32.0, hdNorth.getAsJsonArray("uv_size").get(0).getAsDouble(), 1e-4);
+        assertEquals(32.0, hdNorth.getAsJsonArray("uv_size").get(1).getAsDouble(), 1e-4);
+
+        // 3. True animated vertical strip (skeleton_boss_eyes_anim-style): 16x128 PNG with uv_width/uv_height=16
+        String b64Strip = java.util.Base64.getEncoder().encodeToString(makeSolidPng(16, 128, new Color(200, 40, 40)));
+        String stripJson = """
+                {
+                  "meta": { "format_version": "4.10", "model_format": "free" },
+                  "resolution": { "width": 16, "height": 16 },
+                  "textures": [
+                    { "name": "eyes_anim", "width": 16, "height": 128, "uv_width": 16, "uv_height": 16, "source": "data:image/png;base64,%s" }
+                  ],
+                  "elements": [
+                    {
+                      "uuid": "el_e", "name": "eyes", "type": "cube",
+                      "from": [-2, 26, -4], "to": [2, 28, -3], "origin": [0, 27, -3.5],
+                      "faces": { "north": { "uv": [2, 4, 10, 12], "texture": 0 } }
+                    }
+                  ],
+                  "outliner": [
+                    { "uuid": "b_e", "name": "h_head", "origin": [0, 24, 0], "children": ["el_e"] }
+                  ]
+                }
+                """.formatted(b64Strip);
+        Path dirStrip = temp.resolve("strip");
+        Files.createDirectories(dirStrip);
+        Files.writeString(dirStrip.resolve("eyes_anim.bbmodel"), stripJson, StandardCharsets.UTF_8);
+        java.util.Map<String, byte[]> filesStrip = new java.util.LinkedHashMap<>();
+        kz.kaizerconverter.model.BbModelConverter.convertAll(List.of(dirStrip), filesStrip, new ReportWriter("strip"));
+        String stripPngKey = filesStrip.keySet().stream().filter(k -> k.endsWith(".png")).findFirst().orElseThrow();
+        var stripImg = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(filesStrip.get(stripPngKey)));
+        assertEquals(16, stripImg.getWidth());
+        assertEquals(16, stripImg.getHeight(), "16x128 animated vertical strip must be cropped to 16x16 frame 0");
+        String stripGeoKey = filesStrip.keySet().stream().filter(k -> k.endsWith(".geo.json")).findFirst().orElseThrow();
+        JsonObject stripGeo = JsonParser.parseString(new String(filesStrip.get(stripGeoKey), StandardCharsets.UTF_8)).getAsJsonObject();
+        JsonObject stripDesc = stripGeo.getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject().getAsJsonObject("description");
+        assertEquals(16, stripDesc.get("texture_width").getAsInt());
+        assertEquals(16, stripDesc.get("texture_height").getAsInt());
+        JsonObject stripNorth = stripGeo.getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject()
+                .getAsJsonArray("bones").get(0).getAsJsonObject()
+                .getAsJsonArray("cubes").get(0).getAsJsonObject()
+                .getAsJsonObject("uv").getAsJsonObject("north");
+        assertEquals(2.0, stripNorth.getAsJsonArray("uv").get(0).getAsDouble(), 1e-4);
+        assertEquals(4.0, stripNorth.getAsJsonArray("uv").get(1).getAsDouble(), 1e-4);
+    }
+
+    @Test
+    void zFightingMitigationSeparatesFlatPlanesAndCoplanarFaces(@TempDir Path temp) throws Exception {
+        // 1. Zero-thickness bench backrest plane + coplanar overlap + side-by-side cubes
+        JsonObject allFaces = new JsonObject();
+        for (String dir : List.of("north", "east", "south", "west", "up", "down")) {
+            JsonObject f = new JsonObject();
+            f.addProperty("texture", "#0");
+            JsonArray uv = new JsonArray(); uv.add(0); uv.add(0); uv.add(16); uv.add(16);
+            f.add("uv", uv);
+            allFaces.add(dir, f);
+        }
+        JsonArray elems = new JsonArray();
+        // Flat plane: sizeZ = 0
+        JsonObject flat = new JsonObject();
+        JsonArray ff = new JsonArray(); ff.add(-6); ff.add(8); ff.add(14);
+        JsonArray ft = new JsonArray(); ft.add(22); ft.add(22); ft.add(14);
+        flat.add("from", ff); flat.add("to", ft); flat.add("faces", allFaces.deepCopy());
+        elems.add(flat);
+
+        JsonObject big = new JsonObject();
+        JsonArray bf = new JsonArray(); bf.add(0); bf.add(0); bf.add(0);
+        JsonArray bt = new JsonArray(); bt.add(8); bt.add(8); bt.add(8);
+        big.add("from", bf); big.add("to", bt); big.add("faces", allFaces.deepCopy());
+        elems.add(big);
+
+        JsonObject small = new JsonObject();
+        JsonArray sf = new JsonArray(); sf.add(2); sf.add(2); sf.add(0);
+        JsonArray st = new JsonArray(); st.add(6); st.add(6); st.add(4);
+        small.add("from", sf); small.add("to", st); small.add("faces", allFaces.deepCopy());
+        elems.add(small);
+
+        JsonObject side = new JsonObject();
+        JsonArray df = new JsonArray(); df.add(8); df.add(0); df.add(0);
+        JsonArray dt = new JsonArray(); dt.add(16); dt.add(8); dt.add(8);
+        side.add("from", df); side.add("to", dt); side.add("faces", allFaces.deepCopy());
+        elems.add(side);
+
+        var built = kz.kaizerconverter.j2b.BedrockGeometryBuilder.buildBlockGeometryMultiMat(
+                "geometry.test.zfight", elems, Map.of("0", "minecraft:block/stone"),
+                Map.of("minecraft:block/stone", "*"));
+        JsonArray cubes = built.geometryJson().getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject()
+                .getAsJsonArray("bones").get(0).getAsJsonObject().getAsJsonArray("cubes");
+        assertEquals(4, cubes.size());
+
+        JsonObject flatOut = cubes.get(0).getAsJsonObject();
+        assertEquals(0.02, flatOut.getAsJsonArray("size").get(2).getAsDouble(), 1e-4);
+        assertEquals(5.99, flatOut.getAsJsonArray("origin").get(2).getAsDouble(), 1e-4);
+        JsonObject flatUv = flatOut.getAsJsonObject("uv");
+        assertEquals(2, flatUv.size());
+        assertTrue(flatUv.has("north") && flatUv.has("south"));
+
+        JsonObject bigOut = cubes.get(1).getAsJsonObject();
+        assertEquals(-8.0, bigOut.getAsJsonArray("origin").get(2).getAsDouble(), 1e-4);
+        assertEquals(8.0, bigOut.getAsJsonArray("size").get(2).getAsDouble(), 1e-4);
+
+        JsonObject smallOut = cubes.get(2).getAsJsonObject();
+        assertEquals(-8.02, smallOut.getAsJsonArray("origin").get(2).getAsDouble(), 1e-4);
+        assertEquals(4.02, smallOut.getAsJsonArray("size").get(2).getAsDouble(), 1e-4);
+
+        JsonObject sideOut = cubes.get(3).getAsJsonObject();
+        assertEquals(-8.0, sideOut.getAsJsonArray("origin").get(0).getAsDouble(), 1e-4);
+        assertEquals(8.0, sideOut.getAsJsonArray("size").get(0).getAsDouble(), 1e-4);
+
+        // 2. BbModelConverter 3-cube stack flush at z = -4.5 (chest, gorget, helm across bones)
+        String b64 = java.util.Base64.getEncoder().encodeToString(makeSolidPng(64, 64, new Color(60, 60, 90)));
+        String bbJson = """
+                {
+                  "meta": { "format_version": "4.10", "model_format": "free" },
+                  "resolution": { "width": 64, "height": 64 },
+                  "textures": [
+                    { "name": "boss.png", "width": 64, "height": 64, "uv_width": 64, "uv_height": 64, "source": "data:image/png;base64,%s" }
+                  ],
+                  "elements": [
+                    { "uuid": "el_chest", "name": "chest", "type": "cube", "from": [-8, 24, -4.5], "to": [8, 34, 4.5], "origin": [0, 24, 0], "faces": { "north": { "uv": [0, 0, 16, 10], "texture": 0 } } },
+                    { "uuid": "el_gorget", "name": "gorget", "type": "cube", "from": [-5.5, 31.5, -4.5], "to": [5.5, 36.0, 3.5], "origin": [0, 24, 0], "faces": { "north": { "uv": [0, 0, 11, 4], "texture": 0 } } },
+                    { "uuid": "el_helm", "name": "helm", "type": "cube", "from": [-3.5, 34.0, -4.5], "to": [3.5, 40.0, 2.5], "origin": [0, 34, 0], "faces": { "north": { "uv": [0, 0, 7, 6], "texture": 0 } } }
+                  ],
+                  "outliner": [
+                    { "uuid": "b_body", "name": "body", "origin": [0, 24, 0], "children": ["el_chest", "el_gorget", { "uuid": "b_head", "name": "h_head", "origin": [0, 34, 0], "children": ["el_helm"] }] }
+                  ]
+                }
+                """.formatted(b64);
+        Path dir = temp.resolve("bb_zfight");
+        Files.createDirectories(dir);
+        Files.writeString(dir.resolve("stack_boss.bbmodel"), bbJson, StandardCharsets.UTF_8);
+        java.util.Map<String, byte[]> files = new java.util.LinkedHashMap<>();
+        kz.kaizerconverter.model.BbModelConverter.convertAll(List.of(dir), files, new ReportWriter("zf"));
+        String geoKey = files.keySet().stream().filter(k -> k.endsWith(".geo.json")).findFirst().orElseThrow();
+        JsonObject geo = JsonParser.parseString(new String(files.get(geoKey), StandardCharsets.UTF_8)).getAsJsonObject();
+        List<Double> minZs = new java.util.ArrayList<>();
+        for (var b : geo.getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject().getAsJsonArray("bones")) {
+            var bo = b.getAsJsonObject();
+            if (!bo.has("cubes")) continue;
+            for (var c : bo.getAsJsonArray("cubes")) {
+                minZs.add(c.getAsJsonObject().getAsJsonArray("origin").get(2).getAsDouble());
+            }
+        }
+        Collections.sort(minZs);
+        assertEquals(3, minZs.size());
+        assertEquals(-4.54, minZs.get(0), 1e-4, "helm minZ: " + minZs);
+        assertEquals(-4.52, minZs.get(1), 1e-4, "gorget minZ: " + minZs);
+        assertEquals(-4.50, minZs.get(2), 1e-4, "chest minZ: " + minZs);
+    }
+
+    @Test
+    void j2bOptionsDisableAnimatedTexturesGloballyAndPerNamespace(@TempDir Path temp) throws Exception {
+        Path zip = temp.resolve("anim_ns_test.zip");
+        byte[] stripOn = makeDistinctFrameStripPng(16, 4, 40, 200, 120);
+        byte[] stripOff = makeDistinctFrameStripPng(16, 4, 180, 60, 220);
+        String mcmeta = "{\"animation\":{\"frametime\":2}}";
+        String cubeModel = "{\"elements\":[{\"from\":[2,2,2],\"to\":[14,14,14],\"faces\":{\"north\":{\"uv\":[0,0,16,16],\"texture\":\"#0\"}}}],\"textures\":{\"0\":\"%s:item/blade\"}}";
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(zip))) {
+            for (String ns : List.of("anim_on", "anim_off")) {
+                putStr(zos, "assets/" + ns + "/items/blade.json",
+                        "{\"model\":{\"type\":\"minecraft:model\",\"model\":\"" + ns + ":item/blade\"}}");
+                putStr(zos, "assets/" + ns + "/models/item/blade.json", cubeModel.formatted(ns));
+                putBytes(zos, "assets/" + ns + "/textures/item/blade.png", "anim_on".equals(ns) ? stripOn : stripOff);
+                putStr(zos, "assets/" + ns + "/textures/item/blade.png.mcmeta", mcmeta);
+            }
+        }
+
+        try (PackAssetSource src = new PackAssetSource()) {
+            src.addZip(zip);
+
+            // Namespace scanner counts 1 .png.mcmeta in each namespace
+            Map<String, Integer> nsCounts = new java.util.TreeMap<>();
+            KaizerConverterPlugin.collectNamespaces(src, nsCounts);
+            assertEquals(1, nsCounts.getOrDefault("anim_on", 0));
+            assertEquals(1, nsCounts.getOrDefault("anim_off", 0));
+
+            // 1. Per-namespace disable: anim_on stays animated (_f0.png), anim_off becomes static (.png)
+            var optsPerNs = new J2BPackBuilder.J2BOptions(
+                    true, Set.of("anim_off"), true, true, true, true, true, true, true, true);
+            J2BPackBuilder b1 = new J2BPackBuilder(src, 32, optsPerNs);
+            Path out1 = temp.resolve("out_per_ns");
+            var sum1 = b1.build(out1, 1, List.of(), List.of(), temp, temp, new ReportWriter("ns1"));
+            try (ZipFile zf = new ZipFile(sum1.mcpackPath().toFile())) {
+                long animFrameEntries = zf.stream().map(ZipEntry::getName)
+                        .filter(n -> n.startsWith("textures/zmodels/s_") && n.endsWith("_f0.png")).count();
+                long staticEntries = zf.stream().map(ZipEntry::getName)
+                        .filter(n -> n.startsWith("textures/zmodels/s_") && n.endsWith(".png") && !n.contains("_f")).count();
+                assertEquals(1, animFrameEntries, "Only anim_on should keep animated frames");
+                assertEquals(1, staticEntries, "anim_off must bake to a single static atlas");
+            }
+
+            // 2. Global disable: neither item produces animated frames
+            var optsGlobalOff = new J2BPackBuilder.J2BOptions(
+                    false, Set.of(), true, true, true, true, true, true, true, true);
+            J2BPackBuilder b2 = new J2BPackBuilder(src, 32, optsGlobalOff);
+            Path out2 = temp.resolve("out_global_off");
+            var sum2 = b2.build(out2, 1, List.of(), List.of(), temp, temp, new ReportWriter("ns2"));
+            try (ZipFile zf = new ZipFile(sum2.mcpackPath().toFile())) {
+                long animFrameEntries = zf.stream().map(ZipEntry::getName)
+                        .filter(n -> n.startsWith("textures/zmodels/s_") && n.endsWith("_f0.png")).count();
+                long staticEntries = zf.stream().map(ZipEntry::getName)
+                        .filter(n -> n.startsWith("textures/zmodels/s_") && n.endsWith(".png") && !n.contains("_f")).count();
+                assertEquals(0, animFrameEntries, "Global animated-textures=false must disable all item frames");
+                assertEquals(2, staticEntries, "Both items must bake to static atlases");
+            }
+        }
+    }
+
+    private static byte[] makeDistinctFrameStripPng(int size, int frames, int r0, int g0, int b0) throws Exception {
+        BufferedImage img = new BufferedImage(size, size * frames, BufferedImage.TYPE_INT_ARGB);
+        for (int f = 0; f < frames; f++) {
+            int argb = new Color((r0 + f * 45) & 0xFF, (g0 + f * 30) & 0xFF, (b0 + f * 25) & 0xFF).getRGB();
+            for (int y = 0; y < size; y++) {
+                for (int x = 0; x < size; x++) {
+                    img.setRGB(x, f * size + y, argb);
+                }
+            }
+        }
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        ImageIO.write(img, "PNG", bos);
+        return bos.toByteArray();
+    }
+
+    @Test
+    void compactPngEncoderIsPixelExactAndSmallerAcrossColorModes() throws Exception {
+        int[][] cases = {{64, 64, 2}, {64, 64, 4}, {64, 64, 12}, {64, 64, 120}, {48, 48, 400}, {48, 48, 401}};
+        for (int[] c : cases) {
+            int w = c[0], h = c[1], mode = c[2];
+            BufferedImage src = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    int idx = (y * 7 + x * 3) % Math.min(mode, 256);
+                    int argb;
+                    if (mode == 2) {
+                        argb = ((x ^ y) & 1) == 0 ? 0xFF102030 : 0x00123456;
+                    } else if (mode <= 12) {
+                        int a = idx == 0 ? 0 : (idx == 1 ? 128 : 255);
+                        argb = (a << 24) | ((idx * 20) << 16) | ((255 - idx * 15) << 8) | ((idx * 31) & 0xFF);
+                    } else if (mode == 120) {
+                        argb = (0xFF << 24) | ((idx * 2) << 16) | ((240 - idx * 2) << 8) | ((idx * 5) & 0xFF);
+                    } else if (mode == 400) {
+                        // Opaque >256 colors
+                        argb = (0xFF << 24) | (((x * 5) & 0xFF) << 16) | (((y * 5) & 0xFF) << 8) | (((x + y) * 3) & 0xFF);
+                    } else {
+                        // Semi-transparent + >256 colors
+                        int a = (x + y < 20) ? 0 : ((x % 2 == 0) ? 160 : 255);
+                        argb = (a << 24) | (((x * 5) & 0xFF) << 16) | (((y * 5) & 0xFF) << 8) | (((x + y) * 3) & 0xFF);
+                    }
+                    src.setRGB(x, y, argb);
+                }
+            }
+            byte[] compact = CompactPngEncoder.encode(src);
+            BufferedImage decoded = ImageIO.read(new ByteArrayInputStream(compact));
+            assertNotNull(decoded, "Failed to decode compact PNG for mode " + mode);
+            assertEquals(w, decoded.getWidth());
+            assertEquals(h, decoded.getHeight());
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    int p1 = src.getRGB(x, y);
+                    int p2 = decoded.getRGB(x, y);
+                    if (((p1 >>> 24) & 0xFF) == 0) {
+                        assertEquals(0, (p2 >>> 24) & 0xFF, "Transparent alpha mismatch at " + x + "," + y);
+                    } else {
+                        assertEquals(p1, p2, "Pixel mismatch at " + x + "," + y + " mode=" + mode);
+                    }
+                }
+            }
+            if (mode <= 120) {
+                ByteArrayOutputStream legacy = new ByteArrayOutputStream();
+                ImageIO.write(src, "PNG", legacy);
+                assertTrue(compact.length < legacy.size(),
+                        "Compact PNG should beat ImageIO for " + mode + " colors: " + compact.length + " vs " + legacy.size());
+            }
+        }
+    }
+
+    @Test
+    void textureStitcherUsesTightAlign4Bounds() {
+        TextureStitcher stitcher = new TextureStitcher();
+        for (int i = 0; i < 3; i++) {
+            stitcher.add("ns:tex_" + i, new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB));
+        }
+        TextureStitcher.StitchedAtlas atlas = stitcher.stitch(false);
+        assertEquals(0, atlas.width() % 4);
+        assertEquals(0, atlas.height() % 4);
+        // 3x 64x64 sprites must NOT blow up to 256x256
+        assertTrue((long) atlas.width() * atlas.height() <= 192 * 128,
+                "Expected tight bounds instead of pow2 blowup, got " + atlas.width() + "x" + atlas.height());
+        assertEquals(3, atlas.sprites().size());
+        for (TextureStitcher.SpriteRect r : atlas.sprites().values()) {
+            assertTrue(r.x() + r.width() <= atlas.width());
+            assertTrue(r.y() + r.height() <= atlas.height());
+        }
+    }
+
+    @Test
+    void j2bPackDeduplicatesTexturesGeosAnimsAndUsesOptimalZip(@TempDir Path temp) throws Exception {
+        Path zip = temp.resolve("dedup_pack.zip");
+        byte[] swordPng = makeDistinctFrameStripPng(16, 1, 210, 40, 40);
+        byte[] unusedParticlePng = makeDistinctFrameStripPng(32, 1, 90, 90, 240);
+        // Same cube + UV geometry + display used by two separate items; one has an unused particle texture ref
+        String modelA = "{\"textures\":{\"0\":\"dedup:item/blade\",\"particle\":\"dedup:item/unused_particle\"},"
+                + "\"display\":{\"thirdperson_righthand\":{\"rotation\":[0,90,45],\"translation\":[0,4,2],\"scale\":[1,1,1]}},"
+                + "\"elements\":[{\"from\":[2,2,2],\"to\":[14,14,14],\"faces\":{\"north\":{\"uv\":[0,0,16,16],\"texture\":\"#0\"}}}]}";
+        String modelB = "{\"textures\":{\"0\":\"dedup:item/blade\"},"
+                + "\"display\":{\"thirdperson_righthand\":{\"rotation\":[0,90,45],\"translation\":[0,4,2],\"scale\":[1,1,1]}},"
+                + "\"elements\":[{\"from\":[2,2,2],\"to\":[14,14,14],\"faces\":{\"north\":{\"uv\":[0,0,16,16],\"texture\":\"#0\"}}}]}";
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(zip))) {
+            putStr(zos, "assets/dedup/items/sword_a.json",
+                    "{\"model\":{\"type\":\"minecraft:model\",\"model\":\"dedup:item/sword_a\"}}");
+            putStr(zos, "assets/dedup/items/sword_b.json",
+                    "{\"model\":{\"type\":\"minecraft:model\",\"model\":\"dedup:item/sword_b\"}}");
+            putStr(zos, "assets/dedup/models/item/sword_a.json", modelA);
+            putStr(zos, "assets/dedup/models/item/sword_b.json", modelB);
+            putBytes(zos, "assets/dedup/textures/item/blade.png", swordPng);
+            putBytes(zos, "assets/dedup/textures/item/unused_particle.png", unusedParticlePng);
+        }
+
+        try (PackAssetSource src = new PackAssetSource()) {
+            src.addZip(zip);
+            Path outDir = temp.resolve("out");
+            var sum = new J2BPackBuilder(src, 32).build(outDir, 1, List.of(), List.of(), temp, temp, new ReportWriter("dedup"));
+            try (ZipFile zf = new ZipFile(sum.mcpackPath().toFile())) {
+                long zicons = zf.stream().map(ZipEntry::getName).filter(n -> n.startsWith("textures/zicons/") && n.endsWith(".png")).count();
+                long zmodels = zf.stream().map(ZipEntry::getName).filter(n -> n.startsWith("textures/zmodels/") && n.endsWith(".png")).count();
+                long geos = zf.stream().map(ZipEntry::getName)
+                        .filter(n -> n.startsWith("models/entity/")
+                                && !n.contains("kaizer_item_display")
+                                && !n.contains("kz_spear_2d"))
+                        .count();
+                assertEquals(1, zicons, "Identical icons must dedup to 1 PNG");
+                assertEquals(1, zmodels, "Identical models (with unused particle skipped) must dedup to 1 PNG");
+                assertEquals(1, geos, "Identical 3D item geometries must dedup to 1 .geo.json");
+
+                // PNGs must be STORED, JSONs DEFLATED + compact
+                ZipEntry pngEntry = zf.stream().filter(e -> e.getName().startsWith("textures/zicons/")).findFirst().orElseThrow();
+                assertEquals(ZipEntry.STORED, pngEntry.getMethod(), "PNG assets should use ZipEntry.STORED");
+
+                ZipEntry manEntry = zf.getEntry("manifest.json");
+                assertNotNull(manEntry);
+                assertEquals(ZipEntry.DEFLATED, manEntry.getMethod());
+                String manStr = new String(zf.getInputStream(manEntry).readAllBytes(), StandardCharsets.UTF_8);
+                assertFalse(manStr.contains("\n  "), "Pack JSON must be compact");
+
+                ZipEntry animEntry = zf.getEntry("animations/kaizer_j2b.animation.json");
+                assertNotNull(animEntry);
+                JsonObject anims = JsonParser.parseString(
+                        new String(zf.getInputStream(animEntry).readAllBytes(), StandardCharsets.UTF_8))
+                        .getAsJsonObject().getAsJsonObject("animations");
+                // Shared animations (disable + display_entity + max 5 display presets, NOT 12 per-item duplicates)
+                assertTrue(anims.size() <= 7, "Display animations should deduplicate across identical items, got " + anims.size());
+            }
+        }
+    }
+
+    @Test
+    void backupManagerPrunesToMaxTwoAndConfigUpgrades(@TempDir Path temp) throws Exception {
+        Path pluginsDir = temp.resolve("plugins");
+        Path dataDir = pluginsDir.resolve("KaizerConverter");
+        Path outputDir = dataDir.resolve("output");
+        Files.createDirectories(dataDir.resolve("backups"));
+        Files.createDirectories(outputDir);
+
+        BackupManager bm = new BackupManager(pluginsDir, dataDir, outputDir);
+        for (int i = 1; i <= 5; i++) {
+            Path b = bm.backupsDir().resolve("backup-20261216-10000" + i);
+            Files.createDirectories(b);
+            Files.writeString(b.resolve("kaizerj2b.mcpack"), "v" + i, StandardCharsets.UTF_8);
+            Files.setLastModifiedTime(b, FileTime.fromMillis(1_700_000_000_000L + i * 1000L));
+        }
+
+        int pruned = bm.pruneOldBackups(2);
+        assertEquals(3, pruned);
+        List<BackupManager.BackupInfo> remaining = bm.listBackups();
+        assertEquals(2, remaining.size());
+        assertEquals("backup-20261216-100005", remaining.get(0).name());
+        assertEquals("backup-20261216-100004", remaining.get(1).name());
+
+        YamlConfiguration cfg = new YamlConfiguration();
+        cfg.set("config-version", 3);
+        cfg.set("backup.max-backups", 5);
+        YamlConfiguration def = new YamlConfiguration();
+        def.set("config-version", ConfigUpgrade.VERSION);
+        def.set("backup.max-backups", ConfigUpgrade.DEFAULT_MAX_BACKUPS);
+        cfg.setDefaults(def);
+        List<String> changes = ConfigUpgrade.apply(cfg);
+        assertEquals(2, cfg.getInt("backup.max-backups"));
+        assertEquals(ConfigUpgrade.VERSION, cfg.getInt("config-version"));
+        assertTrue(changes.stream().anyMatch(s -> s.contains("backup.max-backups 5 -> 2")));
+    }
+
+    @Test
+    void spyglassInHandMapsToSpyglassAndBbModelUses19BitBitmask(@TempDir Path temp) throws Exception {
+        // 1. Vanilla spyglass_in_hand.json overrides must map to minecraft:spyglass (never minecraft:spyglass_in_hand)
+        Path zip = temp.resolve("spyglass_in_hand.zip");
+        byte[] tex = makeDistinctFrameStripPng(16, 1, 80, 180, 240);
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(zip))) {
+            putStr(zos, "assets/minecraft/models/item/spyglass_in_hand.json",
+                    "{\"overrides\":[{\"predicate\":{\"custom_model_data\":77},\"model\":\"custom:item/magic_lens\"}]}");
+            putStr(zos, "assets/custom/models/item/magic_lens.json",
+                    "{\"parent\":\"minecraft:item/generated\",\"textures\":{\"layer0\":\"custom:item/magic_lens\"}}");
+            putBytes(zos, "assets/custom/textures/item/magic_lens.png", tex);
+        }
+
+        try (PackAssetSource src = new PackAssetSource()) {
+            src.addZip(zip);
+            var sum = new J2BPackBuilder(src, 32).build(
+                    temp.resolve("out"), 1, List.of(), List.of(), temp, temp, new ReportWriter("spy"));
+            JsonObject mapRoot = JsonParser.parseString(Files.readString(sum.itemMappingsPath())).getAsJsonObject();
+            JsonObject items = mapRoot.getAsJsonObject("items");
+            assertFalse(items.has("minecraft:spyglass_in_hand"), "Unknown Java item spyglass_in_hand must never be emitted");
+            assertTrue(items.has("minecraft:spyglass"), "spyglass_in_hand overrides must map to minecraft:spyglass");
+        }
+
+        // 2. BbModelConverter with 22 animations must split 19-bit per word across kaizer:a0 and kaizer:a1 (< 1M)
+        Path bbDir = temp.resolve("bb19");
+        Files.createDirectories(bbDir);
+        JsonObject bb = new JsonObject();
+        bb.addProperty("model_identifier", "bit19_boss");
+        JsonArray anims = new JsonArray();
+        for (int i = 0; i < 22; i++) {
+            JsonObject a = new JsonObject();
+            a.addProperty("name", "anim_" + i);
+            a.addProperty("length", 0.5);
+            anims.add(a);
+        }
+        bb.add("animations", anims);
+        JsonObject el = new JsonObject();
+        el.addProperty("uuid", "c1");
+        JsonArray from = new JsonArray(); from.add(-4); from.add(0); from.add(-4);
+        JsonArray to = new JsonArray(); to.add(4); to.add(8); to.add(4);
+        el.add("from", from); el.add("to", to);
+        el.add("faces", new JsonObject());
+        JsonArray els = new JsonArray(); els.add(el);
+        bb.add("elements", els);
+        JsonObject grp = new JsonObject();
+        grp.addProperty("uuid", "g1");
+        grp.addProperty("name", "root");
+        JsonArray children = new JsonArray(); children.add("c1");
+        grp.add("children", children);
+        JsonArray outliner = new JsonArray(); outliner.add(grp);
+        bb.add("outliner", outliner);
+        Files.writeString(bbDir.resolve("bit19_boss.bbmodel"), bb.toString(), StandardCharsets.UTF_8);
+
+        Map<String, byte[]> zipFiles = new java.util.LinkedHashMap<>();
+        kz.kaizerconverter.model.BbModelConverter.convertAll(List.of(bbDir), zipFiles, new ReportWriter("bb19"));
+        String acKey = zipFiles.keySet().stream().filter(k -> k.startsWith("animation_controllers/")).findFirst().orElseThrow();
+        String acTxt = new String(zipFiles.get(acKey), StandardCharsets.UTF_8);
+        assertTrue(acTxt.contains("q.property('kaizer:a0') / 262144"), "19th animation uses bit 18 (262144)");
+        assertTrue(acTxt.contains("q.property('kaizer:a1') / 1"), "20th animation spills to kaizer:a1 bit 0");
+        assertTrue(acTxt.contains("q.property('kaizer:a1') / 4"), "22nd animation uses kaizer:a1 bit 2");
+        assertFalse(acTxt.contains("524288"), "Bitmask divisor must stay < 19 bits");
     }
 
     /** Older Geyser builds read every zip entry whose name contains "manifest.json" as the pack manifest. */

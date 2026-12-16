@@ -955,6 +955,30 @@
       return await renderSvgToPng(params);
     }
 
+    // ── Pixel Studio window (pixelstudio.js): MCP pixel_studio ──
+    if (method === 'pixel.read') {
+      return { pages: window.KzPixelStudio && KzPixelStudio.isOpen() ? KzPixelStudio.snapshot() : [] };
+    }
+    if (method === 'pixel.open') {
+      if (!window.KzPixelStudio) throw new Error('Pixel Studio is not loaded in this window');
+      if (KzPixelStudio.isOpen()) throw new Error('Pixel Studio is already open in the app: ask the user to save or close it first');
+      const pages = (params.pages || []).map((p) => ({
+        name: p.name, image: p.data, frames: Array.isArray(p.frames) && p.frames.length > 1 ? p.frames : null, fps: p.fps, doc: p.doc, target: false,
+      }));
+      if (!pages.length) throw new Error('No pictures to open');
+      await KzPixelStudio.open({
+        title: params.title || 'Pixel Studio · from AI',
+        saveLabel: isGui ? 'Add to menu' : 'Add to HUD',
+        pages,
+        onSave: (r) => {
+          if (isGui) [r].concat(r.extra || []).forEach((x, n) => GS.Editor.addPixelElement(x, n));
+          else if (window.HudPixel) HudPixel.addResults(r);
+        },
+      });
+      notify(`Opened ${pages.length} picture${pages.length > 1 ? 's' : ''} in Pixel Studio`);
+      return { opened: pages.length, workspace: WORKSPACE };
+    }
+
     // ── Live HUD Studio ──
     if (!isGui && method.startsWith('hud.')) {
       if (method === 'hud.get_project') {

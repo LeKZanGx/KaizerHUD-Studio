@@ -1,9 +1,7 @@
 package kz.kaizerconverter.j2b;
 
-import javax.imageio.ImageIO;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -48,9 +46,7 @@ public final class TextureStitcher {
         }
 
         private static byte[] toPngBytes(BufferedImage img) throws IOException {
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            ImageIO.write(img, "PNG", bos);
-            return bos.toByteArray();
+            return CompactPngEncoder.encode(img);
         }
     }
 
@@ -130,25 +126,26 @@ public final class TextureStitcher {
             totalArea += (long) w * h;
             if (w > maxW) maxW = w;
         }
-        int atlasW = nextPow2(Math.max(maxW, (int) Math.ceil(Math.sqrt(totalArea * 1.35))));
-        atlasW = Math.min(2048, Math.max(16, atlasW));
+        int targetW = Math.min(2048, Math.max(maxW, (int) Math.ceil(Math.sqrt(totalArea * 1.15))));
 
         Map<String, SpriteRect> placed = new LinkedHashMap<>();
-        int curX = 0, curY = 0, shelfH = 0;
+        int curX = 0, curY = 0, shelfH = 0, usedW = 0;
         for (var e : sorted) {
             int w = e.getValue().frameW();
             int h = e.getValue().frameH();
-            if (curX + w > atlasW) {
+            if (curX > 0 && curX + w > targetW) {
                 curX = 0;
                 curY += shelfH;
                 shelfH = 0;
             }
-            if (w > atlasW) atlasW = nextPow2(w);
+            if (w > targetW) targetW = w;
             placed.put(e.getKey(), new SpriteRect(e.getKey(), curX, curY, w, h));
             curX += w;
+            if (curX > usedW) usedW = curX;
             if (h > shelfH) shelfH = h;
         }
-        int atlasH = nextPow2(Math.max(16, curY + shelfH));
+        int atlasW = align4(Math.max(4, usedW));
+        int atlasH = align4(Math.max(4, curY + shelfH));
 
         List<BufferedImage> frames = new ArrayList<>(maxFrames);
         for (int f = 0; f < maxFrames; f++) {
@@ -164,9 +161,8 @@ public final class TextureStitcher {
         return new StitchedAtlas(frames.get(0), atlasW, atlasH, placed, frames, chosenFrametime);
     }
 
-    private static int nextPow2(int v) {
-        int n = 1;
-        while (n < v && n < 4096) n <<= 1;
-        return n;
+    private static int align4(int v) {
+        int a = (v + 3) & ~3;
+        return Math.max(4, a);
     }
 }

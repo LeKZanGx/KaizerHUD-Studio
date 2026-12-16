@@ -4,6 +4,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -375,6 +377,7 @@ public final class BedrockGeometryBuilder {
                 cubes.add(cube);
             }
         }
+        mitigateZFighting(cubes);
         return cubes;
     }
 
@@ -555,6 +558,7 @@ public final class BedrockGeometryBuilder {
                 cubes.add(cube);
             }
         }
+        mitigateZFighting(cubes);
         return cubes;
     }
 
@@ -613,5 +617,162 @@ public final class BedrockGeometryBuilder {
 
     private static double round4(double v) {
         return Math.round(v * 10000.0) / 10000.0;
+    }
+
+    private static final double PLANE_EPS = 0.02;
+    private static final double COPLANAR_TOL = 0.015;
+    private static final double OVERLAP_MIN = 0.01;
+    private static final double ZFIGHT_BIAS = 0.02;
+    private static final String[] NEG_FACES = {"east", "down", "north"};
+    private static final String[] POS_FACES = {"west", "up", "south"};
+
+    /**
+     * Prevents Bedrock Z-fighting on converted cubes:
+     * 1) Expands zero-thickness double-sided planes (`size[a] == 0` with both opposite faces) by 0.02 px
+     *    and strips the 4 degenerate zero-width edge faces.
+     * 2) Separates coplanar overlapping outward faces across up to 3 passes so smaller detail cubes nudge
+     *    outward by 0.02 px without altering side-by-side touching cubes.
+     */
+    public static void mitigateZFighting(JsonArray cubes) {
+        if (cubes == null || cubes.isEmpty()) return;
+
+        // Pass 0: zero-thickness double-sided planes
+        for (JsonElement el : cubes) {
+            if (!el.isJsonObject()) continue;
+            JsonObject cube = el.getAsJsonObject();
+            double[] orig = readVec3(cube.getAsJsonArray("origin"), 0, 0, 0);
+            double[] size = readVec3(cube.getAsJsonArray("size"), 0, 0, 0);
+            int flatAxis = -1;
+            int flatCount = 0;
+            for (int a = 0; a < 3; a++) {
+                if (size[a] < 0.001) {
+                    flatAxis = a;
+                    flatCount++;
+                }
+            }
+            if (flatCount != 1) continue;
+            if (!cube.has("uv") || !cube.get("uv").isJsonObject()) continue;
+            JsonObject uv = cube.getAsJsonObject("uv");
+            String neg = NEG_FACES[flatAxis];
+            String pos = POS_FACES[flatAxis];
+            if (!uv.has(neg) || !uv.has(pos)) continue;
+
+            orig[flatAxis] -= PLANE_EPS * 0.5;
+            size[flatAxis] = PLANE_EPS;
+            cube.add("origin", vec3(round4(orig[0]), round4(orig[1]), round4(orig[2])));
+            cube.add("size", vec3(round4(size[0]), round4(size[1]), round4(size[2])));
+            for (String k : List.copyOf(uv.keySet())) {
+                if (!k.equals(neg) && !k.equals(pos)) {
+                    uv.remove(k);
+                }
+            }
+        }
+
+        // Pass 1..3: coplanar overlapping faces
+        int n = cubes.size();
+        if (n < 2) return;
+        List<JsonObject> objs = new ArrayList<>(n);
+        List<String> rotKeys = new ArrayList<>(n);
+        for (JsonElement el : cubes) {
+            if (!el.isJsonObject()) continue;
+            JsonObject c = el.getAsJsonObject();
+            objs.add(c);
+            rotKeys.add(quantizedRotKey(c));
+        }
+        int count = objs.size();
+        if (count < 2) return;
+
+        double[][] mins = new double[count][3];
+        double[][] maxs = new double[count][3];
+        double[] vols = new double[count];
+        for (int pass = 0; pass < 3; pass++) {
+            for (int i = 0; i < count; i++) {
+                JsonObject c = objs.get(i);
+                double[] orig = readVec3(c.getAsJsonArray("origin"), 0, 0, 0);
+                double[] size = readVec3(c.getAsJsonArray("size"), 0, 0, 0);
+                double inf = c.has("inflate") && c.get("inflate").isJsonPrimitive() ? c.get("inflate").getAsDouble() : 0.0;
+                double v = 1.0;
+                for (int a = 0; a < 3; a++) {
+                    mins[i][a] = orig[a] - inf;
+                    maxs[i][a] = orig[a] + size[a] + inf;
+                    v *= Math.max(1e-4, maxs[i][a] - mins[i][a]);
+                }
+                vols[i] = Math.max(1e-4, v);
+            }
+
+            boolean[][] nudge = new boolean[count][6];
+            boolean any = false;
+            for (int i = 0; i < count; i++) {
+                JsonObject ci = objs.get(i);
+                String ri = rotKeys.get(i);
+                for (int j = i + 1; j < count; j++) {
+                    if (!ri.equals(rotKeys.get(j))) continue;
+                    JsonObject cj = objs.get(j);
+                    for (int a = 0; a < 3; a++) {
+                        int o1 = (a + 1) % 3;
+                        int o2 = (a + 2) % 3;
+                        double ov1 = Math.min(maxs[i][o1], maxs[j][o1]) - Math.max(mins[i][o1], mins[j][o1]);
+                        double ov2 = Math.min(maxs[i][o2], maxs[j][o2]) - Math.max(mins[i][o2], mins[j][o2]);
+                        if (ov1 <= OVERLAP_MIN || ov2 <= OVERLAP_MIN) continue;
+
+                        if (hasCubeFace(ci, NEG_FACES[a]) && hasCubeFace(cj, NEG_FACES[a])
+                                && Math.abs(mins[i][a] - mins[j][a]) < COPLANAR_TOL) {
+                            int w = vols[i] < vols[j] - 1e-3 ? i : j;
+                            nudge[w][a * 2] = true;
+                            any = true;
+                        }
+                        if (hasCubeFace(ci, POS_FACES[a]) && hasCubeFace(cj, POS_FACES[a])
+                                && Math.abs(maxs[i][a] - maxs[j][a]) < COPLANAR_TOL) {
+                            int w = vols[i] < vols[j] - 1e-3 ? i : j;
+                            nudge[w][a * 2 + 1] = true;
+                            any = true;
+                        }
+                    }
+                }
+            }
+            if (!any) break;
+
+            for (int i = 0; i < count; i++) {
+                boolean mod = false;
+                for (int s = 0; s < 6; s++) {
+                    if (nudge[i][s]) {
+                        mod = true;
+                        break;
+                    }
+                }
+                if (!mod) continue;
+                JsonObject c = objs.get(i);
+                double[] orig = readVec3(c.getAsJsonArray("origin"), 0, 0, 0);
+                double[] size = readVec3(c.getAsJsonArray("size"), 0, 0, 0);
+                for (int a = 0; a < 3; a++) {
+                    if (nudge[i][a * 2]) {
+                        orig[a] -= ZFIGHT_BIAS;
+                        size[a] += ZFIGHT_BIAS;
+                    }
+                    if (nudge[i][a * 2 + 1]) {
+                        size[a] += ZFIGHT_BIAS;
+                    }
+                }
+                c.add("origin", vec3(round4(orig[0]), round4(orig[1]), round4(orig[2])));
+                c.add("size", vec3(round4(size[0]), round4(size[1]), round4(size[2])));
+            }
+        }
+    }
+
+    private static boolean hasCubeFace(JsonObject cube, String faceName) {
+        if (!cube.has("uv")) return false;
+        if (cube.get("uv").isJsonObject()) {
+            return cube.getAsJsonObject("uv").has(faceName);
+        }
+        return cube.get("uv").isJsonArray();
+    }
+
+    private static String quantizedRotKey(JsonObject cube) {
+        if (!cube.has("rotation") || !cube.get("rotation").isJsonArray()) return "0";
+        double[] r = readVec3(cube.getAsJsonArray("rotation"), 0, 0, 0);
+        if (Math.abs(r[0]) <= 1e-4 && Math.abs(r[1]) <= 1e-4 && Math.abs(r[2]) <= 1e-4) return "0";
+        double[] p = cube.has("pivot") && cube.get("pivot").isJsonArray()
+                ? readVec3(cube.getAsJsonArray("pivot"), 0, 0, 0) : new double[]{0, 0, 0};
+        return String.format(Locale.ROOT, "%.2f,%.2f,%.2f@%.2f,%.2f,%.2f", r[0], r[1], r[2], p[0], p[1], p[2]);
     }
 }

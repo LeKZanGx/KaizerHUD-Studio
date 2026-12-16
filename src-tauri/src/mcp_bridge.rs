@@ -24,6 +24,7 @@ const BUNDLED_MCP_FILES: &[(&str, &[u8])] = &[
     ("hud_bridge.mjs", include_bytes!("../../mcp-server/hud_bridge.mjs")),
     ("live_client.mjs", include_bytes!("../../mcp-server/live_client.mjs")),
     ("png_gen.mjs", include_bytes!("../../mcp-server/png_gen.mjs")),
+    ("pixel_engine.mjs", include_bytes!("../../mcp-server/pixel_engine.mjs")),
     ("storage.mjs", include_bytes!("../../mcp-server/storage.mjs")),
     ("studio_bridge.mjs", include_bytes!("../../mcp-server/studio_bridge.mjs")),
     ("studio_export.mjs", include_bytes!("../../mcp-server/studio_export.mjs")),

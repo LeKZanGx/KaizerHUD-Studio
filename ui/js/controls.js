@@ -479,7 +479,10 @@ function renderProperties() {
 
           </div>
 
-          <button class="btn btn-change-image" id="btn-change-img">Change Image</button>
+          <div class="prop-btn-row">
+            <button class="btn btn-change-image" id="btn-change-img">Change Image</button>
+            ${window.HudPixel && el.imageData ? '<button class="btn" id="btn-pixel-edit" title="Edit this picture in Pixel Studio">Edit Pixels</button>' : ""}
+          </div>
 
           <div class="prop-row">
 
@@ -1072,11 +1075,10 @@ function renderProperties() {
 
             <label>Texture</label>
 
-            <button class="btn" id="btn-bar-reupload" style="width:100%">
-
-              ${el.slicedImages.length > 0 ? "🔄 Re-upload" : "📁 Upload"}
-
-            </button>
+            <div class="prop-btn-row">
+              <button class="btn" id="btn-bar-reupload">${el.slicedImages.length > 0 ? "Re-upload" : "Upload"}</button>
+              ${window.HudPixel && el.imageData ? '<button class="btn" id="btn-pixel-edit" title="Edit this bar in Pixel Studio">Edit Pixels</button>' : ""}
+            </div>
 
           </div>
 
@@ -1390,6 +1392,9 @@ function renderProperties() {
 }
 
 function attachPropertyListeners(el) {
+  const btnPixelEdit = document.getElementById("btn-pixel-edit");
+  if (btnPixelEdit && window.HudPixel) btnPixelEdit.addEventListener("click", () => HudPixel.edit(el.id));
+
   const linkedSourcePosition =
     el && el.useLinkedPosition && el.linkedPositionId
       ? App.elements.find(

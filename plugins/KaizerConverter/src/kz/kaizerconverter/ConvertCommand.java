@@ -2,12 +2,14 @@ package kz.kaizerconverter;
 
 import kz.kaizerconverter.scan.HashCache;
 import kz.kaizerconverter.scan.SourceScanner;
+import kz.kaizerconverter.ui.KConvertGui;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
+import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
@@ -32,8 +34,31 @@ public final class ConvertCommand implements CommandExecutor, TabCompleter {
             return true;
         }
 
-        String sub = args.length == 0 ? "auto" : args[0].toLowerCase(Locale.ROOT);
+        if (args.length == 0) {
+            if (sender instanceof Player player) {
+                KConvertGui.openMain(plugin, player);
+            } else {
+                plugin.runConversion(sender, "all", false, false);
+            }
+            return true;
+        }
+
+        String sub = args[0].toLowerCase(Locale.ROOT);
         switch (sub) {
+            case "gui", "settings", "ui" -> {
+                if (sender instanceof Player player) {
+                    KConvertGui.openMain(plugin, player);
+                } else {
+                    sender.sendMessage(Component.text("[KaizerConverter] The settings UI is for in-game players. Use /kconvert auto or edit config.yml.", NamedTextColor.YELLOW));
+                }
+            }
+            case "anim", "anims", "animation", "animations" -> {
+                if (sender instanceof Player player) {
+                    KConvertGui.openAnimationNamespaces(plugin, player);
+                } else {
+                    sender.sendMessage(Component.text("[KaizerConverter] Use j2b.disabled-animation-namespaces in config.yml from console.", NamedTextColor.YELLOW));
+                }
+            }
             case "auto", "run" -> plugin.runConversion(sender, "all", false, false);
             case "j2b" -> plugin.runConversion(sender, "j2b", false, false);
             case "dialogue", "dialogues" -> plugin.runConversion(sender, "dialogues", false, false);
@@ -57,7 +82,9 @@ public final class ConvertCommand implements CommandExecutor, TabCompleter {
             }
             default -> {
                 sender.sendMessage(Component.text("KaizerConverter Commands:", NamedTextColor.AQUA));
-                sender.sendMessage(Component.text("  /kconvert            - Auto-scan & convert all changed packs/plugins", NamedTextColor.GRAY));
+                sender.sendMessage(Component.text("  /kconvert            - Open converter Settings UI (auto-run from console)", NamedTextColor.GRAY));
+                sender.sendMessage(Component.text("  /kconvert anim       - Open per-namespace Animation Settings UI", NamedTextColor.GRAY));
+                sender.sendMessage(Component.text("  /kconvert run        - Auto-scan & convert all changed packs/plugins immediately", NamedTextColor.GRAY));
                 sender.sendMessage(Component.text("  /kconvert confirm    - Confirm overwriting existing converted packs (auto-backups old files)", NamedTextColor.GRAY));
                 sender.sendMessage(Component.text("  /kconvert j2b        - Convert J2B + BetterModel + Geyser mappings", NamedTextColor.GRAY));
                 sender.sendMessage(Component.text("  /kconvert dialogues  - Convert LuxDialogues -> KaizerCore + Bedrock", NamedTextColor.GRAY));
@@ -129,7 +156,7 @@ public final class ConvertCommand implements CommandExecutor, TabCompleter {
                                                @NotNull String alias, @NotNull String[] args) {
         if (!sender.hasPermission("kaizerconverter.admin")) return List.of();
         if (args.length == 1) {
-            return List.of("auto", "confirm", "j2b", "dialogues", "hud", "icons", "status", "force", "backups", "restore", "reload").stream()
+            return List.of("gui", "settings", "anim", "animations", "run", "auto", "confirm", "j2b", "dialogues", "hud", "icons", "status", "force", "backups", "restore", "reload").stream()
                     .filter(s -> s.startsWith(args[0].toLowerCase(Locale.ROOT))).toList();
         }
         if (args.length == 2 && "force".equalsIgnoreCase(args[0])) {

@@ -78,6 +78,11 @@ public final class KaizerConverterPlugin extends JavaPlugin {
         this.delivery = new DeliveryManager(this, pluginsDir);
         this.delivery.start();
         this.backupManager = new BackupManager(pluginsDir, data, outputDir);
+        int startupMaxBackups = Math.max(1, getConfig().getInt("backup.max-backups", 2));
+        int pruned = this.backupManager.pruneOldBackups(startupMaxBackups);
+        if (pruned > 0) {
+            getLogger().info("Auto-pruned " + pruned + " old backup(s) (keeping latest " + startupMaxBackups + ").");
+        }
 
         ConvertCommand cmd = new ConvertCommand(this);
         PluginCommand pc = getCommand("kconvert");
@@ -197,6 +202,7 @@ public final class KaizerConverterPlugin extends JavaPlugin {
 
         sender.sendMessage(Component.text("[KaizerConverter] Scanning server packs & plugins...", NamedTextColor.AQUA));
         int iconSize = getConfig().getInt("icon-size", ConfigUpgrade.DEFAULT_ICON_SIZE);
+        J2BPackBuilder.J2BOptions j2bOpts = readJ2BOptions();
         boolean doJ2b = getConfig().getBoolean("modules.j2b", true)
                 && ("all".equals(moduleFilter) || "j2b".equals(moduleFilter));
         boolean doModels = getConfig().getBoolean("modules.models", true)
@@ -209,7 +215,7 @@ public final class KaizerConverterPlugin extends JavaPlugin {
 
         boolean requireConfirm = !confirmed && getConfig().getBoolean("backup.require-confirm-overwrite", true);
         int confirmTimeoutSec = Math.max(10, getConfig().getInt("backup.confirm-timeout-seconds", 60));
-        int maxBackups = Math.max(1, getConfig().getInt("backup.max-backups", 5));
+        int maxBackups = Math.max(1, getConfig().getInt("backup.max-backups", 2));
         boolean autoCleanStale = getConfig().getBoolean("backup.auto-clean-stale", true);
 
         // Inspect live server ItemStacks safely on the main/global thread before launching async conversion
@@ -236,7 +242,8 @@ public final class KaizerConverterPlugin extends JavaPlugin {
                 // The icon size is part of both hashes, so changing icon-size rebuilds without /kconvert force
                 String j2bHash = scan.moduleHashes().getOrDefault("j2b", "")
                         + "|" + (doModels ? scan.moduleHashes().getOrDefault("models", "") : "")
-                        + "|icon" + iconSize;
+                        + "|icon" + iconSize
+                        + "|opts:" + j2bOpts.cacheKey();
                 String iconsHash = iconsHash(scan, iconSize);
                 boolean willRunJ2b = doJ2b && (scan.hasResourcePacks() || scan.hasModels())
                         && (force || !hashCache.isUpToDate("j2b", j2bHash, outputDir.resolve("kaizerj2b.mcpack")));
@@ -302,7 +309,7 @@ public final class KaizerConverterPlugin extends JavaPlugin {
                         }
                         try (PackAssetSource source = new PackAssetSource()) {
                             source.addDetected(scan.resourcePacks());
-                            J2BPackBuilder builder = new J2BPackBuilder(source, iconSize);
+                            J2BPackBuilder builder = new J2BPackBuilder(source, iconSize, j2bOpts);
                             int ver = packVersionCounter.getAndIncrement();
                             Path kcDir = pluginsDir.resolve("KaizerCore");
                             j2bSum = builder.build(
@@ -535,8 +542,78 @@ public final class KaizerConverterPlugin extends JavaPlugin {
         return scan.moduleHashes().get("icons") + "|icon" + iconSize;
     }
 
-    int iconSize() {
+    public int iconSize() {
         return getConfig().getInt("icon-size", ConfigUpgrade.DEFAULT_ICON_SIZE);
+    }
+
+    public J2BPackBuilder.J2BOptions readJ2BOptions() {
+        var cfg = getConfig();
+        java.util.Set<String> disabledNs = new java.util.LinkedHashSet<>();
+        for (String s : cfg.getStringList("j2b.disabled-animation-namespaces")) {
+            if (s != null && !s.isBlank()) {
+                disabledNs.add(s.trim().toLowerCase(Locale.ROOT));
+            }
+        }
+        return new J2BPackBuilder.J2BOptions(
+                cfg.getBoolean("j2b.animated-textures", true),
+                java.util.Collections.unmodifiableSet(disabledNs),
+                cfg.getBoolean("j2b.armor-elytra", true),
+                cfg.getBoolean("j2b.custom-blocks", true),
+                cfg.getBoolean("j2b.bitmap-fonts", true),
+                cfg.getBoolean("j2b.custom-sounds", true),
+                cfg.getBoolean("j2b.more-rows-chests", true),
+                cfg.getBoolean("j2b.bedrock-hex", true),
+                cfg.getBoolean("j2b.hide-back-cosmetics-fp", true),
+                cfg.getBoolean("j2b.custom-tooltips", true)
+        );
+    }
+
+    public record NamespaceAnimInfo(String namespace, int animatedCount) {}
+
+    /** Scans all detected resource packs (and configured disabled entries) for namespaces & animated texture counts. */
+    public List<NamespaceAnimInfo> scanPackNamespaces(SourceScanner.ScanResult scan) {
+        Map<String, Integer> animCounts = new java.util.TreeMap<>();
+        if (scan != null && scan.hasResourcePacks()) {
+            try (PackAssetSource source = new PackAssetSource()) {
+                source.addDetected(scan.resourcePacks());
+                collectNamespaces(source, animCounts);
+            } catch (Exception ignored) {}
+        }
+        for (String ns : getConfig().getStringList("j2b.disabled-animation-namespaces")) {
+            if (ns != null && !ns.isBlank()) {
+                animCounts.putIfAbsent(ns.trim().toLowerCase(Locale.ROOT), 0);
+            }
+        }
+        List<NamespaceAnimInfo> list = new ArrayList<>();
+        for (Map.Entry<String, Integer> e : animCounts.entrySet()) {
+            list.add(new NamespaceAnimInfo(e.getKey(), e.getValue()));
+        }
+        list.sort((a, b) -> {
+            int ha = a.animatedCount() > 0 ? 0 : 1;
+            int hb = b.animatedCount() > 0 ? 0 : 1;
+            if (ha != hb) return Integer.compare(ha, hb);
+            int cmpCount = Integer.compare(b.animatedCount(), a.animatedCount());
+            return cmpCount != 0 ? cmpCount : a.namespace().compareTo(b.namespace());
+        });
+        return list;
+    }
+
+    public static void collectNamespaces(PackAssetSource source, Map<String, Integer> outAnimCounts) {
+        if (source == null || outAnimCounts == null) return;
+        for (String p : source.listAll("assets/")) {
+            if (!p.startsWith("assets/")) continue;
+            String rest = p.substring(7);
+            int slash = rest.indexOf('/');
+            if (slash <= 0) continue;
+            String ns = rest.substring(0, slash).toLowerCase(Locale.ROOT);
+            String sub = rest.substring(slash + 1);
+            if (sub.startsWith("textures/") || sub.startsWith("models/") || sub.startsWith("items/")) {
+                outAnimCounts.putIfAbsent(ns, 0);
+                if (sub.startsWith("textures/") && sub.endsWith(".png.mcmeta")) {
+                    outAnimCounts.merge(ns, 1, Integer::sum);
+                }
+            }
+        }
     }
 
     /**

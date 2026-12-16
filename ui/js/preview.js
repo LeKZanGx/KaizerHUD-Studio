@@ -949,7 +949,10 @@ document.addEventListener("mouseup", () => PreviewDrag.end());
     const ctx = cv.getContext("2d", { willReadFrequently: true });
     ctx.drawImage(img, 0, 0);
     try {
-      c = { d: ctx.getImageData(0, 0, cv.width, cv.height).data, w: cv.width, h: cv.height };
+      const d = ctx.getImageData(0, 0, cv.width, cv.height).data;
+      let empty = true;
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 16) { empty = false; break; }
+      c = { d, w: cv.width, h: cv.height, empty };
     } catch (err) {
       c = { d: null };
     }
@@ -963,7 +966,8 @@ document.addEventListener("mouseup", () => PreviewDrag.end());
     if (x < r.left || x >= r.right || y < r.top || y >= r.bottom) return 0;
     if (!img.complete || !img.naturalWidth) return 255;
     const c = pixels(img);
-    if (!c.d) return 255;
+    // a picture with nothing visible (an empty animation frame) must still be pickable
+    if (!c.d || c.empty) return 255;
     let px, py;
     if (getComputedStyle(img).objectFit === "contain") {
       const s = Math.min(r.width / c.w, r.height / c.h);
@@ -979,6 +983,8 @@ document.addEventListener("mouseup", () => PreviewDrag.end());
 
   function solidAt(div, x, y) {
     if (SOLID.some((c) => div.classList.contains(c))) return true;
+    // the selected element can be dragged from anywhere in its box
+    if (App.selectedIds && App.selectedIds.includes(Number(div.dataset.id))) return true;
     const imgs = div.querySelectorAll("img");
     if (!imgs.length) return true;
     return Array.from(imgs).some((img) => alphaAt(img, x, y) > 16);
@@ -1026,6 +1032,15 @@ document.addEventListener("mouseup", () => PreviewDrag.end());
     if (!container) return;
     container.addEventListener("mousedown", redirect, true);
     container.addEventListener("click", redirect, true);
+    // double-click a picture or a bar: edit it in Pixel Studio
+    container.addEventListener("dblclick", (e) => {
+      const div = e.target.closest && e.target.closest(".preview-element[data-id]");
+      if (!div || !window.HudPixel) return;
+      const el = App.elements.find((x) => x.id === Number(div.dataset.id));
+      if (!el || !el.imageData || (el.type !== "image" && el.type !== "bar")) return;
+      e.preventDefault();
+      HudPixel.edit(el.id);
+    });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", install);
   else install();

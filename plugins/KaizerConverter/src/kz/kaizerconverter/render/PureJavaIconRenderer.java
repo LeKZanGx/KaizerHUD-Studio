@@ -3,6 +3,7 @@ package kz.kaizerconverter.render;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import kz.kaizerconverter.j2b.CompactPngEncoder;
 import kz.kaizerconverter.j2b.VanillaBlockTemplates;
 import kz.kaizerconverter.pack.PackAssetSource;
 
@@ -11,7 +12,6 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -37,9 +37,7 @@ public final class PureJavaIconRenderer {
 
     public record RenderResult(BufferedImage image, boolean is3D, String modelRef) {
         public byte[] toPngBytes() throws IOException {
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            ImageIO.write(image, "PNG", bos);
-            return bos.toByteArray();
+            return CompactPngEncoder.encode(image);
         }
     }
 

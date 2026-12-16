@@ -18,7 +18,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -27,6 +30,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.zip.CRC32;
+import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -58,15 +63,61 @@ public final class J2BPackBuilder {
             Path blockMappingsPath
     ) {}
 
+    /** Per-run Bedrock J2B conversion toggles configured in {@code config.yml} or {@code /kconvert}. */
+    public record J2BOptions(
+            boolean animatedTextures,
+            Set<String> disabledAnimationNamespaces,
+            boolean armorElytra,
+            boolean customBlocks,
+            boolean bitmapFonts,
+            boolean customSounds,
+            boolean moreRowsChests,
+            boolean bedrockHex,
+            boolean hideBackCosmeticsFp,
+            boolean customTooltips
+    ) {
+        public static final J2BOptions DEFAULTS = new J2BOptions(
+                true, Set.of(), true, true, true, true, true, true, true, true);
+
+        public boolean allowAnimForNamespace(String ns) {
+            if (!animatedTextures) return false;
+            if (ns == null || ns.isEmpty() || disabledAnimationNamespaces == null || disabledAnimationNamespaces.isEmpty()) {
+                return true;
+            }
+            return !disabledAnimationNamespaces.contains(ns.toLowerCase(Locale.ROOT));
+        }
+
+        public String cacheKey() {
+            List<String> sorted = new ArrayList<>(disabledAnimationNamespaces == null ? Set.of() : disabledAnimationNamespaces);
+            Collections.sort(sorted);
+            return (animatedTextures ? "1" : "0")
+                    + (armorElytra ? "1" : "0")
+                    + (customBlocks ? "1" : "0")
+                    + (bitmapFonts ? "1" : "0")
+                    + (customSounds ? "1" : "0")
+                    + (moreRowsChests ? "1" : "0")
+                    + (bedrockHex ? "1" : "0")
+                    + (hideBackCosmeticsFp ? "1" : "0")
+                    + (customTooltips ? "1" : "0")
+                    + "|noanim:" + String.join(",", sorted);
+        }
+    }
+
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     private static final Gson COMPACT = new GsonBuilder().disableHtmlEscaping().create();
 
     private final PackAssetSource assets;
     private final int iconSize;
+    private final J2BOptions options;
 
     public J2BPackBuilder(PackAssetSource assets, int iconSize) {
+        this(assets, iconSize, J2BOptions.DEFAULTS);
+    }
+
+    public J2BPackBuilder(PackAssetSource assets, int iconSize, J2BOptions options) {
         this.assets = assets;
         this.iconSize = iconSize;
+        this.options = options != null ? options : J2BOptions.DEFAULTS;
     }
 
     public BuildSummary build(
@@ -110,11 +161,16 @@ public final class J2BPackBuilder {
         Map<String, String> iconManifestCmds = new LinkedHashMap<>();
 
         int items2D = 0, items3D = 0, armors = 0, elytras = 0, blocks = 0, tooltips = 0, sounds = 0;
-        int stitchCounter = 0;
+        int[] stitchSeq = {0};
+        int[] animSeq = {0};
 
-        // Track already-processed models/ids to avoid duplicates + weapon lists for player.animation_controllers.json
+        // Track already-processed models/ids & content-hash dedup caches
         Set<String> seenBedrockIds = new LinkedHashSet<>();
         Set<String> writtenAnimRcs = new LinkedHashSet<>();
+        Map<String, String> ziconByHash = new HashMap<>();
+        Map<String, String> zmodelByHash = new HashMap<>();
+        Map<String, String> geoByHash = new HashMap<>();
+        Map<String, String> animByBody = new HashMap<>();
         List<String> bowIds = new ArrayList<>();
         List<String> crossbowIds = new ArrayList<>();
         List<String> shieldIds = new ArrayList<>();
@@ -158,15 +214,15 @@ public final class J2BPackBuilder {
 
             String primaryModelRef = extractPrimaryModelRef(modelDef);
             boolean is3D = rendered.get().is3D();
-            String iconTexPath = "textures/zicons/" + kzId;
-            zipFiles.put(iconTexPath + ".png", rendered.get().toPngBytes());
+            String iconTexPath = registerDedupPng(
+                    "textures/zicons/" + kzId, rendered.get().toPngBytes(), ziconByHash, zipFiles);
             itemTextureAtlas.put(kzId, iconTexPath);
             iconManifestModels.put(itemId, iconTexPath);
 
             // Handle Elytra specially (BedrockElytraBridge keeps worn chestplate as vanilla minecraft:elytra for real flight,
             // while we STILL emit the minecraft:elytra Geyser v2 item mapping below so custom icons render in /ce, chests & inventory!)
             boolean isElytra = (live != null && live.isElytra()) || "minecraft:elytra".equals(baseItem);
-            if (isElytra) {
+            if (options.armorElytra() && isElytra) {
                 elytras++;
                 int eid = elytras;
                 JsonObject eObj = new JsonObject();
@@ -187,24 +243,27 @@ public final class J2BPackBuilder {
                 if (is3D && primaryModelRef != null) {
                     ResolvedModelData rmd = resolveModelData(primaryModelRef);
                     if (rmd != null && rmd.elements != null) {
-                        TextureStitcher.StitchedAtlas atlas = stitchModelTextures(rmd.textures, true);
-                        String texBase = "textures/zmodels/s_ely_" + eid;
-                        if (atlas.isAnimated()) {
-                            for (int f = 0; f < atlas.frameCount(); f++) {
-                                zipFiles.put(texBase + "_f" + f + ".png", atlas.framePngBytes(f));
-                            }
-                            eObj.addProperty("frames", atlas.frameCount());
-                            eObj.addProperty("_texBase", texBase);
+                        boolean allowAnim = options.allowAnimForNamespace(PackAssetSource.splitId(itemId)[0])
+                                && options.allowAnimForNamespace(PackAssetSource.splitId(primaryModelRef)[0]);
+                        TextureStitcher.StitchedAtlas atlas = stitchModelTextures(rmd.textures, rmd.elements, allowAnim);
+                        List<String> texFrames = registerAtlasFrames(
+                                atlas, "textures/zmodels/s_ely_", new int[]{eid - 1}, zmodelByHash, zipFiles);
+                        if (texFrames.size() > 1) {
+                            JsonArray tf = new JsonArray();
+                            for (String fp : texFrames) tf.add(fp);
+                            eObj.addProperty("frames", texFrames.size());
+                            eObj.add("_texFrames", tf);
+                            eObj.addProperty("_texBase", texFrames.get(0));
                             eObj.addProperty("_fps", Math.max(1.0, Math.min(20.0, 20.0 / atlas.frametimeTicks())));
                         } else {
-                            zipFiles.put(texBase + ".png", atlas.toPngBytes());
-                            eObj.addProperty("_tex", texBase);
+                            eObj.addProperty("_tex", texFrames.get(0));
                         }
-                        String geoId = "geometry.kaizer_j2b.ew_" + kzId;
-                        BedrockGeometryBuilder.BuiltGeometry bg = BedrockGeometryBuilder.buildElytraGeometry(
-                                geoId, rmd.elements, rmd.textures, atlas, rmd.display);
-                        zipFiles.put("models/entity/ew_" + kzId + ".geo.json",
-                                COMPACT.toJson(bg.geometryJson()).getBytes(StandardCharsets.UTF_8));
+                        String geoId = registerItemGeometry(
+                                "geometry.kaizer_j2b.ew_" + kzId,
+                                "models/entity/ew_" + kzId + ".geo.json",
+                                BedrockGeometryBuilder.buildElytraGeometry(
+                                        "geometry.kaizer_j2b.ew_" + kzId, rmd.elements, rmd.textures, atlas, rmd.display),
+                                geoByHash, zipFiles);
                         eObj.addProperty("_geo", geoId);
                     }
                 } else if (live != null && live.equipmentAsset() != null) {
@@ -215,13 +274,13 @@ public final class J2BPackBuilder {
 
             // Handle Custom Armor attachable
             boolean mappedArmor = false;
-            if (!isElytra && live != null && live.isArmor() && live.equipmentAsset() != null) {
+            if (options.armorElytra() && !isElytra && live != null && live.isArmor() && live.equipmentAsset() != null) {
                 String layer = "legs".equals(live.equipSlot()) ? "humanoid_leggings" : "humanoid";
                 String armorTex = copyEquipmentTexture(live.equipmentAsset(), layer, zipFiles);
                 if (armorTex != null) {
                     JsonObject att = AttachableBuilder.armorAttachable(bedrockId, live.equipSlot(), armorTex);
                     zipFiles.put("attachables/" + kzId + ".attachable.json",
-                            GSON.toJson(att).getBytes(StandardCharsets.UTF_8));
+                            COMPACT.toJson(att).getBytes(StandardCharsets.UTF_8));
                     armors++;
                     mappedArmor = true;
                 }
@@ -240,70 +299,57 @@ public final class J2BPackBuilder {
             if (!isElytra && !mappedArmor && is3D && primaryModelRef != null) {
                 ResolvedModelData rmd = resolveModelData(primaryModelRef);
                 if (rmd != null && rmd.elements != null && !rmd.elements.isEmpty()) {
-                    TextureStitcher.StitchedAtlas atlas = stitchModelTextures(rmd.textures, true);
-                    String texBase = "textures/zmodels/s_" + (++stitchCounter);
+                    boolean allowAnim = options.allowAnimForNamespace(PackAssetSource.splitId(itemId)[0])
+                            && options.allowAnimForNamespace(PackAssetSource.splitId(primaryModelRef)[0]);
+                    TextureStitcher.StitchedAtlas atlas = stitchModelTextures(rmd.textures, rmd.elements, allowAnim);
+                    List<String> texFrames = registerAtlasFrames(
+                            atlas, "textures/zmodels/s_", stitchSeq, zmodelByHash, zipFiles);
                     String rcId = "controller.render.kaizer_j2b_item_default";
-                    if (atlas.isAnimated()) {
-                        for (int f = 0; f < atlas.frameCount(); f++) {
-                            zipFiles.put(texBase + "_f" + f + ".png", atlas.framePngBytes(f));
-                        }
-                        String afKey = "kaizer_j2b_af_" + atlas.frameCount() + "_" + atlas.frametimeTicks();
+                    if (texFrames.size() > 1) {
+                        String afKey = "kaizer_j2b_af_" + texFrames.size() + "_" + atlas.frametimeTicks();
                         rcId = "controller.render." + afKey;
                         if (writtenAnimRcs.add(afKey)) {
                             zipFiles.put("render_controllers/" + afKey + ".render_controllers.json",
                                     COMPACT.toJson(AttachableBuilder.animatedItemRenderController(
-                                            rcId, atlas.frameCount(), atlas.frametimeTicks())).getBytes(StandardCharsets.UTF_8));
+                                            rcId, texFrames.size(), atlas.frametimeTicks())).getBytes(StandardCharsets.UTF_8));
                         }
-                    } else {
-                        zipFiles.put(texBase + ".png", atlas.toPngBytes());
                     }
 
-                    String geoId = "geometry.kaizer_j2b." + kzId;
-                    BedrockGeometryBuilder.BuiltGeometry bg = BedrockGeometryBuilder.buildItemGeometry(
-                            geoId, rmd.elements, rmd.textures, atlas, rmd.display);
-                    zipFiles.put("models/entity/" + kzId + ".geo.json",
-                            COMPACT.toJson(bg.geometryJson()).getBytes(StandardCharsets.UTF_8));
+                    String geoId = registerItemGeometry(
+                            "geometry.kaizer_j2b." + kzId,
+                            "models/entity/" + kzId + ".geo.json",
+                            BedrockGeometryBuilder.buildItemGeometry(
+                                    "geometry.kaizer_j2b." + kzId, rmd.elements, rmd.textures, atlas, rmd.display),
+                            geoByHash, zipFiles);
 
-                    String tpM = "animation.kaizer_j2b.tp_m_" + kzId;
-                    String tpO = "animation.kaizer_j2b.tp_o_" + kzId;
-                    String tpH = "animation.kaizer_j2b.tp_h_" + kzId;
-                    String fpM = "animation.kaizer_j2b.fp_m_" + kzId;
-                    boolean hideFpOff = isBackCosmetic(itemId, rmd.display);
+                    boolean hideFpOff = options.hideBackCosmeticsFp() && isBackCosmetic(itemId, rmd.display);
                     boolean isFurniture = isFurnitureItem(itemId, baseItem, hideFpOff);
-                    String fpO = hideFpOff ? "animation.kaizer_j2b.disable" : ("animation.kaizer_j2b.fp_o_" + kzId);
-                    allItemAnims.add(tpM, AttachableBuilder.buildDisplayAnimation("tp_m", isFurniture ? null : rmd.display));
-                    allItemAnims.add(tpO, AttachableBuilder.buildDisplayAnimation("tp_o", rmd.display));
-                    allItemAnims.add(tpH, AttachableBuilder.buildDisplayAnimation("tp_h", rmd.display));
-                    allItemAnims.add(fpM, AttachableBuilder.buildDisplayAnimation("fp_m", rmd.display));
-                    if (!hideFpOff) {
-                        allItemAnims.add(fpO, AttachableBuilder.buildDisplayAnimation("fp_o", rmd.display));
-                    }
+                    String tpM = registerDisplayAnim("tp_m", AttachableBuilder.buildDisplayAnimation("tp_m", isFurniture ? null : rmd.display), allItemAnims, animByBody, animSeq);
+                    String tpO = registerDisplayAnim("tp_o", AttachableBuilder.buildDisplayAnimation("tp_o", rmd.display), allItemAnims, animByBody, animSeq);
+                    String tpH = registerDisplayAnim("tp_h", AttachableBuilder.buildDisplayAnimation("tp_h", rmd.display), allItemAnims, animByBody, animSeq);
+                    String fpM = registerDisplayAnim("fp_m", AttachableBuilder.buildDisplayAnimation("fp_m", rmd.display), allItemAnims, animByBody, animSeq);
+                    String fpO = hideFpOff
+                            ? "animation.kaizer_j2b.disable"
+                            : registerDisplayAnim("fp_o", AttachableBuilder.buildDisplayAnimation("fp_o", rmd.display), allItemAnims, animByBody, animSeq);
 
                     String fpBp = null, tpTrM = null, tpTrO = null, fpTr = null;
                     String tpSpM = null, tpSpO = null, fpSp = null;
                     if (isBow) {
-                        fpBp = "animation.kaizer_j2b.fp_bp_" + kzId;
-                        allItemAnims.add(fpBp, AttachableBuilder.buildDisplayAnimation("fp_bp", rmd.display));
+                        fpBp = registerDisplayAnim("fp_bp", AttachableBuilder.buildDisplayAnimation("fp_bp", rmd.display), allItemAnims, animByBody, animSeq);
                     } else if (isTrident) {
-                        tpTrM = "animation.kaizer_j2b.tp_tr_m_" + kzId;
-                        tpTrO = "animation.kaizer_j2b.tp_tr_o_" + kzId;
-                        fpTr = "animation.kaizer_j2b.fp_tr_" + kzId;
-                        allItemAnims.add(tpTrM, AttachableBuilder.buildDisplayAnimation("tp_tr_m", rmd.display));
-                        allItemAnims.add(tpTrO, AttachableBuilder.buildDisplayAnimation("tp_tr_o", rmd.display));
-                        allItemAnims.add(fpTr, AttachableBuilder.buildDisplayAnimation("fp_tr", rmd.display));
+                        tpTrM = registerDisplayAnim("tp_tr_m", AttachableBuilder.buildDisplayAnimation("tp_tr_m", rmd.display), allItemAnims, animByBody, animSeq);
+                        tpTrO = registerDisplayAnim("tp_tr_o", AttachableBuilder.buildDisplayAnimation("tp_tr_o", rmd.display), allItemAnims, animByBody, animSeq);
+                        fpTr = registerDisplayAnim("fp_tr", AttachableBuilder.buildDisplayAnimation("fp_tr", rmd.display), allItemAnims, animByBody, animSeq);
                     } else if (isSpear) {
-                        tpSpM = "animation.kaizer_j2b.tp_sp_m_" + kzId;
-                        tpSpO = "animation.kaizer_j2b.tp_sp_o_" + kzId;
-                        fpSp = "animation.kaizer_j2b.fp_sp_" + kzId;
-                        allItemAnims.add(tpSpM, AttachableBuilder.buildDisplayAnimation("tp_sp_m", rmd.display));
-                        allItemAnims.add(tpSpO, AttachableBuilder.buildDisplayAnimation("tp_sp_o", rmd.display));
-                        allItemAnims.add(fpSp, AttachableBuilder.buildDisplayAnimation("fp_sp", rmd.display));
+                        tpSpM = registerDisplayAnim("tp_sp_m", AttachableBuilder.buildDisplayAnimation("tp_sp_m", rmd.display), allItemAnims, animByBody, animSeq);
+                        tpSpO = registerDisplayAnim("tp_sp_o", AttachableBuilder.buildDisplayAnimation("tp_sp_o", rmd.display), allItemAnims, animByBody, animSeq);
+                        fpSp = registerDisplayAnim("fp_sp", AttachableBuilder.buildDisplayAnimation("fp_sp", rmd.display), allItemAnims, animByBody, animSeq);
                         mapped3DSpear = true;
                         spear3DIds.add(bedrockId);
                     }
 
                     JsonObject att = AttachableBuilder.item3DAttachable(
-                            bedrockId, geoId, texBase, atlas.frameCount(), rcId,
+                            bedrockId, geoId, texFrames, rcId,
                             tpM, tpO, tpH, fpM, fpO, fpBp, tpTrM, tpTrO, fpTr,
                             tpSpM, tpSpO, fpSp);
                     zipFiles.put("attachables/" + kzId + ".attachable.json",
@@ -376,8 +422,10 @@ public final class J2BPackBuilder {
         // 2A. 1.21.4+ assets/minecraft/items/*.json (merge ALL layers so both root MMOItems AND ia_overlay_* ItemsAdder are included!)
         for (String itemId : assets.listClientItemIds()) {
             String[] nsKey = PackAssetSource.splitId(itemId);
-            if (!"minecraft".equals(nsKey[0]) || nsKey[1].startsWith("destroy_stage")) continue;
-            String baseItem = "minecraft:" + nsKey[1];
+            if (!"minecraft".equals(nsKey[0])) continue;
+            String normStem = normalizeVanillaItemStem(nsKey[1]);
+            if (normStem == null) continue;
+            String baseItem = "minecraft:" + normStem;
             Map<Integer, String> cmdModels = cmdItemsByBase.computeIfAbsent(baseItem, k -> new LinkedHashMap<>());
             Map<Integer, String> cmdGuiIcons = cmdGuiIconsByBase.computeIfAbsent(baseItem, k -> new LinkedHashMap<>());
             for (JsonObject layerObj : assets.readAllJsonLayers("assets/minecraft/items/" + nsKey[1] + ".json")) {
@@ -397,7 +445,9 @@ public final class J2BPackBuilder {
             if (!p.endsWith(".json")) continue;
             String matKey = p.substring("assets/minecraft/models/item/".length(), p.length() - 5);
             if (matKey.contains("/")) continue;
-            String baseItem = "minecraft:" + matKey;
+            String normStem = normalizeVanillaItemStem(matKey);
+            if (normStem == null) continue;
+            String baseItem = "minecraft:" + normStem;
             Optional<JsonObject> opt = assets.readJson(p);
             if (opt.isEmpty()) continue;
             JsonObject obj = opt.get();
@@ -463,8 +513,8 @@ public final class J2BPackBuilder {
                     continue;
                 }
                 cmdExported++;
-                String iconTexPath = "textures/zicons/" + kzId;
-                zipFiles.put(iconTexPath + ".png", rendered.get().toPngBytes());
+                String iconTexPath = registerDedupPng(
+                        "textures/zicons/" + kzId, rendered.get().toPngBytes(), ziconByHash, zipFiles);
                 itemTextureAtlas.put(kzId, iconTexPath);
                 iconManifestCmds.put(baseItem + "|" + cmd, iconTexPath);
 
@@ -482,7 +532,7 @@ public final class J2BPackBuilder {
                 boolean mapped2DSpear = false;
                 boolean mapped3DSpear = false;
 
-                if (isElytra) {
+                if (options.armorElytra() && isElytra) {
                     elytras++;
                     int eid = elytras;
                     JsonObject eObj = new JsonObject();
@@ -502,24 +552,26 @@ public final class J2BPackBuilder {
                     if (is3D) {
                         ResolvedModelData rmd = resolveModelData(targetModel);
                         if (rmd != null && rmd.elements != null) {
-                            TextureStitcher.StitchedAtlas atlas = stitchModelTextures(rmd.textures, true);
-                            String texBase = "textures/zmodels/s_ely_" + eid;
-                            if (atlas.isAnimated()) {
-                                for (int f = 0; f < atlas.frameCount(); f++) {
-                                    zipFiles.put(texBase + "_f" + f + ".png", atlas.framePngBytes(f));
-                                }
-                                eObj.addProperty("frames", atlas.frameCount());
-                                eObj.addProperty("_texBase", texBase);
+                            boolean allowAnim = options.allowAnimForNamespace(PackAssetSource.splitId(targetModel)[0]);
+                            TextureStitcher.StitchedAtlas atlas = stitchModelTextures(rmd.textures, rmd.elements, allowAnim);
+                            List<String> texFrames = registerAtlasFrames(
+                                    atlas, "textures/zmodels/s_ely_", new int[]{eid - 1}, zmodelByHash, zipFiles);
+                            if (texFrames.size() > 1) {
+                                JsonArray tf = new JsonArray();
+                                for (String fp : texFrames) tf.add(fp);
+                                eObj.addProperty("frames", texFrames.size());
+                                eObj.add("_texFrames", tf);
+                                eObj.addProperty("_texBase", texFrames.get(0));
                                 eObj.addProperty("_fps", Math.max(1.0, Math.min(20.0, 20.0 / atlas.frametimeTicks())));
                             } else {
-                                zipFiles.put(texBase + ".png", atlas.toPngBytes());
-                                eObj.addProperty("_tex", texBase);
+                                eObj.addProperty("_tex", texFrames.get(0));
                             }
-                            String geoId = "geometry.kaizer_j2b.ew_" + kzId;
-                            BedrockGeometryBuilder.BuiltGeometry bg = BedrockGeometryBuilder.buildElytraGeometry(
-                                    geoId, rmd.elements, rmd.textures, atlas, rmd.display);
-                            zipFiles.put("models/entity/ew_" + kzId + ".geo.json",
-                                    COMPACT.toJson(bg.geometryJson()).getBytes(StandardCharsets.UTF_8));
+                            String geoId = registerItemGeometry(
+                                    "geometry.kaizer_j2b.ew_" + kzId,
+                                    "models/entity/ew_" + kzId + ".geo.json",
+                                    BedrockGeometryBuilder.buildElytraGeometry(
+                                            "geometry.kaizer_j2b.ew_" + kzId, rmd.elements, rmd.textures, atlas, rmd.display),
+                                    geoByHash, zipFiles);
                             eObj.addProperty("_geo", geoId);
                         }
                     } else if (live != null && live.equipmentAsset() != null) {
@@ -530,7 +582,7 @@ public final class J2BPackBuilder {
 
                 // Handle Custom Armor attachable (1.21.4+ equipment/*.json OR ItemsAdder armors_rendering leather-shader!)
                 String resolvedEquipSlot = (live != null && live.equipSlot() != null) ? live.equipSlot() : slotFromBaseMaterial(baseItem);
-                if (!isElytra && resolvedEquipSlot != null) {
+                if (options.armorElytra() && !isElytra && resolvedEquipSlot != null) {
                     String armorTex = null;
                     if (live != null && live.equipmentAsset() != null) {
                         String layer = "legs".equals(resolvedEquipSlot) ? "humanoid_leggings" : "humanoid";
@@ -545,7 +597,7 @@ public final class J2BPackBuilder {
                     if (armorTex != null) {
                         JsonObject att = AttachableBuilder.armorAttachable(bedrockId, resolvedEquipSlot, armorTex);
                         zipFiles.put("attachables/" + kzId + ".attachable.json",
-                                GSON.toJson(att).getBytes(StandardCharsets.UTF_8));
+                                COMPACT.toJson(att).getBytes(StandardCharsets.UTF_8));
                         armors++;
                         mappedArmor = true;
                     }
@@ -554,65 +606,54 @@ public final class J2BPackBuilder {
                 if (!isElytra && !mappedArmor && is3D) {
                     ResolvedModelData rmd = resolveModelData(targetModel);
                     if (rmd != null && rmd.elements != null && !rmd.elements.isEmpty()) {
-                        TextureStitcher.StitchedAtlas atlas = stitchModelTextures(rmd.textures, true);
-                        String texBase = "textures/zmodels/s_" + (++stitchCounter);
+                        boolean allowAnim = options.allowAnimForNamespace(PackAssetSource.splitId(targetModel)[0]);
+                        TextureStitcher.StitchedAtlas atlas = stitchModelTextures(rmd.textures, rmd.elements, allowAnim);
+                        List<String> texFrames = registerAtlasFrames(
+                                atlas, "textures/zmodels/s_", stitchSeq, zmodelByHash, zipFiles);
                         String rcId = "controller.render.kaizer_j2b_item_default";
-                        if (atlas.isAnimated()) {
-                            for (int f = 0; f < atlas.frameCount(); f++) {
-                                zipFiles.put(texBase + "_f" + f + ".png", atlas.framePngBytes(f));
-                            }
-                            String afKey = "kaizer_j2b_af_" + atlas.frameCount() + "_" + atlas.frametimeTicks();
+                        if (texFrames.size() > 1) {
+                            String afKey = "kaizer_j2b_af_" + texFrames.size() + "_" + atlas.frametimeTicks();
                             rcId = "controller.render." + afKey;
                             if (writtenAnimRcs.add(afKey)) {
                                 zipFiles.put("render_controllers/" + afKey + ".render_controllers.json",
                                         COMPACT.toJson(AttachableBuilder.animatedItemRenderController(
-                                                rcId, atlas.frameCount(), atlas.frametimeTicks())).getBytes(StandardCharsets.UTF_8));
+                                                rcId, texFrames.size(), atlas.frametimeTicks())).getBytes(StandardCharsets.UTF_8));
                             }
-                        } else {
-                            zipFiles.put(texBase + ".png", atlas.toPngBytes());
                         }
-                        String geoId = "geometry.kaizer_j2b." + kzId;
-                        BedrockGeometryBuilder.BuiltGeometry bg = BedrockGeometryBuilder.buildItemGeometry(
-                                geoId, rmd.elements, rmd.textures, atlas, rmd.display);
-                        zipFiles.put("models/entity/" + kzId + ".geo.json",
-                                COMPACT.toJson(bg.geometryJson()).getBytes(StandardCharsets.UTF_8));
+                        String geoId = registerItemGeometry(
+                                "geometry.kaizer_j2b." + kzId,
+                                "models/entity/" + kzId + ".geo.json",
+                                BedrockGeometryBuilder.buildItemGeometry(
+                                        "geometry.kaizer_j2b." + kzId, rmd.elements, rmd.textures, atlas, rmd.display),
+                                geoByHash, zipFiles);
 
-                        String tpM = "animation.kaizer_j2b.tp_m_" + kzId;
-                        String tpO = "animation.kaizer_j2b.tp_o_" + kzId;
-                        String tpH = "animation.kaizer_j2b.tp_h_" + kzId;
-                        String fpM = "animation.kaizer_j2b.fp_m_" + kzId;
-                        boolean hideFpOff = isBackCosmetic(targetModel, rmd.display);
+                        boolean hideFpOff = options.hideBackCosmeticsFp() && isBackCosmetic(targetModel, rmd.display);
                         boolean isFurn = isFurnitureItem(targetModel, baseItem, hideFpOff);
-                        String fpO = hideFpOff ? "animation.kaizer_j2b.disable" : ("animation.kaizer_j2b.fp_o_" + kzId);
-                        allItemAnims.add(tpM, AttachableBuilder.buildDisplayAnimation("tp_m", isFurn ? null : rmd.display));
-                        allItemAnims.add(tpO, AttachableBuilder.buildDisplayAnimation("tp_o", rmd.display));
-                        allItemAnims.add(tpH, AttachableBuilder.buildDisplayAnimation("tp_h", rmd.display));
-                        allItemAnims.add(fpM, AttachableBuilder.buildDisplayAnimation("fp_m", rmd.display));
-                        if (!hideFpOff) allItemAnims.add(fpO, AttachableBuilder.buildDisplayAnimation("fp_o", rmd.display));
+                        String tpM = registerDisplayAnim("tp_m", AttachableBuilder.buildDisplayAnimation("tp_m", isFurn ? null : rmd.display), allItemAnims, animByBody, animSeq);
+                        String tpO = registerDisplayAnim("tp_o", AttachableBuilder.buildDisplayAnimation("tp_o", rmd.display), allItemAnims, animByBody, animSeq);
+                        String tpH = registerDisplayAnim("tp_h", AttachableBuilder.buildDisplayAnimation("tp_h", rmd.display), allItemAnims, animByBody, animSeq);
+                        String fpM = registerDisplayAnim("fp_m", AttachableBuilder.buildDisplayAnimation("fp_m", rmd.display), allItemAnims, animByBody, animSeq);
+                        String fpO = hideFpOff
+                                ? "animation.kaizer_j2b.disable"
+                                : registerDisplayAnim("fp_o", AttachableBuilder.buildDisplayAnimation("fp_o", rmd.display), allItemAnims, animByBody, animSeq);
 
-                        String fpBp = isBow ? ("animation.kaizer_j2b.fp_bp_" + kzId) : null;
-                        if (fpBp != null) allItemAnims.add(fpBp, AttachableBuilder.buildDisplayAnimation("fp_bp", rmd.display));
-                        String tpTrM = isTrident ? ("animation.kaizer_j2b.tp_tr_m_" + kzId) : null;
-                        String tpTrO = isTrident ? ("animation.kaizer_j2b.tp_tr_o_" + kzId) : null;
-                        String fpTr = isTrident ? ("animation.kaizer_j2b.fp_tr_" + kzId) : null;
-                        if (tpTrM != null) {
-                            allItemAnims.add(tpTrM, AttachableBuilder.buildDisplayAnimation("tp_tr_m", rmd.display));
-                            allItemAnims.add(tpTrO, AttachableBuilder.buildDisplayAnimation("tp_tr_o", rmd.display));
-                            allItemAnims.add(fpTr, AttachableBuilder.buildDisplayAnimation("fp_tr", rmd.display));
+                        String fpBp = isBow ? registerDisplayAnim("fp_bp", AttachableBuilder.buildDisplayAnimation("fp_bp", rmd.display), allItemAnims, animByBody, animSeq) : null;
+                        String tpTrM = null, tpTrO = null, fpTr = null;
+                        if (isTrident) {
+                            tpTrM = registerDisplayAnim("tp_tr_m", AttachableBuilder.buildDisplayAnimation("tp_tr_m", rmd.display), allItemAnims, animByBody, animSeq);
+                            tpTrO = registerDisplayAnim("tp_tr_o", AttachableBuilder.buildDisplayAnimation("tp_tr_o", rmd.display), allItemAnims, animByBody, animSeq);
+                            fpTr = registerDisplayAnim("fp_tr", AttachableBuilder.buildDisplayAnimation("fp_tr", rmd.display), allItemAnims, animByBody, animSeq);
                         }
                         String tpSpM = null, tpSpO = null, fpSp = null;
                         if (isSpear) {
-                            tpSpM = "animation.kaizer_j2b.tp_sp_m_" + kzId;
-                            tpSpO = "animation.kaizer_j2b.tp_sp_o_" + kzId;
-                            fpSp = "animation.kaizer_j2b.fp_sp_" + kzId;
-                            allItemAnims.add(tpSpM, AttachableBuilder.buildDisplayAnimation("tp_sp_m", rmd.display));
-                            allItemAnims.add(tpSpO, AttachableBuilder.buildDisplayAnimation("tp_sp_o", rmd.display));
-                            allItemAnims.add(fpSp, AttachableBuilder.buildDisplayAnimation("fp_sp", rmd.display));
+                            tpSpM = registerDisplayAnim("tp_sp_m", AttachableBuilder.buildDisplayAnimation("tp_sp_m", rmd.display), allItemAnims, animByBody, animSeq);
+                            tpSpO = registerDisplayAnim("tp_sp_o", AttachableBuilder.buildDisplayAnimation("tp_sp_o", rmd.display), allItemAnims, animByBody, animSeq);
+                            fpSp = registerDisplayAnim("fp_sp", AttachableBuilder.buildDisplayAnimation("fp_sp", rmd.display), allItemAnims, animByBody, animSeq);
                             mapped3DSpear = true;
                             spear3DIds.add(bedrockId);
                         }
                         JsonObject att = AttachableBuilder.item3DAttachable(
-                                bedrockId, geoId, texBase, atlas.frameCount(), rcId,
+                                bedrockId, geoId, texFrames, rcId,
                                 tpM, tpO, tpH, fpM, fpO, fpBp, tpTrM, tpTrO, fpTr,
                                 tpSpM, tpSpO, fpSp);
                         zipFiles.put("attachables/" + kzId + ".attachable.json",
@@ -687,7 +728,7 @@ public final class J2BPackBuilder {
         }
 
         // ──────────────── 3. ELYTRA ATTACHABLE + RENDER CONTROLLER + MANIFEST ────────────────
-        if (!elytrasArr.isEmpty()) {
+        if (options.armorElytra() && !elytrasArr.isEmpty()) {
             zipFiles.put("attachables/elytra.json",
                     COMPACT.toJson(buildElytraAttachable(elytrasArr)).getBytes(StandardCharsets.UTF_8));
             zipFiles.put("render_controllers/kaizer_elytra.render_controllers.json",
@@ -701,29 +742,36 @@ public final class J2BPackBuilder {
                 o.remove("_geo");
                 o.remove("_tex");
                 o.remove("_texBase");
+                o.remove("_texFrames");
                 o.remove("_fps");
                 o.remove("_iconTex");
                 cleanArr.add(o);
             }
             elyManifest.add("elytras", cleanArr);
-            zipFiles.put("kaizer_elytras.json", GSON.toJson(elyManifest).getBytes(StandardCharsets.UTF_8));
+            zipFiles.put("kaizer_elytras.json", COMPACT.toJson(elyManifest).getBytes(StandardCharsets.UTF_8));
         }
 
         // ──────────────── 4. CUSTOM BLOCKS (assets/minecraft/blockstates/*.json) ────────────────
-        blocks = convertCustomBlocks(geyserBlocks, terrainTextureAtlas, zipFiles, report);
+        blocks = options.customBlocks() ? convertCustomBlocks(geyserBlocks, terrainTextureAtlas, zipFiles, report) : 0;
 
         // ──────────────── 5. CUSTOM TOOLTIPS + ELYTRA ARMOR ICONS (kaizer_tooltips.json + ui/ui_common.json) ────────────────
-        tooltips = TooltipConverter.convert(assets, elytrasArr, zipFiles, report);
+        tooltips = options.customTooltips() ? TooltipConverter.convert(assets, elytrasArr, zipFiles, report) : 0;
 
         // ──────────────── 5B. AUTO-ALIGNED CHEST GUIs (ui/chest_screen.json from fonts + plugins/ YAMLs) ────────────────
-        ChestGuiConverter.convert(assets, pluginsDir, zipFiles, report);
+        if (options.moreRowsChests()) {
+            ChestGuiConverter.convert(assets, pluginsDir, zipFiles, report);
+        }
 
         // ──────────────── 5C. CUSTOM EMOJI / ICON FONTS + BEDROCKHEX V2 RGB GRADIENT SHEETS ────────────────
-        EmojiFontConverter.convert(assets, zipFiles, report);
-        BedrockHexGenerator.generate(assets, zipFiles, kaizerCoreDir, report);
+        if (options.bitmapFonts()) {
+            EmojiFontConverter.convert(assets, zipFiles, report);
+        }
+        if (options.bedrockHex()) {
+            BedrockHexGenerator.generate(assets, zipFiles, kaizerCoreDir, report);
+        }
 
         // ──────────────── 6. CUSTOM SOUNDS & MERGED LANG ────────────────
-        sounds = convertSounds(zipFiles);
+        sounds = options.customSounds() ? convertSounds(zipFiles) : 0;
         convertMergedLang(zipFiles);
 
         // ──────────────── 7. BETTERMODEL / MODELENGINE (.bbmodel -> 1-Entity Bedrock) ────────────────
@@ -748,10 +796,10 @@ public final class J2BPackBuilder {
         }
 
         zipFiles.put("textures/item_texture.json",
-                GSON.toJson(buildItemTextureJson(itemTextureAtlas)).getBytes(StandardCharsets.UTF_8));
+                COMPACT.toJson(buildItemTextureJson(itemTextureAtlas)).getBytes(StandardCharsets.UTF_8));
         if (!terrainTextureAtlas.isEmpty()) {
             zipFiles.put("textures/terrain_texture.json",
-                    GSON.toJson(buildTerrainTextureJson(terrainTextureAtlas)).getBytes(StandardCharsets.UTF_8));
+                    COMPACT.toJson(buildTerrainTextureJson(terrainTextureAtlas)).getBytes(StandardCharsets.UTF_8));
         }
 
         JsonObject iconMan = new JsonObject();
@@ -763,15 +811,26 @@ public final class J2BPackBuilder {
         iconMan.add("item_models", im);
         iconMan.add("custom_model_data", cm);
         // Must not contain "manifest.json": older Geyser builds treat any entry matching it as the pack manifest.
-        zipFiles.put("kaizer_icon_index.json",GSON.toJson(iconMan).getBytes(StandardCharsets.UTF_8));
+        zipFiles.put("kaizer_icon_index.json", COMPACT.toJson(iconMan).getBytes(StandardCharsets.UTF_8));
         zipFiles.put("manifest.json", buildManifest(patchVersion).getBytes(StandardCharsets.UTF_8));
 
         // Write unified kaizerj2b.mcpack atomically
         Path tmpPack = mcpackPath.resolveSibling(mcpackPath.getFileName() + ".tmp");
         try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(tmpPack))) {
+            zos.setLevel(Deflater.DEFAULT_COMPRESSION);
             for (Map.Entry<String, byte[]> e : zipFiles.entrySet()) {
-                zos.putNextEntry(new ZipEntry(e.getKey()));
-                zos.write(e.getValue());
+                byte[] data = e.getValue();
+                ZipEntry ze = new ZipEntry(e.getKey());
+                if (isPrecompressedAsset(e.getKey())) {
+                    ze.setMethod(ZipEntry.STORED);
+                    ze.setSize(data.length);
+                    ze.setCompressedSize(data.length);
+                    CRC32 crc = new CRC32();
+                    crc.update(data);
+                    ze.setCrc(crc.getValue());
+                }
+                zos.putNextEntry(ze);
+                zos.write(data);
                 zos.closeEntry();
             }
         }
@@ -1264,9 +1323,7 @@ public final class J2BPackBuilder {
         if (!zipFiles.containsKey("textures/entity/kaizer_empty.png")) {
             try {
                 BufferedImage empty = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
-                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
-                javax.imageio.ImageIO.write(empty, "PNG", bos);
-                zipFiles.put("textures/entity/kaizer_empty.png", bos.toByteArray());
+                zipFiles.put("textures/entity/kaizer_empty.png", CompactPngEncoder.encode(empty));
             } catch (IOException ignored) {}
         }
     }
@@ -1347,7 +1404,7 @@ public final class J2BPackBuilder {
             JsonObject root = new JsonObject();
             root.addProperty("format_version", "1.14.0");
             root.add("sound_definitions", soundDefs);
-            zipFiles.put("sounds/sound_definitions.json", GSON.toJson(root).getBytes(StandardCharsets.UTF_8));
+            zipFiles.put("sounds/sound_definitions.json", COMPACT.toJson(root).getBytes(StandardCharsets.UTF_8));
         }
         return count;
     }
@@ -1410,20 +1467,178 @@ public final class J2BPackBuilder {
     }
 
     private TextureStitcher.StitchedAtlas stitchModelTextures(Map<String, String> textures) {
-        return stitchModelTextures(textures, false);
+        return stitchModelTextures(textures, null, false);
     }
 
     private TextureStitcher.StitchedAtlas stitchModelTextures(Map<String, String> textures, boolean keepAnimFrames) {
+        return stitchModelTextures(textures, null, keepAnimFrames);
+    }
+
+    private TextureStitcher.StitchedAtlas stitchModelTextures(
+            Map<String, String> textures, JsonArray elements, boolean keepAnimFrames) {
+        Set<String> usedRefs = new LinkedHashSet<>();
+        if (elements != null && !elements.isEmpty()) {
+            for (JsonElement el : elements) {
+                if (!el.isJsonObject()) continue;
+                JsonObject faces = el.getAsJsonObject().getAsJsonObject("faces");
+                if (faces == null) continue;
+                for (Map.Entry<String, JsonElement> fe : faces.entrySet()) {
+                    if (!fe.getValue().isJsonObject()) continue;
+                    JsonObject face = fe.getValue().getAsJsonObject();
+                    if (!face.has("texture") || !face.get("texture").isJsonPrimitive()) continue;
+                    String resolved = BedrockGeometryBuilder.resolveTex(textures, face.get("texture").getAsString());
+                    if (resolved != null) usedRefs.add(resolved);
+                }
+            }
+        }
+        if (usedRefs.isEmpty()) {
+            for (String k : textures.keySet()) {
+                String ref = BedrockGeometryBuilder.resolveTex(textures, "#" + k);
+                if (ref != null) usedRefs.add(ref);
+            }
+        }
+
         TextureStitcher stitcher = new TextureStitcher();
-        for (String k : textures.keySet()) {
-            String ref = BedrockGeometryBuilder.resolveTex(textures, "#" + k);
-            if (ref == null) continue;
+        for (String ref : usedRefs) {
             BufferedImage img = assets.readTexture(ref);
             if (img == null) continue;
+            String texNs = PackAssetSource.splitId(ref)[0];
+            if (!keepAnimFrames || !options.allowAnimForNamespace(texNs)) {
+                int w = img.getWidth();
+                int h = img.getHeight();
+                if (w > 0 && h > w && (h % w == 0)) {
+                    img = img.getSubimage(0, 0, w, w);
+                }
+            }
             int frametime = readFrametimeTicks(ref);
             stitcher.add(ref, img, frametime);
         }
         return stitcher.stitch(keepAnimFrames);
+    }
+
+    private static boolean isPrecompressedAsset(String entryName) {
+        String lo = entryName.toLowerCase(Locale.ROOT);
+        return lo.endsWith(".png") || lo.endsWith(".ogg") || lo.endsWith(".jpg")
+                || lo.endsWith(".jpeg") || lo.endsWith(".fsb");
+    }
+
+    private static String sha256Hex(byte[] data) {
+        try {
+            byte[] dig = MessageDigest.getInstance("SHA-256").digest(data);
+            char[] hex = new char[dig.length * 2];
+            char[] digits = "0123456789abcdef".toCharArray();
+            for (int i = 0; i < dig.length; i++) {
+                int v = dig[i] & 0xFF;
+                hex[i * 2] = digits[v >>> 4];
+                hex[i * 2 + 1] = digits[v & 0x0F];
+            }
+            return new String(hex);
+        } catch (Exception e) {
+            return Integer.toHexString(java.util.Arrays.hashCode(data));
+        }
+    }
+
+    private static String registerDedupPng(
+            String preferredBasePath, byte[] pngBytes,
+            Map<String, String> byHash, Map<String, byte[]> zipFiles
+    ) {
+        String h = sha256Hex(pngBytes);
+        String existing = byHash.get(h);
+        if (existing != null) return existing;
+        byHash.put(h, preferredBasePath);
+        zipFiles.put(preferredBasePath + ".png", pngBytes);
+        return preferredBasePath;
+    }
+
+    private static List<String> registerAtlasFrames(
+            TextureStitcher.StitchedAtlas atlas,
+            String basePrefix,
+            int[] seqCounter,
+            Map<String, String> byHash,
+            Map<String, byte[]> zipFiles
+    ) throws IOException {
+        if (!atlas.isAnimated()) {
+            byte[] png = atlas.toPngBytes();
+            String h = sha256Hex(png);
+            String existing = byHash.get(h);
+            if (existing != null) return List.of(existing);
+            String path = basePrefix + (++seqCounter[0]);
+            byHash.put(h, path);
+            zipFiles.put(path + ".png", png);
+            return List.of(path);
+        }
+
+        int n = atlas.frameCount();
+        List<String> framePaths = new ArrayList<>(n);
+        int localSeq = -1;
+        for (int f = 0; f < n; f++) {
+            byte[] png = atlas.framePngBytes(f);
+            String h = sha256Hex(png);
+            String path = byHash.get(h);
+            if (path == null) {
+                if (localSeq < 0) localSeq = ++seqCounter[0];
+                path = basePrefix + localSeq + "_f" + f;
+                byHash.put(h, path);
+                zipFiles.put(path + ".png", png);
+            }
+            framePaths.add(path);
+        }
+        String first = framePaths.get(0);
+        boolean allSame = true;
+        for (int i = 1; i < framePaths.size(); i++) {
+            if (!first.equals(framePaths.get(i))) { allSame = false; break; }
+        }
+        return allSame ? List.of(first) : framePaths;
+    }
+
+    private static String registerItemGeometry(
+            String preferredGeoId,
+            String preferredFileName,
+            BedrockGeometryBuilder.BuiltGeometry bg,
+            Map<String, String> geoByHash,
+            Map<String, byte[]> zipFiles
+    ) {
+        JsonObject root = bg.geometryJson();
+        JsonObject desc = null;
+        if (root.has("minecraft:geometry") && root.get("minecraft:geometry").isJsonArray()) {
+            JsonArray arr = root.getAsJsonArray("minecraft:geometry");
+            if (!arr.isEmpty() && arr.get(0).isJsonObject()) {
+                JsonObject g = arr.get(0).getAsJsonObject();
+                if (g.has("description") && g.get("description").isJsonObject()) {
+                    desc = g.getAsJsonObject("description");
+                }
+            }
+        }
+        if (desc == null) {
+            zipFiles.put(preferredFileName, COMPACT.toJson(root).getBytes(StandardCharsets.UTF_8));
+            return preferredGeoId;
+        }
+        String origId = getStr(desc, "identifier", preferredGeoId);
+        desc.addProperty("identifier", "__KZ_GEO__");
+        String hash = sha256Hex(COMPACT.toJson(root).getBytes(StandardCharsets.UTF_8));
+        desc.addProperty("identifier", origId);
+
+        String existingId = geoByHash.get(hash);
+        if (existingId != null) return existingId;
+
+        geoByHash.put(hash, preferredGeoId);
+        zipFiles.put(preferredFileName, COMPACT.toJson(root).getBytes(StandardCharsets.UTF_8));
+        return preferredGeoId;
+    }
+
+    private static String registerDisplayAnim(
+            String prefix,
+            JsonObject animObj,
+            JsonObject allItemAnims,
+            Map<String, String> animByBody,
+            int[] animSeq
+    ) {
+        String body = COMPACT.toJson(animObj);
+        return animByBody.computeIfAbsent(body, k -> {
+            String id = "animation.kaizer_j2b." + prefix + "_" + (++animSeq[0]);
+            allItemAnims.add(id, animObj);
+            return id;
+        });
     }
 
     private int readFrametimeTicks(String texRef) {
@@ -1493,7 +1708,18 @@ public final class J2BPackBuilder {
         for (JsonElement el : elytrasArr) {
             JsonObject o = el.getAsJsonObject();
             int id = o.get("id").getAsInt();
-            if (o.has("_texBase") && o.has("frames")) {
+            if (o.has("_texFrames") && o.get("_texFrames").isJsonArray()) {
+                JsonArray tf = o.getAsJsonArray("_texFrames");
+                int frames = Math.max(1, tf.size());
+                double fps = o.has("_fps") ? o.get("_fps").getAsDouble() : 10.0;
+                texs.addProperty("e" + id, tf.get(0).getAsString());
+                for (int f = 1; f < frames; f++) {
+                    texs.addProperty("e" + id + "_" + f, tf.get(f).getAsString());
+                }
+                pre.add("v.kz_et = (v.kz_e == " + id + ") ? (" + extraTexCursor
+                        + " + math.mod(math.floor(q.life_time * " + fps + "), " + frames + ")) : v.kz_et;");
+                extraTexCursor += frames;
+            } else if (o.has("_texBase") && o.has("frames")) {
                 String base = o.get("_texBase").getAsString();
                 int frames = Math.max(1, o.get("frames").getAsInt());
                 double fps = o.has("_fps") ? o.get("_fps").getAsDouble() : 10.0;
@@ -1554,7 +1780,7 @@ public final class J2BPackBuilder {
         for (JsonElement el : elytrasArr) {
             JsonObject o = el.getAsJsonObject();
             int id = o.get("id").getAsInt();
-            boolean hasTex = o.has("_texBase") || o.has("_tex");
+            boolean hasTex = o.has("_texFrames") || o.has("_texBase") || o.has("_tex");
             skins.add(hasTex ? ("Texture.e" + id) : "Texture.default");
             geos.add(o.has("_geo") ? ("Geometry.e" + id) : "Geometry.default");
         }
@@ -1562,8 +1788,10 @@ public final class J2BPackBuilder {
         for (JsonElement el : elytrasArr) {
             JsonObject o = el.getAsJsonObject();
             int id = o.get("id").getAsInt();
-            if (o.has("_texBase") && o.has("frames")) {
-                int frames = Math.max(1, o.get("frames").getAsInt());
+            int frames = o.has("_texFrames") && o.get("_texFrames").isJsonArray()
+                    ? o.getAsJsonArray("_texFrames").size()
+                    : ((o.has("_texBase") && o.has("frames")) ? Math.max(1, o.get("frames").getAsInt()) : 0);
+            if (frames > 0) {
                 skins.add("Texture.e" + id);
                 for (int f = 1; f < frames; f++) {
                     skins.add("Texture.e" + id + "_" + f);
@@ -1939,7 +2167,7 @@ public final class J2BPackBuilder {
         mod.add("version", verArray(1, 0, Math.max(1, patchVersion)));
         mods.add(mod);
         root.add("modules", mods);
-        return GSON.toJson(root);
+        return COMPACT.toJson(root);
     }
 
     private static JsonArray verArray(int a, int b, int c) {
@@ -1950,6 +2178,42 @@ public final class J2BPackBuilder {
 
     private static String getStr(JsonObject o, String key, String def) {
         return (o != null && o.has(key) && o.get(key).isJsonPrimitive()) ? o.get(key).getAsString() : def;
+    }
+
+    /**
+     * Normalizes vanilla sub-model stems (e.g. {@code spyglass_in_hand}, {@code shield_blocking})
+     * to their real Java item ID stem, or returns {@code null} for non-item templates/helpers so
+     * Geyser never logs unknown Java item warnings.
+     */
+    private static String normalizeVanillaItemStem(String stem) {
+        if (stem == null || stem.isEmpty()) return null;
+        String lo = stem.toLowerCase(Locale.ROOT);
+        if ("generated".equals(lo) || "handheld".equals(lo)
+                || "handheld_rod".equals(lo) || "handheld_mace".equals(lo)
+                || lo.startsWith("template_") || lo.startsWith("destroy_stage")
+                || lo.endsWith("_open_back") || lo.endsWith("_open_front")) {
+            return null;
+        }
+        return switch (lo) {
+            case "spyglass_in_hand" -> "spyglass";
+            case "trident_in_hand", "trident_throwing" -> "trident";
+            case "shield_blocking" -> "shield";
+            case "fishing_rod_cast" -> "fishing_rod";
+            case "broken_elytra" -> "elytra";
+            case "tooting_goat_horn" -> "goat_horn";
+            default -> {
+                if (lo.startsWith("bow_pulling_")) yield "bow";
+                if (lo.startsWith("crossbow_pulling_")
+                        || "crossbow_arrow".equals(lo)
+                        || "crossbow_firework".equals(lo)
+                        || "crossbow_standby".equals(lo)) yield "crossbow";
+                if (lo.startsWith("brush_brushing_")) yield "brush";
+                if (lo.endsWith("_in_hand") && lo.length() > "_in_hand".length()) {
+                    yield lo.substring(0, lo.length() - "_in_hand".length());
+                }
+                yield lo;
+            }
+        };
     }
 
     /**

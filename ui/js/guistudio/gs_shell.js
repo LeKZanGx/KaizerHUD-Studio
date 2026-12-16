@@ -746,6 +746,7 @@
         'deselect': () => { E.selected = null; E.propsMode = null; E.renderAll(); },
         'add-image': () => E.add('image'),       // Panel: a ready-made frame
         'add-picture': () => E.add('picture'),   // a picture file
+        'add-pixel': () => E.addPixel(),         // draw one in Pixel Studio
         'add-button': () => E.add('button'),
         'add-text': () => E.add('text'),
         'add-head': () => E.add('player_head'),
@@ -909,6 +910,7 @@
             if (arrows[k] && E.selected) { e.preventDefault(); E.nudge(...arrows[k]); return; }
             const single = { i: 'add-image', b: 'add-button', t: 'add-text', h: 'add-head', l: 'add-model', k: 'add-item', s: 'add-shape', o: 'add-icon', g: 'grid', p: 'preview', m: 'templates' };
             if (k.toLowerCase() === 'i' && e.shiftKey && !e.altKey) { e.preventDefault(); run('add-picture'); return; }
+            if (k.toLowerCase() === 'p' && e.shiftKey && !e.altKey) { e.preventDefault(); run('add-pixel'); return; }
             if (single[k.toLowerCase()] && !e.altKey) { e.preventDefault(); run(single[k.toLowerCase()]); }
         });
     }

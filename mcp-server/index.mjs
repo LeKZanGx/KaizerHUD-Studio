@@ -13,6 +13,7 @@ import {
   generateUiKit,
   importImageFile,
 } from './art_engine.mjs';
+import * as Pixel from './pixel_engine.mjs';
 import {
   auditGuiMenu,
   compactGuiAudit,
@@ -375,6 +376,146 @@ const TOOLS = [
         attach_to: { type: 'object' },
       },
       required: ['file_path'],
+    },
+  },
+
+  // ── 2b. Pixel Studio for AI (pixel_*): layered pixel art, the same picture model as the app's Pixel Studio ──
+  {
+    name: 'pixel_canvas',
+    description: 'Pixel Studio for AI: make and manage pixel-art canvases (layers x frames, the same picture model as the app\'s Pixel Studio, up to 512x512, 16 layers, 32 frames). Works with the app closed. action "create": a blank w x h, a starter ("bar_fill", "bar_track", "heart", "gem", "icon_frame", "crosshair", "panel", "button", "slot"; colour from starter_color), or an existing picture to touch up: from { data_url | file_path (PNG) | hud_element_id | gui_image_id | gui_element_id + menu_id | dlg_texture (dialogueBg, portraitFrame, avatar, nameplate, answerBg) , project_id }. Pictures drawn in Pixel Studio before come back with their layers. "list", "get" (zoomed preview image + layers, frames, colours), "duplicate", "delete", "rename", "resize" (w, h, anchor), "scale" (factor 2 or 0.5). Then draw with pixel_draw, check with pixel_review, put it in with pixel_place.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['create', 'list', 'get', 'duplicate', 'delete', 'rename', 'resize', 'scale'] },
+        canvas_id: { type: 'string', description: 'For every action except create and list' },
+        name: { type: 'string', description: 'Picture name (becomes the texture / image name)' },
+        w: { type: 'number', description: 'Width in pixels 1..512 (create / resize)' },
+        h: { type: 'number', description: 'Height in pixels 1..512 (create / resize)' },
+        fps: { type: 'number', description: 'Animation speed 1..30 (default 8)' },
+        background: { type: 'string', description: 'create: optional solid background layer (#RRGGBB[AA])' },
+        starter: { type: 'string', enum: ['bar_fill', 'bar_track', 'heart', 'gem', 'icon_frame', 'crosshair', 'panel', 'button', 'slot'] },
+        starter_color: { type: 'string', description: 'Main colour of the starter (#RRGGBB)' },
+        from: { type: 'object', description: '{ data_url } | { file_path } | { hud_element_id, project_id? } | { gui_image_id, project_id? } | { gui_element_id, menu_id, project_id? } | { dlg_texture, project_id? }' },
+        anchor: { type: 'string', enum: ['top_left', 'top', 'top_right', 'left', 'center', 'right', 'bottom_left', 'bottom', 'bottom_right'], description: 'resize: where the old picture stays (default top_left)' },
+        factor: { type: 'number', enum: [2, 0.5], description: 'scale: nearest-neighbour x2 or x0.5' },
+        preview: { type: 'boolean', description: 'Return a zoomed preview image (default true for create/get)' },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'pixel_draw',
+    description: `Draw on a pixel canvas with a list of operations, in order (one call can draw a whole sprite). Returns a zoomed preview image so you can see the result.
+Every op may set: layer (index from the bottom, or name; default top layer), frame (default 0), color, color2 (#RRGGBB[AA]), size (brush 1..8), round (round brush), mirror_x / mirror_y (symmetry), pattern: "dither" (checkerboard of color and color2). A layer with lock: true keeps its see-through pixels (paint only on what is drawn). An active selection limits drawing.
+Ops:
+- pixels {points:[[x,y]...]} · pencil {points: path, pixel_perfect (default true for size 1: no doubled corners)} · line {from:[x,y], to:[x,y], clean: true = equal pixel steps 1:1/1:2/1:3}
+- rect {x,y,w,h, filled, radius} · ellipse {x,y,w,h | cx,cy,r, filled} · fill {x,y, contiguous (default true)}
+- gradient {from, to, color -> color2, mode: steps|dither|smooth, steps 2..12, only_drawn} · text {x,y,text, scale 1..4, bold, outline (in color2)} (built-in 3x5 pixel font)
+- grid {x,y, rows:["..ab.."], palette:{a:"#hex", ".": null}, scale} (ASCII stamp) · paste {canvas_id, x, y} (another canvas)
+- erase {points | x,y,w,h | nothing = whole layer} · shade {points | x,y,w,h, amount -0.5..0.5}
+- outline {color | selective: true = darker shade of each edge colour, corners} · bevel {light, dark} (light from top left) · shadow {dx, dy, color}
+- replace {from, to} · adjust {hue, saturation, brightness, contrast} · symmetric {axis: x (left->right) | y}
+- flip {axis x|y} (selection, or whole picture) · rotate {dir: cw|ccw} · offset {dx, dy} (wraps: check tile seams)
+- select {mode: rect (x,y,w,h) | color (x,y) | drawn | all | none | invert, add}
+Pixel-art tips: few colours per object (a ramp from pixel_palette), 1 px dark or selective outline for small HUD icons, light from the top left, no half see-through edge pixels.`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        canvas_id: { type: 'string' },
+        ops: { type: 'array', items: { type: 'object' }, description: 'Operations, applied in order' },
+        layer: { description: 'Default layer for ops without one (index or name)' },
+        frame: { type: 'number', description: 'Default frame for ops without one' },
+        preview: { type: 'boolean', description: 'Return a preview image (default true)' },
+        preview_size: { type: 'number', description: 'Preview size in px, 32..512 (default 256)' },
+      },
+      required: ['canvas_id', 'ops'],
+    },
+  },
+  {
+    name: 'pixel_layers',
+    description: 'Layers and animation frames of a pixel canvas. Layer actions: add (name, above), duplicate, delete, rename (name), visible (value), opacity (value 0..100), lock (value: paint only on drawn pixels), move (to), merge_down, flatten. Frame actions: frame_add (empty, after frame), frame_copy (copy of frame), frame_delete, frame_move (to), fps (value 1..30). A picture with 2+ frames becomes an animation in HUD / GUI.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        canvas_id: { type: 'string' },
+        action: { type: 'string', enum: ['add', 'duplicate', 'delete', 'rename', 'visible', 'opacity', 'lock', 'move', 'merge_down', 'flatten', 'frame_add', 'frame_copy', 'frame_delete', 'frame_move', 'fps'] },
+        layer: { description: 'Layer index (0 = bottom) or name' },
+        above: { description: 'add: put the new layer above this one' },
+        frame: { type: 'number' },
+        name: { type: 'string' },
+        value: { description: 'visible / lock: boolean; opacity: 0..100; fps: 1..30' },
+        to: { type: 'number', description: 'move / frame_move: new index' },
+      },
+      required: ['canvas_id', 'action'],
+    },
+  },
+  {
+    name: 'pixel_palette',
+    description: 'Colours for pixel art. action "ramp": a hue-shifted ramp from one base colour (shadows lean to blue, highlights to yellow, like a pixel artist would shade). "presets": the Pixel Studio palettes (studio, greys, warm, cool). "analyze": the colours a canvas uses with counts. "starters": the ready pictures pixel_canvas can start from.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['ramp', 'presets', 'analyze', 'starters'] },
+        base: { type: 'string', description: 'ramp: base colour #RRGGBB' },
+        count: { type: 'number', description: 'ramp: 3..9 shades (default 7)' },
+        hue_shift: { type: 'boolean', description: 'ramp: shift hue in shadows and highlights (default true)' },
+        canvas_id: { type: 'string', description: 'analyze' },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'pixel_review',
+    description: 'Check a pixel canvas against pixel-art principles before placing it: colour count for its size, near-duplicate shades (noise), half see-through pixels (dirty edges in Minecraft), lone pixels, doubled corners in 1 px lines (jaggies), missing outline on small icons, odd x even icon size. Returns a score, findings with fixes, and a preview image.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        canvas_id: { type: 'string' },
+        purpose: { type: 'string', enum: ['icon', 'bar', 'panel', 'sprite'], description: 'What it is for (default icon)' },
+      },
+      required: ['canvas_id'],
+    },
+  },
+  {
+    name: 'pixel_place',
+    description: 'Put pixel canvases into a project, live in the open app or offline on disk. Layers are kept, so the user can open the picture in Pixel Studio (double-click / Edit Pixels) and keep drawing. Targets: hud_image (new Image; 2+ frames = animation), hud_bar (new Status Bar, cut into 16 fill steps), hud_element (replace the picture of element_id: image or bar), gui_image (new picture element on menu_id; frames = animation; without menu_id only the image is added and its image_id returned), gui_element (replace the picture of element_id on menu_id), dlg_texture (slot: dialogueBg | portraitFrame | avatar | nameplate | answerBg). Several canvas_ids are placed one after another (staggered).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        canvas_id: { type: 'string' },
+        canvas_ids: { type: 'array', items: { type: 'string' } },
+        target: { type: 'string', enum: ['hud_image', 'hud_bar', 'hud_element', 'gui_image', 'gui_element', 'dlg_texture'] },
+        project_id: { type: 'string', description: 'Needed when the app is closed or shows another workspace' },
+        name: { type: 'string' },
+        element_id: { description: 'hud_element / gui_element' },
+        menu_id: { type: 'string', description: 'gui_image / gui_element' },
+        slot: { type: 'string', enum: ['dialogueBg', 'portraitFrame', 'avatar', 'nameplate', 'answerBg'] },
+        offset: { type: 'array', items: { type: 'number' }, description: 'HUD [x, y] from the anchor' },
+        anchor_from: { type: 'string', description: 'HUD anchor (default top_left)' },
+        group: { type: 'string', description: 'HUD group' },
+        layer: { type: 'number', description: 'HUD draw layer (default 100 image, 101 bar)' },
+        size: { type: 'array', items: { type: 'number' }, description: 'HUD size on screen [w, h] (default the picture size)' },
+        x: { type: 'number' },
+        y: { type: 'number' },
+        bar_direction: { type: 'string', enum: ['left', 'right', 'center', 'top', 'bottom'], description: 'hud_bar: which way it fills (default left)' },
+        bar_type: { type: 'string', enum: ['hp', 'food', 'armor', 'air', 'custom'], description: 'hud_bar (default hp)' },
+        bar_papi: { type: 'string', description: 'custom bar: value placeholder, e.g. %mmocore_mana%' },
+        bar_max: { type: 'string', description: 'custom bar: max placeholder or number' },
+      },
+      required: ['target'],
+    },
+  },
+  {
+    name: 'pixel_studio',
+    description: 'The app\'s own Pixel Studio window (needs KaizerHUD Studio open). action "open": show canvases there as tabs so the user can keep drawing with every tool; the user\'s Save adds them to the open HUD / GUI (or the dialogue slots named by the canvases). action "read": copy the pictures open in the user\'s Pixel Studio into pixel canvases, to look at or continue what the user drew.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['open', 'read'] },
+        canvas_ids: { type: 'array', items: { type: 'string' } },
+        title: { type: 'string' },
+      },
+      required: ['action'],
     },
   },
 
@@ -1057,7 +1198,13 @@ Pro Design Non-Negotiables (apply to every menu & HUD):
 - Tactile Polish: assign both normal + hoverImage (or hoverScale: 1.05 + hoverSound) on interactive buttons, and add a subtle menu entrance motion (gui_set_animation).
 - Architecture: shared PAPI visibility -> one group (gui_group); lists/grids -> one grouped row + repeat {count, cols, dx, dy} with {i}; daily limits -> cooldown:24h@key / limit:3/day@key + {cooldown:key}; every page needs a clear exit (close / back / open:<menu>).
 - HUD Safe Zones (480x270): keep x=140..340, y=220..270 clear for vanilla hotbar/EXP (unless replacing widgets.png), keep top-center y=0..24 clear for Bedrock mobile touch buttons, and layer cleanly (panel 100 -> icons/bars 101 -> text 102+).
-- KaizerLive Sync (gui_live): push_draft is safe (testers only). publish changes the live server — ask the user and pass confirm: true only after they agree.`;
+- KaizerLive Sync (gui_live): push_draft is safe (testers only). publish changes the live server — ask the user and pass confirm: true only after they agree.
+
+Pixel art (pixel_* tools, same picture model as the app's Pixel Studio, works offline):
+- pixel_canvas create (blank, a starter, or from an existing HUD/GUI/Dialogue picture) -> pixel_draw (many ops per call; look at the returned preview) -> pixel_review (fix until score >= 85) -> pixel_place (hud_image / hud_bar / gui_image / dlg_texture ...).
+- Draw like a pixel artist: plan the silhouette first, then a small ramp per material (pixel_palette ramp), light from the top left, 1 px dark or selective outline on small HUD icons, clean lines (pencil is pixel-perfect, line clean: true), dither only for texture or gradients, no half see-through edge pixels. Use layers (outline / colour / shading) and mirror_x for symmetric sprites.
+- Several related pictures (HP, mana and stamina bars; a set of icons) = several canvases placed together with canvas_ids.
+- When the user wants to draw too: pixel_studio open puts your canvases in the app's Pixel Studio; pixel_studio read brings the user's drawing back.`;
 
 const PROMPTS = [
   {
@@ -1086,6 +1233,15 @@ const PROMPTS = [
     description: 'Design a complete bespoke Minecraft HUD (480x270) with matching panel, custom 16-step status bars, widgets hotbar, safe-zone check, and visual inspection',
     arguments: [
       { name: 'theme', description: 'Visual theme, e.g. "cyberpunk holo", "dark gothic rpg", "cozy pixel", "bedrock ore" (empty = ask me)', required: false },
+    ],
+  },
+  {
+    name: 'draw_pixel_art',
+    description: 'Draw pixel art (icons, bars, frames, sprites, animations) with the pixel_* tools the way a pixel artist would, review it and put it into the HUD, a GUI menu or a dialogue',
+    arguments: [
+      { name: 'what', description: 'What to draw, e.g. "a set of 3 bars: health, mana, stamina", "a 16x16 coin icon that spins", "dialogue portrait frame"', required: true },
+      { name: 'where', description: 'hud, gui or dlg (empty = the open workspace)', required: false },
+      { name: 'style', description: 'Look, e.g. "bright cartoon", "dark fantasy", "match my HUD" (empty = ask me)', required: false },
     ],
   },
   {
@@ -1120,6 +1276,14 @@ ${a.theme ? '' : '0. No theme given: call gui_design_brief (ask_all: false is fi
 2. Generate a cohesive texture kit via art_generate_ui_kit (attach_to_project: true) and/or custom icons via art_render_svg.
 3. Upgrade every button with matching image + hoverImage + hoverScale/hoverSound, establish clear Title (1.6x) / Subtitle (1.0x) / Accent typography hierarchy using the kit tokens, align all grids cleanly via studio_layout_helper, and add entrance motion via gui_set_animation.
 4. Verify with gui_review_menu (target score >= 90) and studio_capture_preview (overlay: "none"), then report the before/after score.`;
+  }
+  if (name === 'draw_pixel_art') {
+    return `Draw pixel art: ${a.what || 'a HUD icon'}${a.where ? ` for ${a.where}` : ''}${a.style ? `, style: ${a.style}` : ''}.
+${a.style ? '' : '0. No style given: ask me in ONE short message (look, main colours, size) before drawing.\n'}1. studio_status (which workspace is open). For a touch-up of an existing picture, pixel_canvas create with from (hud_element_id / gui_element_id / dlg_texture).
+2. Pick sizes that suit the place (HUD icons 9-16 px, bars about 80x8, GUI icons 16-32 px) and one ramp per material with pixel_palette ramp.
+3. pixel_canvas create (one canvas per picture; a starter when it fits), then pixel_draw in passes on layers: silhouette, flat colours, shading (light from the top left), highlights, outline (selective for icons). Use mirror_x for symmetric shapes, pencil / clean lines, and frames (pixel_layers frame_copy) for animation.
+4. Look at every returned preview, run pixel_review and fix until score >= 85.
+5. pixel_place them (canvas_ids for a set), then studio_capture_preview to see them in place. Tell me I can double-click a HUD picture (or use Edit pixels in GUI / Draw… in Dialogue) to keep drawing in Pixel Studio.`;
   }
   if (name === 'build_hud_theme') {
     return `Design a bespoke Minecraft HUD (480x270)${a.theme ? ` in "${a.theme}" style` : ''}:
@@ -1458,7 +1622,332 @@ async function attachArtwork(art, attach, extra = {}) {
   return null;
 }
 
+/* ───────── Pixel Studio for AI (pixel_*, pixel_engine.mjs) ───────── */
+
+const DLG_SLOTS = ['dialogueBg', 'portraitFrame', 'avatar', 'nameplate', 'answerBg'];
+
+function pixelInfo(c) {
+  return {
+    canvas_id: c.id, name: c.name, w: c.w, h: c.h, fps: c.fps, frames: c.frames.length,
+    layers: c.layers.map((L, i) => ({ index: i, name: L.name, visible: L.visible, opacity: L.opacity, lock: !!L.lock })),
+    selection: c.sel ? { x: c.sel.x, y: c.sel.y, w: c.sel.w, h: c.sel.h, shaped: !!c.sel.mask } : null,
+  };
+}
+/** result with a zoomed picture of the canvas for the AI to look at */
+function pixelWithPreview(c, info, opts = {}) {
+  if (opts.preview === false) return info;
+  const pv = Pixel.previewPng(c, { size: opts.size, frame: opts.frame });
+  return {
+    _mcpContent: [
+      { type: 'image', data: pv.png.toString('base64'), mimeType: 'image/png' },
+      { type: 'text', text: JSON.stringify({ ...info, preview: `${pv.w}x${pv.h} (each pixel ${pv.scale}x${pv.scale}, see-through shown as a checkerboard)` }, null, 2) },
+    ],
+  };
+}
+async function pixelHudData(projectId) {
+  const live = await resolveHudLiveContext({ project_id: projectId });
+  if (live && (!projectId || projectId === live.projectId)) {
+    const res = await callLive('hud.get_project', { include_images: true });
+    return { live: true, data: res.data || {} };
+  }
+  if (!projectId) throw new Error('project_id is required when HUD Studio is not open');
+  const rec = hudStorage.getProject(projectId);
+  return { live: false, rec, data: { ...newHudProjectData(), ...(rec.data || {}) } };
+}
+async function pixelGuiData(projectId) {
+  const live = await resolveGuiLiveContext({ project_id: projectId });
+  if (live) return { live: true, data: (await callLive('gui.get_project', {})).data };
+  const { rec, data } = loadGuiNormalized(projectId);
+  return { live: false, rec, data };
+}
+async function pixelDlgData(projectId) {
+  const live = await resolveDlgLiveContext({ project_id: projectId });
+  if (live) return { live: true, data: (await callLive('dlg.get_project', {})).data };
+  const { rec, data } = loadDlgNormalized(projectId);
+  return { live: false, rec, data };
+}
+const pixelDocFits = (doc, image) => !!(doc && doc.v === 1 && (!doc.hash || !image || doc.hash === Pixel.hashStr(image)));
+const findGuiElement = (data, menuId, elementId) => {
+  for (const m of data.menus || []) {
+    if (menuId && m.id !== menuId) continue;
+    const e = (m.elements || []).find((x) => x.id === String(elementId));
+    if (e) return { m, e };
+  }
+  throw new Error(`GUI element not found: ${elementId}${menuId ? ` on ${menuId}` : ''}`);
+};
+
+async function pixelCanvasFrom(from, base) {
+  const open = (urls, extra = {}) => Pixel.createCanvas({ ...base, ...extra, frames: urls.map((u) => Pixel.dataUrlToRgba(u)) });
+  if (from.data_url) return open([from.data_url]);
+  if (from.file_path) return Pixel.createCanvas({ ...base, name: base.name || path.basename(String(from.file_path)).replace(/\.[^.]+$/, ''), frames: [Pixel.fileToRgba(String(from.file_path))] });
+  if (from.hud_element_id != null) {
+    const { data } = await pixelHudData(from.project_id);
+    const el = (data.elements || []).find((e) => Number(e.id) === Number(from.hud_element_id));
+    if (!el) throw new Error(`HUD element not found: ${from.hud_element_id}`);
+    if (!el.imageData) throw new Error(`HUD element ${el.id} has no picture`);
+    const name = base.name || String(el.imageName || el.name || 'pixel').replace(/\.png$/i, '');
+    if (pixelDocFits(el.pixelDoc, el.imageData)) return Pixel.createCanvas({ ...base, name, doc: el.pixelDoc });
+    const urls = el.type === 'image' && Array.isArray(el.animFrames) && el.animFrames.length > 1 ? el.animFrames : [el.imageData];
+    return open(urls, { name, fps: el.animFps });
+  }
+  if (from.gui_image_id || from.gui_element_id) {
+    const { data } = await pixelGuiData(from.project_id);
+    let imageId = from.gui_image_id, el = null;
+    if (from.gui_element_id) { el = findGuiElement(data, from.menu_id, from.gui_element_id).e; imageId = el.image; }
+    const im = (data.images || {})[imageId];
+    if (!im || !im.data) throw new Error(`GUI image not found: ${imageId || '(element has no picture)'}`);
+    const name = base.name || String(im.name || imageId).replace(/\.[a-z0-9]+$/i, '');
+    if (el && pixelDocFits(el.pixelDoc, im.data)) return Pixel.createCanvas({ ...base, name, doc: el.pixelDoc });
+    const urls = [im.data].concat(el && Array.isArray(el.frames) ? el.frames.map((id) => data.images[id] && data.images[id].data).filter(Boolean) : []);
+    return open(urls, { name, fps: el && el.fps });
+  }
+  if (from.dlg_texture) {
+    const slot = String(from.dlg_texture);
+    if (!DLG_SLOTS.includes(slot)) throw new Error(`dlg_texture: ${DLG_SLOTS.join(' | ')}`);
+    const { data } = await pixelDlgData(from.project_id);
+    const url = data.customTextures && data.customTextures[slot];
+    if (!url) throw new Error(`This dialogue has no own ${slot} picture yet (it uses the theme). Start from a blank canvas or a starter.`);
+    const doc = data.pixelDocs && data.pixelDocs[slot];
+    if (pixelDocFits(doc, url)) return Pixel.createCanvas({ ...base, name: base.name || slot, doc });
+    return open([url], { name: base.name || slot });
+  }
+  throw new Error('from needs one of: data_url, file_path, hud_element_id, gui_image_id, gui_element_id, dlg_texture');
+}
+
+async function pixelPlaceOne(t, c, n, args, many) {
+  const r = Pixel.toStudioResult(c);
+  const anim = r.frames.length > 1;
+  const name = slugNs(!many && args.name ? args.name : c.name, 'pixel');
+
+  if (t === 'hud_image' || t === 'hud_bar') {
+    const bar = t === 'hud_bar';
+    const dir = args.bar_direction || 'left';
+    const off = Array.isArray(args.offset) ? args.offset : [8, bar ? 24 : 8];
+    const spec = {
+      type: bar ? 'bar' : 'image',
+      name,
+      group: args.group,
+      anchor_from: args.anchor_from || 'top_left',
+      anchor_to: args.anchor_from || 'top_left',
+      offset: bar ? [off[0], off[1] + 12 * n] : [off[0] + 8 * n, off[1] + 8 * n],
+      size: args.size || [c.w, c.h],
+      layer: args.layer != null ? args.layer : bar ? 101 : 100,
+      props: bar ? {
+        barType: args.bar_type || 'hp',
+        ...(args.bar_type === 'custom' ? { barCustomPapi: args.bar_papi || '%player_health%', barCustomMax: args.bar_max || '%player_max_health%' } : {}),
+        sliceDirection: dir,
+        imageData: r.data,
+        slicedImages: Pixel.sliceBar(c, dir),
+        barMaxSize: [c.w, c.h],
+        barMinSize: [Math.max(1, Math.round(c.w / 16)), c.h],
+        previewStep: 16,
+        pixelDoc: r.doc,
+      } : {
+        imageData: r.data,
+        imageName: name,
+        ...(anim ? { animFrames: r.frames, animFrameSize: [c.w, c.h], animFps: c.fps } : {}),
+        pixelDoc: r.doc,
+      },
+    };
+    const live = await resolveHudLiveContext(args);
+    if (live && (!args.project_id || args.project_id === live.projectId)) {
+      if (!bar) spec.props.texturePath = `textures/${live.namespace || 'custom_hud'}/${name}`;
+      const el = await callLive('hud.add_element', spec);
+      markMutated('hud');
+      return { canvas_id: c.id, element_id: el.id, name: el.name, type: spec.type, frames: r.frames.length, layersKept: !!r.doc, attachedTo: 'hud_live' };
+    }
+    if (!args.project_id) throw new Error('project_id is required when HUD Studio is not open');
+    const rec = hudStorage.getProject(args.project_id);
+    const data = { ...newHudProjectData(), ...(rec.data || {}) };
+    const el = newHudElement(spec.type, { ...spec, ...spec.props, namespace: data.namespace }, data.elements, data.currentGroup);
+    data.elements.push(el);
+    hudStorage.updateProject(rec._id, rec.name, data);
+    markMutated('hud');
+    return { canvas_id: c.id, element_id: el.id, name: el.name, type: spec.type, frames: r.frames.length, layersKept: !!r.doc, attachedTo: 'hud_offline', project_id: rec._id };
+  }
+
+  if (t === 'hud_element') {
+    if (args.element_id == null) throw new Error('element_id is required');
+    const { live, rec, data } = await pixelHudData(args.project_id);
+    const el = (data.elements || []).find((e) => Number(e.id) === Number(args.element_id));
+    if (!el) throw new Error(`HUD element not found: ${args.element_id}`);
+    let patch;
+    if (el.type === 'bar') {
+      patch = { imageData: r.data, slicedImages: Pixel.sliceBar(c, el.sliceDirection || 'left'), barMaxSize: [c.w, c.h], size: args.size || [c.w, c.h], pixelDoc: r.doc };
+    } else if (el.type === 'image') {
+      let old = el.animFrameSize;
+      if (!old && el.imageData) { try { const s = readPngSize(Buffer.from(String(el.imageData).split(',')[1] || '', 'base64')); old = [s.w, s.h]; } catch (_) { old = null; } }
+      const follows = !old || (el.size && el.size[0] === old[0] && el.size[1] === old[1]);
+      patch = { imageData: r.data, pixelDoc: r.doc, animFrames: anim ? r.frames : [], ...(anim ? { animFrameSize: [c.w, c.h], animFps: c.fps } : {}) };
+      if (args.size) patch.size = args.size; else if (follows) patch.size = [c.w, c.h];
+    } else throw new Error(`HUD element ${el.id} is a ${el.type}: only image and bar elements have a picture`);
+    markMutated('hud');
+    if (live) {
+      await callLive('hud.update_element', { element_id: el.id, patch });
+      return { canvas_id: c.id, element_id: el.id, updated: el.type, attachedTo: 'hud_live' };
+    }
+    Object.assign(el, patch);
+    hudStorage.updateProject(rec._id, rec.name, data);
+    return { canvas_id: c.id, element_id: el.id, updated: el.type, attachedTo: 'hud_offline' };
+  }
+
+  if (t === 'gui_image' || t === 'gui_element') {
+    const metas = r.frames.map((d, i) => ({ name: `${name}${i ? '_' + (i + 1) : ''}.png`, data: d, w: c.w, h: c.h, res: 1 }));
+    const live = await resolveGuiLiveContext(args);
+    markMutated('gui');
+    if (live) {
+      const ids = [];
+      for (const m of metas) ids.push((await callLive('gui.add_image', m)).image_id);
+      const props = { image: ids[0], detail: 1, frames: ids.slice(1, 64), ...(anim ? { fps: c.fps } : {}), pixelDoc: r.doc, gen: null };
+      if (t === 'gui_element') {
+        if (!args.menu_id || args.element_id == null) throw new Error('menu_id and element_id are required');
+        await callLive('gui.update_element', { menu_id: args.menu_id, element_id: String(args.element_id), patch: props });
+        return { canvas_id: c.id, image_id: ids[0], element_id: String(args.element_id), frames: ids.length, attachedTo: 'gui_live' };
+      }
+      if (!args.menu_id) return { canvas_id: c.id, image_id: ids[0], frame_image_ids: ids.slice(1), attachedTo: 'gui_live', note: 'Image added; pass menu_id to also place it on a page.' };
+      const el = await callLive('gui.add_element', {
+        menu_id: args.menu_id, type: 'image', name,
+        ...(args.x != null ? { x: args.x + 8 * n } : {}), ...(args.y != null ? { y: args.y + 8 * n } : {}),
+        w: c.w, h: c.h, props,
+      });
+      return { canvas_id: c.id, image_id: ids[0], element_id: el.id, frames: ids.length, attachedTo: 'gui_live' };
+    }
+    const { rec, data } = loadGuiNormalized(args.project_id);
+    const ids = metas.map((m) => addImage(data, m));
+    const props = { image: ids[0], detail: 1, frames: ids.slice(1, 64), ...(anim ? { fps: c.fps } : {}), pixelDoc: r.doc, gen: null };
+    let elementId = null;
+    if (t === 'gui_element') {
+      if (args.element_id == null) throw new Error('element_id is required');
+      const { e } = findGuiElement(data, args.menu_id, args.element_id);
+      Object.assign(e, props);
+      elementId = e.id;
+    } else if (args.menu_id) {
+      const m = findMenu(data, args.menu_id);
+      const el = newElement('image', m);
+      Object.assign(el, { name, w: c.w, h: c.h, ...props });
+      if (args.x != null) el.x = args.x + 8 * n;
+      if (args.y != null) el.y = args.y + 8 * n;
+      m.elements.push(el);
+      elementId = el.id;
+    }
+    guiStorage.updateProject(rec._id, rec.name, normalizeProject(data));
+    return { canvas_id: c.id, image_id: ids[0], element_id: elementId, frames: ids.length, attachedTo: 'gui_offline', project_id: rec._id };
+  }
+
+  if (t === 'dlg_texture') {
+    const slot = many ? (DLG_SLOTS.includes(c.name) ? c.name : null) : (args.slot || (DLG_SLOTS.includes(c.name) ? c.name : null));
+    if (!slot) throw new Error(`slot is required: ${DLG_SLOTS.join(' | ')} (with several canvases, name each canvas after its slot)`);
+    if (!DLG_SLOTS.includes(slot)) throw new Error(`slot: ${DLG_SLOTS.join(' | ')}`);
+    if (anim) throw new Error('Dialogue pictures are still pictures: use a canvas with one frame');
+    const live = await resolveDlgLiveContext(args);
+    markMutated('dlg');
+    if (live) {
+      await callLive('dlg.set_textures', { textures: { [slot]: r.data }, docs: { [slot]: r.doc } });
+      return { canvas_id: c.id, slot, attachedTo: 'dlg_live' };
+    }
+    const { rec, data } = loadDlgNormalized(args.project_id);
+    data.customTextures[slot] = r.data;
+    data.pixelDocs = { ...(data.pixelDocs || {}) };
+    if (r.doc) data.pixelDocs[slot] = r.doc; else delete data.pixelDocs[slot];
+    if (slot === 'avatar') data.avatarId = data.id;
+    dlgStorage.updateProject(rec._id, data.id, data);
+    return { canvas_id: c.id, slot, attachedTo: 'dlg_offline', project_id: rec._id };
+  }
+  throw new Error('target: hud_image | hud_bar | hud_element | gui_image | gui_element | dlg_texture');
+}
+
+async function handlePixelTool(name, args) {
+  switch (name) {
+    case 'pixel_canvas': {
+      const act = String(args.action || '');
+      if (act === 'list') return { canvases: Pixel.listCanvases(), note: 'Canvases live while this MCP server runs; pixel_place saves them into a project (with layers).' };
+      if (act === 'create') {
+        const base = { name: args.name, w: args.w, h: args.h, fps: args.fps, background: args.background, starter: args.starter, starter_color: args.starter_color };
+        const c = args.from && typeof args.from === 'object' ? await pixelCanvasFrom(args.from, base) : Pixel.createCanvas(base);
+        return pixelWithPreview(c, { created: true, ...pixelInfo(c) }, { preview: args.preview });
+      }
+      const c = Pixel.getCanvas(args.canvas_id);
+      if (act === 'get') {
+        const rv = Pixel.reviewCanvas(c);
+        return pixelWithPreview(c, { ...pixelInfo(c), colours: rv.colours, topColours: rv.topColours }, { preview: args.preview });
+      }
+      if (act === 'delete') { Pixel.deleteCanvas(c.id); return { deleted: c.id }; }
+      if (act === 'duplicate') { const d = Pixel.duplicateCanvas(c.id, args.name); return pixelInfo(d); }
+      if (act === 'rename') { c.name = String(args.name || c.name); return pixelInfo(c); }
+      if (act === 'resize') { Pixel.resizeCanvas(c, args.w || c.w, args.h || c.h, args.anchor); return pixelWithPreview(c, pixelInfo(c), { preview: args.preview }); }
+      if (act === 'scale') { Pixel.scaleCanvas(c, Number(args.factor) === 0.5 ? 0.5 : 2); return pixelWithPreview(c, pixelInfo(c), { preview: args.preview }); }
+      throw new Error('action: create | list | get | duplicate | delete | rename | resize | scale');
+    }
+    case 'pixel_draw': {
+      const c = Pixel.getCanvas(args.canvas_id);
+      const defaults = {};
+      if (args.layer != null) defaults.layer = args.layer;
+      if (args.frame != null) defaults.frame = args.frame;
+      const log = Pixel.applyOps(c, args.ops, defaults);
+      const rv = Pixel.reviewCanvas(c);
+      return pixelWithPreview(c, { canvas_id: c.id, w: c.w, h: c.h, applied: log, colours: rv.colours, hints: rv.findings.filter((f) => f.level !== 'info').map((f) => f.text) }, { preview: args.preview, size: args.preview_size, frame: args.frame });
+    }
+    case 'pixel_layers': {
+      const c = Pixel.getCanvas(args.canvas_id);
+      const res = Pixel.layerAction(c, args);
+      return { ...res, ...pixelInfo(c) };
+    }
+    case 'pixel_palette': {
+      const act = String(args.action || '');
+      if (act === 'ramp') {
+        if (!args.base) throw new Error('base colour is required');
+        const ramp = Pixel.makeRamp(args.base, args.count, args.hue_shift !== false);
+        return { base: args.base, ramp, use: 'darkest → lightest. Shadow with the darker ones, light from the top left with the lighter ones; outline with the darkest.' };
+      }
+      if (act === 'presets') return { palettes: Pixel.PALETTES };
+      if (act === 'starters') return { starters: Object.fromEntries(Object.entries(Pixel.STARTERS).map(([k, v]) => [k, v.label])) };
+      if (act === 'analyze') { const rv = Pixel.reviewCanvas(Pixel.getCanvas(args.canvas_id)); return { colours: rv.colours, topColours: rv.topColours }; }
+      throw new Error('action: ramp | presets | analyze | starters');
+    }
+    case 'pixel_review': {
+      const c = Pixel.getCanvas(args.canvas_id);
+      const rv = Pixel.reviewCanvas(c, args.purpose || 'icon');
+      return pixelWithPreview(c, { canvas_id: c.id, ...rv }, {});
+    }
+    case 'pixel_place': {
+      const ids = Array.isArray(args.canvas_ids) && args.canvas_ids.length ? args.canvas_ids : args.canvas_id ? [args.canvas_id] : [];
+      if (!ids.length) throw new Error('canvas_id or canvas_ids is required');
+      const list = ids.map((id) => Pixel.getCanvas(id));
+      const placed = [];
+      for (const [n, c] of list.entries()) placed.push(await pixelPlaceOne(String(args.target), c, n, args, list.length > 1));
+      return { target: args.target, placed, tip: 'The user can double-click the picture (HUD) or use Edit pixels (GUI) / Draw… (Dialogue) to keep drawing in Pixel Studio.' };
+    }
+    case 'pixel_studio': {
+      const st = await getLiveStatus();
+      if (!st.live) throw new Error('KaizerHUD Studio must be open to use its Pixel Studio window');
+      if (args.action === 'read') {
+        const res = await callLive('pixel.read', {});
+        if (!res || !Array.isArray(res.pages) || !res.pages.length) return { open: false, canvases: [], note: 'Pixel Studio is not open in the app.' };
+        const made = res.pages.map((p) => (p.doc && pixelDocFits(p.doc, p.data)
+          ? Pixel.createCanvas({ name: p.name, doc: p.doc })
+          : Pixel.createCanvas({ name: p.name, fps: p.fps, frames: (p.frames && p.frames.length ? p.frames : [p.data]).map((u) => Pixel.dataUrlToRgba(u)) })));
+        const first = made[0];
+        return pixelWithPreview(first, { open: true, canvases: made.map(pixelInfo) }, {});
+      }
+      if (args.action === 'open') {
+        const ids = Array.isArray(args.canvas_ids) ? args.canvas_ids : [];
+        if (!ids.length) throw new Error('canvas_ids is required');
+        const pages = ids.map((id) => {
+          const c = Pixel.getCanvas(id), r = Pixel.toStudioResult(c);
+          return { name: c.name, data: r.data, frames: r.frames, fps: r.fps, doc: r.doc, slot: DLG_SLOTS.includes(c.name) ? c.name : null };
+        });
+        const res = await callLive('pixel.open', { pages, title: args.title });
+        return { ...res, note: 'The pictures are open in the app. The user saves them into the open workspace with the Save button there.' };
+      }
+      throw new Error('action: open | read');
+    }
+    default:
+      throw new Error(`Unknown pixel tool: ${name}`);
+  }
+}
+
 async function handleToolCall(name, args = {}) {
+  if (name.startsWith('pixel_')) return handlePixelTool(name, args);
   switch (name) {
     // ───────── 1. Studio Live & Vision ─────────
     case 'gui_design_brief': {

@@ -49,6 +49,17 @@ Add the server to your MCP client configuration (replace `<path-to-KaizerHUD-Stu
 - `art_import_file` — Import local `.png`/`.webp`/`.jpg` into HUD or GUI
 - `art_generate_ui_kit` themes: `bedrock_ore` (the new Bedrock UI look, same as GUI Studio's UI Presets), `dark_fantasy`, `cyberpunk`, `anime_glass`, `cozy_pixel`, `esports_minimal`, `parchment_rpg`
 
+### 2b. Pixel Studio for AI (`pixel_*` — layered pixel art, works offline)
+The same picture model as the app's **Pixel Studio** (layers × frames, up to 512×512, 16 layers, 32 frames). Pictures placed by AI keep their layers, so the user can double-click them in the HUD (or use **Edit pixels** in GUI Studio / **Draw…** in Dialogue Studio) and keep drawing.
+- `pixel_canvas` — `create` (blank, a starter: `bar_fill`, `bar_track`, `heart`, `gem`, `icon_frame`, `crosshair`, `panel`, `button`, `slot`, or an existing picture: `from` a data URL, PNG file, HUD element, GUI image / element or dialogue slot), `list`, `get` (zoomed preview image), `duplicate`, `delete`, `rename`, `resize`, `scale`
+- `pixel_draw` — many operations per call, each returns a preview image: `pixels`, `pencil` (pixel-perfect), `line` (`clean`: equal 1:1 / 1:2 / 1:3 steps), `rect` (radius), `ellipse` / `circle`, `fill`, `gradient` (steps / dither / smooth), `text` (built-in 3×5 pixel font + outline), `grid` (ASCII stamp), `paste`, `erase`, `shade`, `outline` (flat or selective), `bevel`, `shadow`, `replace`, `adjust` (hue / saturation / brightness / contrast), `symmetric`, `flip`, `rotate`, `offset` (wrap, for tile seams), `select` (rect / colour / drawn / invert). Every op takes `layer`, `frame`, `color`, `color2`, `size`, `round`, `mirror_x`, `mirror_y`, `pattern: "dither"`; locked layers keep their see-through pixels
+- `pixel_layers` — layers (`add`, `duplicate`, `delete`, `rename`, `visible`, `opacity`, `lock`, `move`, `merge_down`, `flatten`) and frames (`frame_add`, `frame_copy`, `frame_delete`, `frame_move`, `fps`)
+- `pixel_palette` — `ramp` (hue-shifted shades of one colour), `presets`, `analyze`, `starters`
+- `pixel_review` — pixel-art check: colour count for the size, near-duplicate shades, half see-through edge pixels, lone pixels, doubled corners, missing outline on small icons; score + fixes + preview
+- `pixel_place` — `hud_image` (animated when 2+ frames), `hud_bar` (cut into 16 fill steps, also custom PAPI bars), `hud_element` (replace an image / bar picture), `gui_image`, `gui_element`, `dlg_texture` (`dialogueBg`, `portraitFrame`, `avatar`, `nameplate`, `answerBg`); `canvas_ids` places a set at once
+- `pixel_studio` (app open) — `open`: show canvases in the app's Pixel Studio as tabs for the user to keep drawing; `read`: bring the user's open drawing back as canvases
+- Prompt: `draw_pixel_art` (what, where, style)
+
 ### Design brief (ask the user before building)
 - `gui_design_brief` — asks the user what they want before a menu or HUD is designed: purpose, style, mood, main colour, layout density, size, Java / Bedrock, animation and notes. It returns a **spec**: `art_generate_ui_kit` arguments, layout plan, typography, motion and next steps.
   - **Form:** when the client supports MCP **elicitation** (`capabilities.elicitation`, protocol `2025-06-18`), the server shows the user a form (`elicitation/create`) and returns `status: "ready"`.
@@ -85,7 +96,7 @@ Dialogue projects live in `dlg_projects/` next to `gui_projects/` (env `KAIZER_D
 
 ### Instructions & Prompts
 - On `initialize` the server sends **instructions** (ask with `gui_design_brief` first when the purpose or style is unknown → build → `gui_review_menu` → `studio_capture_preview` → fix; groups for shared conditions, repeat for lists, cooldowns, bars and countdowns; ask before publishing).
-- **Prompts:** `build_menu` (kind, style), `review_menu` (menu_id), `redesign_polish` (menu_id, theme), `build_hud_theme` (theme), `vip_section` (condition). If style / theme is left empty, they ask the user through `gui_design_brief`.
+- **Prompts:** `build_menu` (kind, style), `review_menu` (menu_id), `redesign_polish` (menu_id, theme), `build_hud_theme` (theme), `draw_pixel_art` (what, where, style), `vip_section` (condition). If style / theme is left empty, they ask the user through `gui_design_brief`.
 
 ## Verification
 

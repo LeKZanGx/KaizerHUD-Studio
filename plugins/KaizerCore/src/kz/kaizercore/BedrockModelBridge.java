@@ -64,7 +64,7 @@ import java.util.zip.ZipFile;
  * <ul>
  *   <li>30x–45x fewer Bedrock entities &amp; draw calls (1 entity per boss/minion instead of 45+).</li>
  *   <li>Bedrock GPU plays full Blockbench skeletal animations natively at 60–120 FPS (only sends
- *       24-bit integer bitmasks {@code kaizer:a0..} when animation state actually changes).</li>
+ *       19-bit integer bitmasks {@code kaizer:a0..} when animation state actually changes).</li>
  *   <li>100% native RenderDragon red hurt flash &amp; custom RGB tints via {@code overlay_color}
  *       driven by {@code kaizer:tint} directly from {@code ActiveModel.isMarkedHurt()}.</li>
  *   <li>Soft-reflects ModelEngine 4 API (zero compile-time dependency) and uses official Geyser
@@ -82,7 +82,31 @@ final class BedrockModelBridge implements Listener {
     private static final int IDX_FLAGS = 0;
     private static final int IDX_SILENT = 4;
     private static final int IDX_NO_GRAVITY = 5;
-    private static final int BITMASK_ALL = 16_777_215;
+    private static final int BITMASK_BITS = 19;
+    private static final int BITMASK_ALL = (1 << BITMASK_BITS) - 1; // 524,287 (< 1M for Geyser)
+
+    /**
+     * The proxy entity's UUID names its model, so KaizerExtension maps it by name and not by list position
+     * (the two sides scan their own pack folders; when the lists differed a stand-in pig showed on Bedrock).
+     * High 64 bits: {@link #modelHash}; low 64 bits: {@link #UUID_MARKER} + random. Keep in step with
+     * KaizerExtension's {@code ModelEntityRegistrar}.
+     */
+    static final long UUID_MARKER = 0x4B5A4D47L; // "KZMG"
+
+    /** FNV-1a 64 of {@code kaizer_meg:<model id>} (lower case) */
+    static long modelHash(String modelId) {
+        long h = 0xcbf29ce484222325L;
+        for (byte b : (NAMESPACE + ":" + modelId.toLowerCase(Locale.ROOT)).getBytes(StandardCharsets.UTF_8)) {
+            h ^= (b & 0xff);
+            h *= 0x100000001b3L;
+        }
+        return h;
+    }
+
+    static UUID proxyUuidFor(String modelId) {
+        long low = (UUID_MARKER << 32) | (java.util.concurrent.ThreadLocalRandom.current().nextInt() & 0xFFFFFFFFL);
+        return new UUID(modelHash(modelId), low);
+    }
 
     static final class NativeModelSpec {
         final String modelId;
@@ -98,8 +122,8 @@ final class BedrockModelBridge implements Listener {
             this.slot = slot;
             this.animations = animations;
             this.bones = bones;
-            this.animWords = Math.max(1, (animations.size() + 23) / 24);
-            int bw = bones.isEmpty() ? 0 : (bones.size() + 23) / 24;
+            this.animWords = Math.max(1, (animations.size() + BITMASK_BITS - 1) / BITMASK_BITS);
+            int bw = bones.isEmpty() ? 0 : (bones.size() + BITMASK_BITS - 1) / BITMASK_BITS;
             this.boneWords = (this.animWords + bw + 1 <= 32) ? bw : 0;
         }
 
@@ -142,6 +166,7 @@ final class BedrockModelBridge implements Listener {
         final int[] curBoneWords;
         int curTint;
         float curScale = 1.0f;
+        boolean bmBuiltInAnimated;
 
         TrackedModel(String instanceKey, NativeModelSpec spec, Object modeledEntity, Object activeModel) {
             this(instanceKey, spec, modeledEntity, activeModel, null, null);
@@ -156,7 +181,7 @@ final class BedrockModelBridge implements Listener {
             this.bmTracker = bmTracker;
             this.bmBase = bmBase;
             this.proxyId = spec.allocateProxyId();
-            this.proxyUuid = UUID.randomUUID();
+            this.proxyUuid = proxyUuidFor(spec.modelId);
             this.curAnimWords = new int[spec.animWords];
             this.curBoneWords = new int[spec.boneWords];
             Arrays.fill(this.curBoneWords, BITMASK_ALL);
@@ -224,6 +249,9 @@ final class BedrockModelBridge implements Listener {
     // Cached reflection handles for BetterModel API (kr.toxicity.model.api)
     private Class<?> clsBmEntityTracker;
     private Method mBmTrackerName, mBmTrackerIsClosed, mBmTrackerBones, mBmTrackerScaler, mBmTrackerModifier;
+    private Method mBmTrackerPlayerCount, mBmTrackerIsScheduled, mBmTrackerGetPipeline, mBmPipelineTick;
+    private Method mBmTrackerAnimate;
+    private Object[] bmBuiltInAnims;
     private Method mBmTrackerRemovePlayer, mBmScalerScale, mBmModifierDamageTint;
     private Method mBmEntityTrackerSource, mBmEntityTrackerTintValue;
     private Method mBmBaseId, mBmBaseDead, mBmBaseDamageTick, mBmBaseBodyYaw, mBmBaseHeadYaw, mBmBasePitch;
@@ -634,6 +662,26 @@ final class BedrockModelBridge implements Listener {
             mBmRegistryTrackers = registryCls.getMethod("trackers");
             mBmAdaptPlayer = adapterCls.getMethod("adapt", Player.class);
             mBmOfflinePlayerUuid = offlineCls.getMethod("uuid");
+            try {
+                Class<?> pipelineCls = Class.forName("kr.toxicity.model.api.data.renderer.RenderPipeline");
+                mBmTrackerPlayerCount = trackerCls.getMethod("playerCount");
+                mBmTrackerIsScheduled = trackerCls.getMethod("isScheduled");
+                mBmTrackerGetPipeline = trackerCls.getMethod("getPipeline");
+                mBmPipelineTick = pipelineCls.getMethod("tick");
+            } catch (Throwable ignored) {}
+            try {
+                Class<?> taCls = Class.forName("kr.toxicity.model.api.tracker.TrackerAnimation");
+                Class<?> builtInCls = Class.forName("kr.toxicity.model.api.tracker.TrackerBuiltInAnimation");
+                mBmTrackerAnimate = trackerCls.getMethod("animate", taCls);
+                List<Object> list = new ArrayList<>();
+                for (String f : List.of("IDLE", "WALK", "IDLE_FLY", "WALK_FLY", "SPAWN")) {
+                    try {
+                        Object v = builtInCls.getField(f).get(null);
+                        if (v != null) list.add(v);
+                    } catch (Throwable ignored) {}
+                }
+                bmBuiltInAnims = list.toArray();
+            } catch (Throwable ignored) {}
             return true;
         } catch (Throwable t) {
             plugin.getLogger().warning("BedrockModelBridge could not hook BetterModel API: " + t);
@@ -864,6 +912,33 @@ final class BedrockModelBridge implements Listener {
     }
 
     private void computeBetterModelState(TrackedModel tm) {
+        // BetterModel shuts down its tracker loop when playerCount() == 0 (all viewers are Bedrock
+        // players whose BetterModel displays we hid). Tick RenderPipeline's bone AnimationStateHandlers
+        // directly (pure state advance, sends no packets) so idle/walk/attack resolve for Bedrock-only viewers.
+        if (mBmTrackerPlayerCount != null && mBmTrackerIsScheduled != null
+                && mBmTrackerGetPipeline != null && mBmPipelineTick != null) {
+            try {
+                int javaViewers = ((Number) mBmTrackerPlayerCount.invoke(tm.bmTracker)).intValue();
+                boolean scheduled = Boolean.TRUE.equals(mBmTrackerIsScheduled.invoke(tm.bmTracker));
+                if (javaViewers == 0 && !scheduled) {
+                    if (!tm.bmBuiltInAnimated && mBmTrackerAnimate != null && bmBuiltInAnims != null) {
+                        tm.bmBuiltInAnimated = true;
+                        for (Object anim : bmBuiltInAnims) {
+                            try {
+                                mBmTrackerAnimate.invoke(tm.bmTracker, anim);
+                            } catch (Throwable ignored) {}
+                        }
+                    }
+                    Object pipeline = mBmTrackerGetPipeline.invoke(tm.bmTracker);
+                    if (pipeline != null) {
+                        mBmPipelineTick.invoke(pipeline);
+                    }
+                } else {
+                    tm.bmBuiltInAnimated = true;
+                }
+            } catch (Throwable ignored) {}
+        }
+
         // Animations: BetterModel resolves priority per bone, so the union of every bone's running animation
         // is exactly what is visible (no idle+walk stacking).
         Arrays.fill(tm.curAnimWords, 0);
@@ -882,7 +957,7 @@ final class BedrockModelBridge implements Listener {
                 List<String> specAnims = tm.spec.animations;
                 for (int i = 0; i < specAnims.size(); i++) {
                     if (playing.contains(specAnims.get(i))) {
-                        tm.curAnimWords[i / 24] |= (1 << (i % 24));
+                        tm.curAnimWords[i / BITMASK_BITS] |= (1 << (i % BITMASK_BITS));
                     }
                 }
             }
@@ -1144,7 +1219,7 @@ final class BedrockModelBridge implements Listener {
             computeBetterModelState(tm);
             return;
         }
-        // Animations bitmask (24 bits per word) — mirrors ModelEngine priority & prevents Bedrock
+        // Animations bitmask (19 bits per word, < 1M for Geyser) — mirrors ModelEngine priority & prevents Bedrock
         // from double-adding overlapping bone rotations (e.g. idle + walk or LERPOUT + PLAY).
         Arrays.fill(tm.curAnimWords, 0);
         try {
@@ -1156,7 +1231,7 @@ final class BedrockModelBridge implements Listener {
                     List<String> specAnims = tm.spec.animations;
                     for (int i = 0; i < specAnims.size(); i++) {
                         if (chosen.contains(specAnims.get(i))) {
-                            tm.curAnimWords[i / 24] |= (1 << (i % 24));
+                            tm.curAnimWords[i / BITMASK_BITS] |= (1 << (i % BITMASK_BITS));
                         }
                     }
                 }
@@ -1178,7 +1253,7 @@ final class BedrockModelBridge implements Listener {
                             if (stripped != null) bone = bonesMap.get(stripped);
                         }
                         if (bone != null && Boolean.FALSE.equals(mBoneIsVisible.invoke(bone))) {
-                            tm.curBoneWords[i / 24] &= ~(1 << (i % 24));
+                            tm.curBoneWords[i / BITMASK_BITS] &= ~(1 << (i % BITMASK_BITS));
                         }
                     }
                 }
@@ -1455,6 +1530,9 @@ final class BedrockModelBridge implements Listener {
             CACHE.clear();
         }
 
+        /** model ids already reported as unknown to Geyser (one warning each) */
+        static final Set<String> MISSING_WARNED = ConcurrentHashMap.newKeySet();
+
         static boolean pushAll(TrackedModel tm) {
             org.geysermc.geyser.api.GeyserApi geyserApi = null;
             try {
@@ -1473,7 +1551,13 @@ final class BedrockModelBridge implements Listener {
             try {
                 org.geysermc.geyser.api.entity.type.GeyserEntity entity = conn.entities().byJavaId(tm.proxyId);
                 if (entity == null) {
-                    vs.retryTicks++;
+                    // KaizerExtension drops stand-ins of models this Geyser does not know: say which one
+                    if (++vs.retryTicks == 100 && MISSING_WARNED.add(tm.spec.modelId)) {
+                        org.bukkit.plugin.Plugin kc = Bukkit.getPluginManager().getPlugin("KaizerCore");
+                        if (kc != null) kc.getLogger().warning("Bedrock players cannot see model '" + tm.spec.modelId
+                                + "': Geyser has no `" + NAMESPACE + ":" + tm.spec.modelId + "` entity. Put the J2B .mcpack that has it"
+                                + " in Geyser's packs folder (or extensions/KaizerExtension/packs), update KaizerExtension, and restart Geyser.");
+                    }
                     return;
                 }
                 String defId = entity.definition().identifier().toString();

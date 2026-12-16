@@ -52,8 +52,9 @@ use crate::j2b::geometry::{
 use crate::j2b::mappings::{build_item_mappings, build_report_text, MappingEntryInput};
 use crate::j2b::model::{parse_animation_meta, resolve_item_model};
 use crate::j2b::pack::{
-    build_manifest, build_server_bundle_zip, inject_kaizer_display_entity_assets,
-    merge_bedrock_packs_to_file, merge_existing_bedrock_pack, shorten_pack_paths, zip_entries,
+    build_manifest, build_server_bundle_zip, deduplicate_icon_textures,
+    inject_kaizer_display_entity_assets, merge_bedrock_packs_to_file, merge_existing_bedrock_pack,
+    shorten_pack_paths, zip_entries,
 };
 use crate::j2b::parsers::{discover_all, DiscoveryOutput};
 use crate::j2b::types::{
@@ -681,7 +682,7 @@ fn run_conversion(
                                 );
                             } else if let Some(bed_tex) = frame_paths.first() {
                                 let att = build_elytra_attachable(&ns, &item.bedrock_id, bed_tex);
-                                rp_entries.insert(ap.clone(), serde_json::to_vec_pretty(&att).map_err(|e| e.to_string())?);
+                                rp_entries.insert(ap.clone(), serde_json::to_vec(&att).map_err(|e| e.to_string())?);
                             }
                             att_path_opt = Some(ap);
                             attachables_generated += 1;
@@ -758,7 +759,7 @@ fn run_conversion(
                                     layer.dyeable && item.dyeable,
                                 );
                                 let ap = format!("attachables/{}.attachable.json", item.bedrock_id);
-                                rp_entries.insert(ap.clone(), serde_json::to_vec_pretty(&att).map_err(|e| e.to_string())?);
+                                rp_entries.insert(ap.clone(), serde_json::to_vec(&att).map_err(|e| e.to_string())?);
                                 att_path_opt = Some(ap);
                                 attachables_generated += 1;
                                 armor_attachables += 1;
@@ -1263,7 +1264,7 @@ fn run_conversion(
         if let Some(ui_common) = build_elytra_slot_ui_json(&elytra_entries) {
             rp_entries.insert(
                 "ui/ui_common.json".into(),
-                serde_json::to_vec_pretty(&ui_common).map_err(|e| e.to_string())?,
+                serde_json::to_vec(&ui_common).map_err(|e| e.to_string())?,
             );
         }
         let max_id = elytra_entries.iter().map(|e| e.id).max().unwrap_or(0);
@@ -1290,7 +1291,7 @@ fn run_conversion(
         });
         rp_entries.insert(
             "kaizer_elytras.json".into(),
-            serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?,
+            serde_json::to_vec(&manifest).map_err(|e| e.to_string())?,
         );
     }
 
@@ -1316,7 +1317,7 @@ fn run_conversion(
             if !cb.flipbooks.is_empty() {
                 rp_entries.insert(
                     "textures/flipbook_textures.json".into(),
-                    serde_json::to_vec_pretty(&Value::Array(cb.flipbooks)).map_err(|e| e.to_string())?,
+                    serde_json::to_vec(&Value::Array(cb.flipbooks)).map_err(|e| e.to_string())?,
                 );
             }
         }
@@ -1355,7 +1356,7 @@ fn run_conversion(
         let (chest_json, gui_textures) = build_chest_screen_json(&session.chest_guis);
         rp_entries.insert(
             "ui/chest_screen.json".into(),
-            serde_json::to_vec_pretty(&chest_json).map_err(|e| e.to_string())?,
+            serde_json::to_vec(&chest_json).map_err(|e| e.to_string())?,
         );
         for (tpath, tbytes) in gui_textures {
             rp_entries.insert(tpath, tbytes);
@@ -1416,7 +1417,7 @@ fn run_conversion(
         if cs.event_count > 0 {
             rp_entries.insert(
                 "sounds/sound_definitions.json".into(),
-                serde_json::to_vec_pretty(&cs.sound_definitions).map_err(|e| e.to_string())?,
+                serde_json::to_vec(&cs.sound_definitions).map_err(|e| e.to_string())?,
             );
             for (p, b) in cs.ogg_files {
                 rp_entries.insert(p, b);
@@ -1431,11 +1432,11 @@ fn run_conversion(
     // 11. Manifest, item_texture.json, terrain_texture.json, texts/en_US.lang
     rp_entries.insert(
         "manifest.json".into(),
-        serde_json::to_vec_pretty(&build_manifest(&opts.pack_name, &ns)).map_err(|e| e.to_string())?,
+        serde_json::to_vec(&build_manifest(&opts.pack_name, &ns)).map_err(|e| e.to_string())?,
     );
     rp_entries.insert(
         "textures/item_texture.json".into(),
-        serde_json::to_vec_pretty(&json!({
+        serde_json::to_vec(&json!({
             "resource_pack_name": opts.pack_name,
             "texture_name": "atlas.items",
             "texture_data": Value::Object(item_texture_data)
@@ -1445,7 +1446,7 @@ fn run_conversion(
     if !terrain_data.is_empty() {
         rp_entries.insert(
             "textures/terrain_texture.json".into(),
-            serde_json::to_vec_pretty(&json!({
+            serde_json::to_vec(&json!({
                 "resource_pack_name": opts.pack_name,
                 "texture_name": "atlas.terrain",
                 "padding": 8,
@@ -1457,7 +1458,7 @@ fn run_conversion(
     }
     rp_entries.insert(
         "texts/languages.json".into(),
-        serde_json::to_vec_pretty(&json!(["en_US"])).map_err(|e| e.to_string())?,
+        serde_json::to_vec(&json!(["en_US"])).map_err(|e| e.to_string())?,
     );
     rp_entries.insert("texts/en_US.lang".into(), lang_lines.join("\n").into_bytes());
 
@@ -1483,6 +1484,7 @@ fn run_conversion(
             });
         }
     }
+    deduplicate_icon_textures(&mut rp_entries);
     if opts.shorten_paths {
         shorten_pack_paths(&mut rp_entries);
     }
@@ -2124,7 +2126,14 @@ pub fn j2b_submit_icons(
             .split_once(',')
             .map(|(_, b)| b)
             .unwrap_or(&data_url);
-        if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(b64.trim()) {
+        if let Ok(raw_bytes) = base64::engine::general_purpose::STANDARD.decode(b64.trim()) {
+            let bytes = match image::load_from_memory(&raw_bytes)
+                .ok()
+                .and_then(|d| encode_rgba_png(&d.to_rgba8()))
+            {
+                Some(compact) if compact.len() < raw_bytes.len() => compact,
+                _ => raw_bytes,
+            };
             if let Some(ref mut built) = session.built {
                 if let Some(rel) = built.icon_targets.get(&icon_key) {
                     built.rp_entries.insert(format!("{}.png", rel), bytes.clone());
@@ -2288,7 +2297,7 @@ pub fn j2b_tweak_item(
                                 }
                             }
                         }
-                        if let Ok(bytes) = serde_json::to_vec_pretty(&att_val) {
+                        if let Ok(bytes) = serde_json::to_vec(&att_val) {
                             built.rp_entries.insert(att_path, bytes);
                         }
                     }
@@ -2534,7 +2543,7 @@ pub fn j2b_save_chest_guis(
             } else {
                 built.rp_entries.insert(
                     "ui/chest_screen.json".into(),
-                    serde_json::to_vec_pretty(&cj).map_err(|e| e.to_string())?,
+                    serde_json::to_vec(&cj).map_err(|e| e.to_string())?,
                 );
                 for (tp, tb) in gtex {
                     built.rp_entries.insert(tp, tb);
@@ -2579,7 +2588,7 @@ fn add_glyph_remap_to_tooltip_manifest(rp: &mut IndexMap<String, Vec<u8>>, glyph
         .map(|(from, to)| json!({ "from": from, "to": to }))
         .collect();
     manifest["remap"] = Value::Array(remap);
-    if let Ok(b) = serde_json::to_vec_pretty(&manifest) {
+    if let Ok(b) = serde_json::to_vec(&manifest) {
         rp.insert(tooltip::MANIFEST_PATH.into(), b);
     }
 }
@@ -2786,7 +2795,9 @@ pub async fn j2b_export_zip(
         let Some(ref built) = session.built else {
             return Err("Run Convert before exporting".into());
         };
-        let mcpack = zip_entries(&built.rp_entries, true)?;
+        let mut rp_for_zip = built.rp_entries.clone();
+        deduplicate_icon_textures(&mut rp_for_zip);
+        let mcpack = zip_entries(&rp_for_zip, true)?;
         let bundle = build_server_bundle_zip(
             &built.opts,
             &mcpack,

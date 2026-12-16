@@ -151,10 +151,8 @@ public final class EmojiFontConverter {
             g.dispose();
 
             try {
-                ByteArrayOutputStream bos = new ByteArrayOutputStream();
-                ImageIO.write(pageImg, "PNG", bos);
                 String entryName = String.format("font/glyph_%02X.png", page);
-                zipFiles.put(entryName, bos.toByteArray());
+                zipFiles.put(entryName, CompactPngEncoder.encode(pageImg));
                 pagesWritten++;
             } catch (IOException ignored) {}
         }

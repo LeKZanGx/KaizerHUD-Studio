@@ -332,10 +332,8 @@ public final class BedrockHexGenerator {
         int sheetsAdded = 0;
         for (Map.Entry<Integer, BufferedImage> e : pageSheets.entrySet()) {
             try {
-                ByteArrayOutputStream bos = new ByteArrayOutputStream();
-                ImageIO.write(e.getValue(), "PNG", bos);
                 String hex = String.format("%02X", e.getKey());
-                zipFiles.put("font/glyph_" + hex + ".png", bos.toByteArray());
+                zipFiles.put("font/glyph_" + hex + ".png", CompactPngEncoder.encode(e.getValue()));
                 usedPages.add(hex);
                 sheetsAdded++;
             } catch (IOException ignored) {}

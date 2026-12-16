@@ -94,7 +94,10 @@ public final class KaizerExtension implements Extension {
 
     @Subscribe
     public void onServerSpawnEntity(ServerSpawnEntityEvent event) {
-        if (nativeModelsActive && modelRegistrar.handleSpawn(event)) {
+        if (ModelEntityRegistrar.inModelRange(event.entityId())) {
+            // a KaizerCore model stand-in: its model, or nothing (never the stand-in pig)
+            if (nativeModelsActive) modelRegistrar.handleSpawn(event, msg -> logger().warning(msg));
+            else event.setCancelled(true);
             return;
         }
         if (displayEntityActive) {

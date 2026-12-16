@@ -452,7 +452,10 @@ fn discover_modern_items(
         let is_vanilla_ns = ns == "minecraft";
         let full_model_id = format!("{}:{}", ns, item_id);
         let base_item = if is_vanilla_ns {
-            full_model_id.clone()
+            match normalize_vanilla_item_stem(&item_id) {
+                Some(norm) => format!("minecraft:{}", norm),
+                None => continue,
+            }
         } else if ns == "modelengine" || ns == "bettermodel" {
             // ModelEngine 4 (1.21.4+) & BetterModel ALWAYS send `ITEM_DISPLAY` bones on `minecraft:bone`
             // with `minecraft:item_model = "modelengine:..."` (even when legacy `leather_horse_armor.json`
@@ -1364,8 +1367,17 @@ fn discover_legacy_overrides(
             continue;
         }
 
+        let norm_stem = if ns == "minecraft" {
+            match normalize_vanilla_item_stem(item_stem) {
+                Some(s) => s,
+                None => continue,
+            }
+        } else {
+            item_stem.to_string()
+        };
+
         ecosystems.insert("Vanilla Legacy CMD".into());
-        let base_item = format!("{}:{}", ns, item_stem);
+        let base_item = format!("{}:{}", ns, norm_stem);
         let max_dmg = vanilla_max_damage(&base_item);
         let kind = infer_item_kind(&base_item);
 
@@ -2887,5 +2899,62 @@ fn parse_tints_default_rgb(tints: Option<&Value>) -> Option<[u8; 3]> {
         None
     } else {
         Some(rgb)
+    }
+}
+
+/// Maps vanilla sub-model stems (e.g. `spyglass_in_hand`, `shield_blocking`) back to the real Java
+/// item stem, or returns `None` for non-item parent templates / stage helpers.
+fn normalize_vanilla_item_stem(stem: &str) -> Option<String> {
+    if stem.is_empty() {
+        return None;
+    }
+    let lo = stem.to_ascii_lowercase();
+    if lo == "generated"
+        || lo == "handheld"
+        || lo == "handheld_rod"
+        || lo == "handheld_mace"
+        || lo.starts_with("template_")
+        || lo.starts_with("destroy_stage")
+        || lo.ends_with("_open_back")
+        || lo.ends_with("_open_front")
+    {
+        return None;
+    }
+    let mapped = match lo.as_str() {
+        "spyglass_in_hand" => "spyglass",
+        "trident_in_hand" | "trident_throwing" => "trident",
+        "shield_blocking" => "shield",
+        "fishing_rod_cast" => "fishing_rod",
+        "broken_elytra" => "elytra",
+        "tooting_goat_horn" => "goat_horn",
+        _ if lo.starts_with("bow_pulling_") => "bow",
+        _ if lo.starts_with("crossbow_pulling_")
+            || lo == "crossbow_arrow"
+            || lo == "crossbow_firework"
+            || lo == "crossbow_standby" =>
+        {
+            "crossbow"
+        }
+        _ if lo.starts_with("brush_brushing_") => "brush",
+        _ if lo.ends_with("_in_hand") && lo.len() > "_in_hand".len() => {
+            &lo[..lo.len() - "_in_hand".len()]
+        }
+        _ => lo.as_str(),
+    };
+    Some(mapped.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_vanilla_item_stem;
+
+    #[test]
+    fn normalizes_vanilla_submodel_stems() {
+        assert_eq!(normalize_vanilla_item_stem("spyglass_in_hand").as_deref(), Some("spyglass"));
+        assert_eq!(normalize_vanilla_item_stem("trident_throwing").as_deref(), Some("trident"));
+        assert_eq!(normalize_vanilla_item_stem("shield_blocking").as_deref(), Some("shield"));
+        assert_eq!(normalize_vanilla_item_stem("bow_pulling_1").as_deref(), Some("bow"));
+        assert_eq!(normalize_vanilla_item_stem("destroy_stage_4"), None);
+        assert_eq!(normalize_vanilla_item_stem("handheld"), None);
     }
 }

@@ -24,7 +24,7 @@ Visual **HUD Studio**, **GUI Studio**, **Dialogue Studio (DLG)**, and **J2B Java
 
 ### 1. Visual HUD Studio
 - **Drag-and-Drop HUD Canvas** — Images, animated flip-book sprites, status bars (health, food, armor, air, XP, custom bars), PlaceholderAPI text slots, player heads, XP level labels, nameplates, hotbar widgets, and live **Minimap** (Java + Bedrock).
-- **HUD Forge & Themes** — 95+ procedural pixel-art HUD presets and themes to kickstart designs in seconds.
+- **Pixel Studio & Creative Art** — Built-in pixel-art sprite/icon editor across HUD, GUI, and Dialogue workspaces (`ui/js/pixelstudio.js`), plus `pixel_*` tools in the local MCP server.
 - **Java HUD Import & Export** — Import existing BetterHud / MythicHUD / HappyHUD / CustomNameplates packs and export Java HUD configs alongside your Bedrock `.mcpack`.
 - **Live Code View & Folder Sync** — Inspect generated `ui/hud_screen.json`, `manifest.json`, and `hud.yml` in real time, apply non-destructive overrides, and sync directly to a Bedrock `development_resource_packs` folder.
 
@@ -47,10 +47,10 @@ Visual **HUD Studio**, **GUI Studio**, **Dialogue Studio (DLG)**, and **J2B Java
 - **Native 1-Entity ModelEngine 4 Compiler (`.bbmodel`)** — Compiles `.bbmodel` blueprints into single native Bedrock `kaizer_meg:*` entities (1 stitched atlas, full bone animations, Catmull-Rom baking, `partvis` bitmasks, and RenderDragon red hurt flash) — cutting entity overhead 30–45×.
 - **Custom Elytra System (2D Static, 2D Animated & 3D Animated)** — Full chest-glider rendering on `minecraft:player` with zero vanilla overlap, custom chest-slot icon JSON UI, and 100% native Bedrock gliding physics.
 - **Pure-RP 2D Custom Spears** — Hold, left-click stab, and right-click spin/charge/jousting animations via pure resource pack + Geyser V2 `use_modifiers` (zero extension needed).
-- **Custom Armor, Blocks, Furniture, Chest GUI Overlays, MoreRows & Emojis** — Full Geyser V2 mappings, inverted backface-outline shell filtering, 85% lossless PNG/JSON compression, and pack merging.
+- **Custom Armor, Blocks, Furniture, Chest GUI Overlays, MoreRows & Emojis** — Full Geyser V2 mappings, inverted backface-outline & Z-fighting mitigation, lossless PNG/JSON compression + SHA-256 icon/asset deduplication, tight `align4` atlases, and pack merging.
 
 ### 5. KaizerConverter — Zero-PC Server-Side Auto-Converter Plugin
-- **1-Command Server Conversion (`/kconvert`)** — Built for server owners without a PC: runs 100% in pure Java headless mode (zero GPU, zero external host) with SHA-256 incremental caching.
+- **1-Command Conversion & In-Game Settings UI (`/kconvert`)** — Built for server owners without a PC: runs 100% in pure Java headless mode (zero GPU) with SHA-256 incremental caching, lossless PNG/JSON/ZIP optimization, auto-backup cap (max 2), and an in-game `/kconvert` Settings UI (**Paper 1.21.6+ Native Dialog** on Java with zero Java RP collision, **Cumulus CustomForm** on Bedrock) including **per-namespace animation toggles**.
 - **Full J2B + Models + Dialogues + Universal HUD** — Auto-detects **CraftEngine / ItemsAdder / Nexo / Oraxen**, **BetterModel / ModelEngine `.bbmodel`**, **LuxDialogues**, and **BetterHud / MythicHUD / HappyHUD** (including custom RPG Mana/Stamina bars, vertical bars, and flipbook strips), and auto-streams `.mcpack` + Geyser V2 mappings directly to local Geyser or `KaizerProxy` on Velocity.
 
 ---
@@ -72,10 +72,10 @@ Visual **HUD Studio**, **GUI Studio**, **Dialogue Studio (DLG)**, and **J2B Java
 
 | Plugin | Version | Purpose | Guide |
 |---|---|---|---|
-| **KaizerCore** | `1.1.4+` | All-in-one server plugin for Paper / Purpur / Folia `1.21.x–26.x`: **Real Mouse Java Dialogs + Bedrock Dynamic HUD menus**, **zAuctionHouse v4 Market (`/market`)**, **Custom & Vanilla 3D Icon Fonts**, Bedrock HUD, **RPG Dialogues**, Java/Bedrock Minimap & World Map, **BedrockHex RGB**, **Universal Display & FancyHolograms Bridge**, **Native 1-Entity ModelEngine 4**, **Custom Elytra Sync**, **Built-in MoreRows**, and **Thrown Trident Fix**. | [plugins/KaizerCore/README.md](plugins/KaizerCore/README.md) · [plugins/README.md](plugins/README.md) · [Java API](plugins/KaizerCore/API.md) |
-| **KaizerConverter** | `1.0.2` | **Zero-PC Server-Side Auto-Converter** for Paper / Purpur / Folia `1.21.x–26.x`: run `/kconvert` directly on your host to convert CraftEngine/IA/Nexo/Oraxen packs, BetterModel/ModelEngine `.bbmodel`, LuxDialogues, and BetterHud/MythicHUD/HappyHUD into Bedrock `.mcpack` + Geyser V2 mappings (pure Java, zero GPU). | [docs/KAIZER_CONVERTER.md](docs/KAIZER_CONVERTER.md) · [plugins/KaizerConverter/README.md](plugins/KaizerConverter/README.md) |
+| **KaizerCore** | `1.1.5+` | All-in-one server plugin for Paper / Purpur / Folia `1.21.x–26.x`: **Real Mouse Java Dialogs + Bedrock Dynamic HUD menus**, **zAuctionHouse v4 Market (`/market`)**, **Custom & Vanilla 3D Icon Fonts**, Bedrock HUD, **RPG Dialogues**, Java/Bedrock Minimap & World Map, **BedrockHex RGB**, **Universal Display & FancyHolograms Bridge**, **Native 1-Entity ModelEngine 4**, **Custom Elytra Sync**, **Built-in MoreRows**, and **Thrown Trident Fix**. | [plugins/KaizerCore/README.md](plugins/KaizerCore/README.md) · [plugins/README.md](plugins/README.md) · [Java API](plugins/KaizerCore/API.md) |
+| **KaizerConverter** | `1.0.3` | **Zero-PC Server-Side Auto-Converter** for Paper / Purpur / Folia `1.21.x–26.x`: run `/kconvert` directly on your host to convert CraftEngine/IA/Nexo/Oraxen packs, BetterModel/ModelEngine `.bbmodel`, LuxDialogues, and BetterHud/MythicHUD/HappyHUD into Bedrock `.mcpack` + Geyser V2 mappings (pure Java, zero GPU). | [docs/KAIZER_CONVERTER.md](docs/KAIZER_CONVERTER.md) · [plugins/KaizerConverter/README.md](plugins/KaizerConverter/README.md) |
 | **KaizerProxy** | `1.0.1+` | Companion **Velocity Proxy Bridge** *(only when Geyser runs on Velocity)*: forwards entity properties, Live Sync Bedrock packs, and `KaizerConverter` packs & Geyser mappings from backend servers to `Geyser-Velocity`. | [plugins/README.md](plugins/README.md) |
-| **KaizerExtension** | `1.0.3+` | Companion **Geyser 2.12+ Extension** (zero `GeyserUtils` required): registers `kaizer:item_display` (with 60fps MoLang billboard `kaizer:bb`, vanilla/custom calibration `kaizer:mode`, and `kaizer:tint`), `kaizer_meg:*` ModelEngine 4 entities, and `kaizer:elytra` on `minecraft:player`. | [plugins/KaizerExtension/README.md](plugins/KaizerExtension/README.md) · [plugins/README.md](plugins/README.md) |
+| **KaizerExtension** | `1.0.4+` | Companion **Geyser 2.12+ Extension** (zero `GeyserUtils` required): registers `kaizer:item_display` (with 60fps MoLang billboard `kaizer:bb`, vanilla/custom calibration `kaizer:mode`, and `kaizer:tint`), `kaizer_meg:*` ModelEngine 4 entities, and `kaizer:elytra` on `minecraft:player`. | [plugins/KaizerExtension/README.md](plugins/KaizerExtension/README.md) · [plugins/README.md](plugins/README.md) |
 
 ## Local MCP Server (AI Assistant Integration)
 

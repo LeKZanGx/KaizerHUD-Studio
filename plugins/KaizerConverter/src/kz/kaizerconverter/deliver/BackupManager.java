@@ -304,12 +304,17 @@ public final class BackupManager {
         if (Files.isRegularFile(p)) list.add(p);
     }
 
-    private void pruneOldBackups(int maxBackups) {
+    /** Deletes older backups beyond {@code maxBackups} (keeping newest-first) and returns the deleted count. */
+    public int pruneOldBackups(int maxBackups) {
+        int keep = Math.max(1, maxBackups);
         List<BackupInfo> all = listBackups();
-        if (all.size() <= maxBackups) return;
-        for (int i = maxBackups; i < all.size(); i++) {
+        if (all.size() <= keep) return 0;
+        int deleted = 0;
+        for (int i = keep; i < all.size(); i++) {
             deleteDirQuietly(all.get(i).dir());
+            if (!Files.exists(all.get(i).dir())) deleted++;
         }
+        return deleted;
     }
 
     private static void deleteDirQuietly(Path dir) {

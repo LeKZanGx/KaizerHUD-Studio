@@ -2,6 +2,54 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.2.6 (2026-12-16)
+
+### English
+
+#### Plugins Updated
+- **Updated `KaizerConverter-1.0.3.jar`**, **`KaizerCore-1.1.5.jar`**, and **`KaizerExtension-1.0.4.jar`** (`KaizerProxy-1.0.1.jar` unchanged)
+- **Upgrade note:** update `KaizerConverter 1.0.3`, `KaizerCore 1.1.5`, and `KaizerExtension 1.0.4` together, then run `/kconvert force` and restart — 3D entity model bitmasks moved from 24-bit to 19-bit (`0..524,287`).
+
+#### Desktop Studio & MCP Server
+- **Pixel Studio**: built-in pixel-art sprite and icon editor integrated across HUD, GUI, and Dialogue workspaces (`ui/js/pixelstudio.js`, `ui/css/pixelstudio.css`), plus `pixel_*` tools in the local MCP server (`mcp-server/pixel_engine.mjs`).
+- **Lossless J2B Pack Optimizer (`src-tauri/src/j2b/`)**: SHA-256 deduplication for `zicons`/`zitems` PNGs (`deduplicate_icon_textures`), lossless PNG compression on WebGL-rendered icons, unused-texture skipping & height-sorted `align4` atlas packing in `.bbmodel`, compact JSON inside `.mcpack`, and `STORED` binary ZIP entries for PNG/OGG assets.
+- **Fixed — `.bbmodel` Z-fighting & flickering planes (`j2b/geometry.rs`, `j2b/bbmodel.rs`)**: expands flat double-sided planes (`size == 0`) to `0.02` px and separates coplanar overlapping faces (up to 3 passes) without shifting side-by-side cubes; fixes false animated-strip cropping on square skins (`64x64`) and HD textures (`512x512`).
+- **Fixed — Geyser startup warnings (`j2b/bbmodel.rs`, `j2b/parsers.rs`)**: uses 19-bit (`< 1M`) animation/bone bitmasks and normalizes vanilla sub-model stems (`spyglass_in_hand`, `trident_in_hand`, `shield_blocking`, etc.) to their real Java item IDs while skipping non-item helper templates.
+
+#### KaizerConverter 1.0.3
+- **In-game `/kconvert` Settings UI + Per-Namespace Animation Control**: opens a native Paper `1.21.6+` Dialog on Java (zero Java resource pack, zero pack collision) and a Cumulus `CustomForm` on Bedrock via Floodgate/Geyser, with full J2B toggles and a dedicated Animation Namespaces page listing `.png.mcmeta` counts per pack (`config-version: 4`).
+- **Lossless J2B Resource Pack Optimizer**: pure-Java `CompactPngEncoder` (1/2/4/8-bit `PLTE+tRNS` indexed PNG + adaptive RGB/RGBA), SHA-256 deduplication for `zicons`, `zmodels` (including `_f*` frames), `.geo.json`, and display animations, unused-texture skipping, tight `align4` atlas packing, compact pack JSON, and `ZipEntry.STORED` for binary assets.
+- **Auto-Backup Cap (Max 2)**: lowers default `backup.max-backups` from `5` to `2` (auto-upgraded via `ConfigUpgrade`) with automatic pruning on plugin startup and conversion.
+- **Fixed — `.bbmodel` Z-fighting, texture crop, 19-bit bitmasks & `*_in_hand` mapping** (matching Desktop Studio).
+
+#### KaizerCore 1.1.5 & KaizerExtension 1.0.4
+- **Fixed — BetterModel T-pose when only Bedrock viewers are present (`BedrockModelBridge`)**: bootstraps built-in animations and ticks `RenderPipeline` when no Java viewer is attached.
+- **Fixed — Standby pig glitch on pack mismatch**: proxy entities identify models via FNV-1a 64-bit UUID hash (`KZMG` marker) instead of list slot index, and `KaizerExtension` suppresses unknown spawns cleanly.
+- **Fixed — Geyser `+- 1 million` int property WARN spam**: `ModelEntityRegistrar` and `BedrockModelBridge` use 19-bit (`0..524,287`) property bitmasks.
+
+### ภาษาไทย
+
+#### ปลั๊กอินที่อัปเดตในเวอร์ชันนี้
+- **อัปเดต `KaizerConverter-1.0.3.jar`**, **`KaizerCore-1.1.5.jar`** และ **`KaizerExtension-1.0.4.jar`** (`KaizerProxy-1.0.1.jar` ไม่เปลี่ยน)
+- **หมายเหตุการอัปเดต:** กรุณาอัปเดตทั้ง 3 ไฟล์นี้พร้อมกัน แล้วสั่ง `/kconvert force` + รีสตาร์ทเซิร์ฟเวอร์ เพราะระบบ bitmask ของโมเดล 3D ปรับจาก 24-bit เป็น 19-bit (`0..524,287`)
+
+#### Desktop Studio & MCP Server
+- **Pixel Studio**: เครื่องมือวาดและแก้ไขภาพพิกเซลในตัว ใช้งานได้จาก HUD, GUI และ Dialogue Studio (`ui/js/pixelstudio.js`) พร้อมเครื่องมือ `pixel_*` บน MCP Server (`mcp-server/pixel_engine.mjs`)
+- **Optimize แพ็ก J2B แบบ Lossless (`src-tauri/src/j2b/`)**: แชร์ไฟล์ไอคอน `zicons`/`zitems` ที่เหมือนกันอัตโนมัติ, บีบอัดไอคอน WebGL แบบ Lossless PNG, ข้าม texture ที่ไม่ถูกใช้และเรียง Atlas แบบ `align4` ใน `.bbmodel`, ย่อ JSON ใน `.mcpack` และเก็บไฟล์ภาพ/เสียงใน ZIP แบบ `STORED`
+- **แก้ — โมเดล `.bbmodel` แผ่นกระพริบ/Z-fighting และตัด texture ผิด**: ขยายแผ่นแบนสองด้าน (`size == 0`) เป็น `0.02` px และแยกผิวที่ซ้อนระนาบเดียวกันออก (สูงสุด 3 รอบ) โดยไม่ขยับบล็อกข้างเคียง พร้อมแก้การตัดภาพสกินจัตุรัส/HD (`64x64`, `512x512`) ผิดเป็นแผ่น animation
+- **แก้ — คำเตือน Geyser ตอนเปิดเซิร์ฟ**: ปรับ bitmask ของแอนิเมชัน/ชิ้นส่วนโมเดล 3D เป็น 19-bit (`< 1,000,000`) และแปลงชื่อ sub-model ของ vanilla (`spyglass_in_hand`, `trident_in_hand`, `shield_blocking` ฯลฯ) กลับเป็นชื่อไอเทมจริงของ Java
+
+#### KaizerConverter 1.0.3
+- **หน้าตั้งค่า `/kconvert` ในเกม + ปิดแอนิเมชันรายแพ็ก**: ฝั่ง Java (`1.21.6+`) ใช้ Dialog แท้แบบไม่พึ่ง RP และฝั่ง Bedrock ใช้ Cumulus `CustomForm` มีสวิตช์ปรับ J2B ครบพร้อมหน้าแยก **Animation Namespaces** ให้เลือกเปิด/ปิดแอนิเมชันแยกตามแพ็ก (`config-version: 4`)
+- **Optimize แพ็ก J2B แบบ Lossless**: เพิ่ม `CompactPngEncoder` (Indexed PNG `1/2/4/8-bit` + Adaptive RGB/RGBA), แชร์ไฟล์ PNG/geo/animation ที่เหมือนกันด้วย SHA-256, ข้าม texture ที่ไม่ได้ใช้งานจริง, จัดหน้า Atlas แบบ `align4` ไม่พองตัวเป็นกำลังสอง, และเขียน JSON แบบย่อพร้อมเก็บไฟล์ภาพ/เสียงใน ZIP แบบ `STORED`
+- **จำกัด Auto-Backup สูงสุด 2 ชุด**: ปรับค่าเริ่มต้น `backup.max-backups` เป็น `2` (อัปเกรดจาก `5` ให้อัตโนมัติ) และลบของเก่าอัตโนมัติทั้งตอนเปิดเซิร์ฟและหลังแปลงไฟล์
+- **แก้ — `.bbmodel` Z-fighting, ตัด texture ผิด, bitmask 19-bit และ `*_in_hand`** ให้ตรงกับ Desktop Studio
+
+#### KaizerCore 1.1.5 & KaizerExtension 1.0.4
+- **แก้ — โมเดล BetterModel ยืนตรง (T-pose) เมื่อมีแต่ผู้เล่น Bedrock**: ให้ `BedrockModelBridge` กระตุ้นแอนิเมชันและ tick `RenderPipeline` อัตโนมัติแม้ไม่มีผู้เล่น Java อยู่ใกล้
+- **แก้ — โมเดลขึ้นเป็นหมูเมื่อแพ็กไม่ตรง**: ระบุตัวโมเดลผ่าน UUID hash (FNV-1a 64-bit, `KZMG`) แทนลำดับลิสต์ และให้ `KaizerExtension` ซ่อน entity ที่ยังไม่รู้จักอย่างปลอดภัย
+- **แก้ — สแปม WARN `+- 1 million` ใน Geyser**: ใช้ bitmask 19-bit (`0..524,287`) แทน 24-bit
+
 ## v1.2.5 (2026-12-15)
 
 ### English

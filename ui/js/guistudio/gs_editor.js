@@ -2713,10 +2713,11 @@
             const is = this.lookOf(e);
             const btn = e.type === 'button';
             const seg = `<div class="gs-seg gs-lookseg${btn ? ' five' : ''}">${[['panel', btn ? 'Button' : 'Panel'], ['shape', 'Shape'], ['icon', 'Icon'], ['picture', 'Picture']].concat(btn ? [['none', 'None']] : []).map(([v, l]) => `<button type="button" class="${is === v ? 'active' : ''}" data-look="${v}">${l}</button>`).join('')}</div>`;
-            if (is === 'shape' || is === 'icon') return `<div class="gs-section"><div class="gs-sec-head">Look</div>${seg}<button type="button" class="ghost-btn block" data-action="edit-gen">Edit ${is}…</button></div>`;
+            const px = window.KzPixelStudio ? '<button type="button" class="ghost-btn block" data-action="pixel-edit" title="Redraw it pixel by pixel in Pixel Studio">Edit pixels…</button>' : '';
+            if (is === 'shape' || is === 'icon') return `<div class="gs-section"><div class="gs-sec-head">Look</div>${seg}<button type="button" class="ghost-btn block" data-action="edit-gen">Edit ${is}…</button>${px}</div>`;
             if (is === 'none' && Pr) return `<div class="gs-section"><div class="gs-sec-head">Look</div>${seg}<div class="gs-hint">See-through: only the label shows. Good for a click area over a picture.</div></div>`;
             if (!Pr || is !== 'panel') return `<div class="gs-section"><div class="gs-sec-head">Look</div>${Pr ? seg : ''}${this.imagePicker('Picture', 'image', e.image)}${btn ? this.imagePicker('Hover picture', 'hoverImage', e.hoverImage, GS.Mouse && GS.Mouse.isMouse(this.menu()) ? { tag: 'Bedrock only' } : null) : ''}
-                  <button class="ghost-btn block" data-action="fit-image">Size to picture</button></div>`;
+                  <button class="ghost-btn block" data-action="fit-image">Size to picture</button>${e.image ? px : ''}</div>`;
             const o = e.gen.opts, K = Pr.KINDS[o.kind];
             let h = '<div class="gs-section"><div class="gs-sec-head">Look</div>' + seg;
             if (o.kind !== 'icon') {
@@ -2862,6 +2863,62 @@
                 }
                 this.changed();
             });
+        },
+
+        /* ───────────── Pixel Studio (js/pixelstudio.js) ───────────── */
+
+        /** Insert → Draw pixel art: a new picture element */
+        addPixel() {
+            if (!window.KzPixelStudio) return;
+            KzPixelStudio.open({
+                title: 'Pixel Studio · GUI picture', saveLabel: 'Add to menu', w: 32, h: 32,
+                onSave: (r) => {
+                    [r].concat(r.extra || []).forEach((x, n) => this.addPixelElement(x, n));
+                },
+            }).catch(err => GS.toast('Could not open Pixel Studio: ' + err.message, 'error'));
+        },
+        /** one Pixel Studio picture → a new picture element (n staggers several) */
+        addPixelElement(r, n) {
+            const ids = r.frames.map((d, i) => M.addImage(this.project, { name: r.name + (i ? '_' + (i + 1) : '') + '.png', data: d, w: r.w, h: r.h }));
+            this.addElement('image', ids[0]);
+            const e = this.element();
+            if (!e) return;
+            if (n) { const m = this.menu(); e.x = Math.min(Math.max(0, m.width - e.w), e.x + 8 * n); e.y = Math.min(Math.max(0, m.height - e.h), e.y + 8 * n); }
+            if (ids.length > 1) { e.frames = ids.slice(1, 64); e.fps = r.fps; }
+            if (r.doc) e.pixelDoc = r.doc;
+            this.changed();
+        },
+        /** Properties → Edit pixels: redraw the element's picture (a shape or icon becomes a plain picture) */
+        pixelEdit() {
+            const e = this.element();
+            if (!e || !window.KzPixelStudio) return;
+            const im = this.project.images[e.image];
+            if (!im) return this.addPixel();
+            const frames = [im.data].concat((e.frames || []).map(id => this.project.images[id] && this.project.images[id].data).filter(Boolean));
+            const elId = e.id;
+            KzPixelStudio.open({
+                title: 'Pixel Studio · GUI picture', saveLabel: 'Apply',
+                name: String(im.name || 'pixel_art').replace(/\.[a-z0-9]+$/i, ''),
+                image: im.data, frames: frames.length > 1 ? frames : null, fps: e.fps, doc: e.pixelDoc,
+                onSave: (r) => {
+                    const el = this.element(elId);
+                    if (!el) return;
+                    this.checkpoint();
+                    const res = Math.max(1, im.res || 1);
+                    const ids = r.frames.map((d, i) => M.addImage(this.project, { name: r.name + (i ? '_' + (i + 1) : '') + '.png', data: d, w: r.w, h: r.h, res }));
+                    const old = M.imageGuiSize(im, el.detail);
+                    const follows = el.w === old.w && el.h === old.h;
+                    if (el.type === 'button') this.dropStyle(el);
+                    if (el.type === 'image' && el.gen) delete el.gen;
+                    el.image = ids[0];
+                    el.frames = ids.slice(1, 64);
+                    if (ids.length > 1) el.fps = r.fps;
+                    el.pixelDoc = r.doc || null;
+                    if (follows) { const gs = M.imageGuiSize(this.project.images[ids[0]], el.detail); el.w = gs.w; el.h = gs.h; }
+                    this.changed();
+                    (r.extra || []).forEach((x, n) => this.addPixelElement(x, n + 1));
+                },
+            }).catch(err => GS.toast('Could not open Pixel Studio: ' + err.message, 'error'));
         },
 
         clearImage(key) {
@@ -3973,6 +4030,7 @@
                 else if (a === 'clear-frames') this.clearFrames();
                 else if (a === 'play-motion') this.playMotion();
                 else if (a === 'edit-gen') this.editGenerated();
+                else if (a === 'pixel-edit') this.pixelEdit();
                 else if (a === 'pick-item') this.pickItem();
                 else if (a === 'pick-model') this.pickModel();
                 else if (a === 'open-custom-assets') GS.CustomAssets && GS.CustomAssets.openManagerDialog(() => this.renderAll());

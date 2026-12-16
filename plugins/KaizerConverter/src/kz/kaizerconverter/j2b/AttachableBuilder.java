@@ -3,6 +3,9 @@ package kz.kaizerconverter.j2b;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Generates exact Bedrock attachables, hand/head/bow-pull/trident-raise display animations,
  * animated flipbook render controllers, 2D armor attachables, and 2D/3D custom Elytra attachables
@@ -135,6 +138,39 @@ public final class AttachableBuilder {
             String tpSpearOffAnim,
             String fpSpearAnim
     ) {
+        List<String> paths = new ArrayList<>(Math.max(1, frameCount));
+        if (frameCount > 1) {
+            for (int f = 0; f < frameCount; f++) {
+                paths.add(baseTexturePath + "_f" + f);
+            }
+        } else {
+            paths.add(baseTexturePath);
+        }
+        return item3DAttachable(
+                bedrockId, geoIdentifier, paths, renderControllerId,
+                tpMainAnim, tpOffAnim, tpHeadAnim, fpMainAnim, fpOffAnim,
+                fpBowPullAnim, tpTridentMainAnim, tpTridentOffAnim, fpTridentAnim,
+                tpSpearMainAnim, tpSpearOffAnim, fpSpearAnim);
+    }
+
+    public static JsonObject item3DAttachable(
+            String bedrockId,
+            String geoIdentifier,
+            List<String> frameTexturePaths,
+            String renderControllerId,
+            String tpMainAnim,
+            String tpOffAnim,
+            String tpHeadAnim,
+            String fpMainAnim,
+            String fpOffAnim,
+            String fpBowPullAnim,
+            String tpTridentMainAnim,
+            String tpTridentOffAnim,
+            String fpTridentAnim,
+            String tpSpearMainAnim,
+            String tpSpearOffAnim,
+            String fpSpearAnim
+    ) {
         JsonObject root = new JsonObject();
         root.addProperty("format_version", "1.10.0");
         JsonObject att = new JsonObject();
@@ -147,14 +183,15 @@ public final class AttachableBuilder {
         desc.add("materials", mats);
 
         JsonObject texs = new JsonObject();
-        if (frameCount > 1) {
-            texs.addProperty("default", baseTexturePath + "_f0");
+        if (frameTexturePaths != null && frameTexturePaths.size() > 1) {
+            texs.addProperty("default", frameTexturePaths.get(0));
             texs.addProperty("enchanted", "textures/misc/enchanted_item_glint");
-            for (int f = 0; f < frameCount; f++) {
-                texs.addProperty("af_" + f, baseTexturePath + "_f" + f);
+            for (int f = 0; f < frameTexturePaths.size(); f++) {
+                texs.addProperty("af_" + f, frameTexturePaths.get(f));
             }
         } else {
-            texs.addProperty("default", baseTexturePath);
+            String single = (frameTexturePaths == null || frameTexturePaths.isEmpty()) ? "" : frameTexturePaths.get(0);
+            texs.addProperty("default", single);
             texs.addProperty("enchanted", "textures/misc/enchanted_item_glint");
         }
         desc.add("textures", texs);

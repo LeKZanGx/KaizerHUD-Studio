@@ -199,7 +199,10 @@ export function newHudElement(type, spec = {}, existing = [], group = 'Main') {
     barMaxSize: spec.barMaxSize || [...size],
     barTexturePath: barTexPath,
     slicedImages: Array.isArray(spec.slicedImages) ? spec.slicedImages : [],
+    sliceDirection: ['left', 'right', 'center', 'top', 'bottom'].includes(spec.sliceDirection) ? spec.sliceDirection : 'left',
     previewStep: spec.previewStep || 16,
+    // Pixel Studio layers (pixel_place / ui/js/pixelstudio.js), kept so the picture can be edited again
+    pixelDoc: spec.pixelDoc || null,
     barEffects: Array.isArray(spec.barEffects) ? spec.barEffects : [],
     useLinkedPosition: spec.useLinkedPosition === true,
     linkedPositionId: spec.linkedPositionId || null,
