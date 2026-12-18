@@ -49,7 +49,7 @@ import java.util.concurrent.TimeUnit;
 )
 public final class KaizerProxy {
 
-    static final String VERSION = "1.0.0";
+    static final String VERSION = "1.0.1";
     static final MinecraftChannelIdentifier CHANNEL = MinecraftChannelIdentifier.create("kaizer", "geyser");
     static final int PROTOCOL = 1;
 
@@ -150,7 +150,10 @@ public final class KaizerProxy {
                 int off = in.readInt();
                 int len = in.readInt();
                 byte[] bytes = in.readNBytes(len);
-                packs.chunk(name, off, bytes);
+                if (packs.chunk(name, off, bytes)) {
+                    logger.info("Bedrock pack \"{}\" from {} saved: Bedrock players get it from their next join.",
+                            name, server.getServerInfo().getName());
+                }
             }
             case T_PACK_END -> {
                 String name = in.readUTF();

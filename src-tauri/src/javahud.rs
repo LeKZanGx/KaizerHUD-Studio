@@ -2885,10 +2885,15 @@ mod tests {
         assert_eq!(els2[2]["visibility"]["op"], ">");
     }
 
-    /// Runs the importer over every pack in KZ_HUD_PACKS (folders and zips)
+    /// Runs the importer over every pack in KZ_HUD_PACKS (folders and zips):
+    /// `KZ_HUD_PACKS=... cargo test --lib real_packs -- --ignored --nocapture`
     #[test]
+    #[ignore]
     fn real_packs() {
-        let Ok(dir) = std::env::var("KZ_HUD_PACKS") else { return };
+        let Ok(dir) = std::env::var("KZ_HUD_PACKS") else {
+            eprintln!("KZ_HUD_PACKS not set");
+            return;
+        };
         let out_dir = std::env::var("KZ_OUT").ok();
         for entry in std::fs::read_dir(&dir).unwrap().flatten() {
             let p = entry.path();

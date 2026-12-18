@@ -1,4 +1,4 @@
-# Companion Server Plugins (`KaizerCore`, `KaizerProxy` & `KaizerExtension`)
+# Companion Server Plugins (`KaizerCore`, `KaizerConverter`, `KaizerProxy` & `KaizerExtension`)
 
 [English](#english) · [ภาษาไทย](#ภาษาไทย)
 
@@ -13,11 +13,12 @@
 
 | Plugin | Version | Used with | Put in |
 |---|---|---|---|
-| `KaizerCore-1.1.0.jar` | `1.1.0` | **HUD Studio + GUI Studio + J2B + Dialogue Studio** *(Bedrock HUD, Minimap, RPG Dialogues, Menus, BedrockHex, Custom Tooltips, Display/Hologram Bridges, ModelEngine 4 & BetterModel 3.x, Custom Elytra, MoreRows, Trident Fix, Velocity Proxy Link)* | `plugins/` on Paper / Purpur / Folia `1.21.x–26.x` |
-| `KaizerProxy-1.0.0.jar` | `1.0.0` | **Velocity Proxy Bridge** *(only when Geyser runs on Velocity — forwards KaizerCore's entity properties & Live Sync Bedrock packs to `Geyser-Velocity`)* | `plugins/` on Velocity next to `Geyser-Velocity` |
-| `KaizerExtension-1.0.3.jar` | `1.0.3` | **J2B Pack Converter** *(Geyser 2.12+ Extension for `kaizer:item_display`, `kaizer_meg:*` ModelEngine/BetterModel, `kaizer:elytra` — zero `GeyserUtils` needed)* | `plugins/Geyser-Spigot/extensions/` *(or `plugins/Geyser-Velocity/extensions/` on Velocity)* |
+| `KaizerCore-1.1.5.jar` | `1.1.5` | **HUD Studio + GUI Studio + J2B + Dialogue Studio** *(Real Mouse Java Dialogs 1.21.6+, Bedrock Dynamic HUD menus, Live Kaizer Market `/market` for zAuctionHouse v4, Custom & Vanilla 3D Icon Fonts, Bedrock HUD, Minimap, RPG Dialogues, BedrockHex, Custom Tooltips, Display/Hologram Bridges, ModelEngine 4 & BetterModel 3.x, Custom Elytra, MoreRows, Trident Fix, Velocity Proxy Link)* | `plugins/` on Paper / Purpur / Folia `1.21.x–26.x` |
+| `KaizerConverter-1.0.3.jar` | `1.0.3` | **Zero-PC Server-Side Auto-Converter (`/kconvert`)** *(Pure Java headless J2B converter for CraftEngine / ItemsAdder / Nexo / Oraxen, BetterModel / ModelEngine `.bbmodel`, LuxDialogues, and BetterHud / MythicHUD / HappyHUD — zero PC / GPU required)* | `plugins/` on Paper / Purpur / Folia `1.21.x–26.x` |
+| `KaizerProxy-1.0.1.jar` | `1.0.1` | **Velocity Proxy Bridge** *(only when Geyser runs on Velocity — forwards KaizerCore's entity properties, Live Sync packs, and `KaizerConverter` `.mcpack` + Geyser `custom_mappings` to `Geyser-Velocity`)* | `plugins/` on Velocity next to `Geyser-Velocity` |
+| `KaizerExtension-1.0.4.jar` | `1.0.4` | **J2B Pack Converter** *(Geyser 2.12+ Extension for `kaizer:item_display`, `kaizer_meg:*` ModelEngine/BetterModel, `kaizer:elytra` — zero `GeyserUtils` needed)* | `plugins/Geyser-Spigot/extensions/` *(or `plugins/Geyser-Velocity/extensions/` on Velocity)* |
 
-**KaizerCore** is the all-in-one server plugin for everything KaizerHUD Studio makes: GUI Studio menus (TextDisplay holograms + mouse cursor for Java, server forms for Bedrock), RPG NPC dialogues from Dialogue Studio, the Bedrock HUD from HUD Studio (hidden Title Multi-Bank up to ~2,000 bytes), live Java/Bedrock Minimap & World Map, plus the full J2B Bedrock Bridge suite.
+**KaizerCore** is the all-in-one server plugin for everything KaizerHUD Studio makes: GUI Studio menus (**Real Mouse Java Dialogs 1.21.6+**, **Bedrock Dynamic HUD** overlays, Hologram fallback, and Bedrock Forms), **Live Kaizer Market (`/market`)** with zAuctionHouse v4 & 3D confirm page, **Custom & Vanilla 3D Icon Fonts**, RPG NPC dialogues from Dialogue Studio, the Bedrock HUD from HUD Studio (hidden Title Multi-Bank up to ~2,000 bytes), live Java/Bedrock Minimap & World Map, plus the full J2B Bedrock Bridge suite.
 
 **Server requirements:**
 - **Required:** Paper / Purpur / Folia `1.21.x–26.x` (Java 21+)
@@ -39,7 +40,8 @@
 3. Restart the server (required for Geyser to load new `.mcpack` / extension changes), or run `/kcore reload`, `/kcore hud reload`, `/kcore hex reload`.
 
 **Commands** (`/kui` still works for `/kcore`):
-- `/kcore open <menu> [player]`, `close [player]`, `list`, `reload`, `fov <deg>`, `speed <x>`
+- `/kcore open <menu> [player]`, `close [player]`, `list`, `reload`, `fov <deg>`, `speed <x>`, `mousetest [small|medium|large]`
+- `/kcore addons <list|info <id>|reload [id]>` *(v1.2.2+)* — manage drop-in Java addons & check Skript hook status ([Addons & Skript guide](../docs/ADDONS_AND_SKRIPT.md))
 - `/kcore hud [toggle|reload|status]` — same as `/kzbos`
 - `/kcore minimap [on|off|status]`
 - `/kcore dlg start <id> [page] [player]` · `stop [player]` · `list` · `reload` — RPG dialogues ([Dialogue Studio guide](../docs/DIALOGUE_STUDIO.md))
@@ -67,7 +69,7 @@
 
 **KaizerLive Sync:** configure `live-sync:` in `config.yml` (port 28420), run `/kcore link`, and push draft/published menus and HUDs directly from Studio.
 
-**More:** [KaizerCore/README.md](KaizerCore/README.md) · [KaizerExtension/README.md](KaizerExtension/README.md) · [Java API](KaizerCore/API.md) · [J2B Guide](../docs/J2B_PACK_CONVERTER.md) · [GUI Studio](../docs/GUI_STUDIO.md)
+**More:** [KaizerCore/README.md](KaizerCore/README.md) · [KaizerConverter/README.md](KaizerConverter/README.md) · [KaizerExtension/README.md](KaizerExtension/README.md) · [Java API](KaizerCore/API.md) · [Zero-PC KaizerConverter](../docs/KAIZER_CONVERTER.md) · [Addons & Skript](../docs/ADDONS_AND_SKRIPT.md) · [J2B Guide](../docs/J2B_PACK_CONVERTER.md) · [GUI Studio](../docs/GUI_STUDIO.md)
 
 ---
 
@@ -82,6 +84,10 @@
   cd plugins/KaizerCore
   mvn -B clean package
 
+  # KaizerConverter -> plugins/KaizerConverter/target/KaizerConverter-<version>.jar
+  cd ../KaizerConverter
+  mvn -B clean test package
+
   # KaizerProxy -> plugins/KaizerProxy/target/KaizerProxy-<version>.jar
   cd ../KaizerProxy
   mvn -B clean package
@@ -90,7 +96,7 @@
   cd ../KaizerExtension
   mvn -B clean package
   ```
-- Sources live under `plugins/KaizerCore/src/kz/kaizercore/`, `plugins/KaizerProxy/src/kz/kaizerproxy/`, and `plugins/KaizerExtension/src/kz/kaizerextension/`.
+- Sources live under `plugins/KaizerCore/src/kz/kaizercore/`, `plugins/KaizerConverter/src/kz/kaizerconverter/`, `plugins/KaizerProxy/src/kz/kaizerproxy/`, and `plugins/KaizerExtension/src/kz/kaizerextension/`.
 
 ---
 
@@ -100,9 +106,10 @@
 
 | ปลั๊กอิน | เวอร์ชัน | ใช้คู่กับ | นำไปวางที่ |
 |---|---|---|---|
-| `KaizerCore-1.1.0.jar` | `1.1.0` | **HUD Studio + GUI Studio + J2B + Dialogue Studio** *(HUD, มินิแมพ, บทสนทนา RPG, เมนู, BedrockHex, Custom Tooltip, Display/Hologram Bridge, ModelEngine 4 & BetterModel 3.x, Custom Elytra, MoreRows, สามง่าม 3D, Velocity Proxy Link)* | โฟลเดอร์ `plugins/` บน Paper / Purpur / Folia `1.21.x–26.x` |
-| `KaizerProxy-1.0.0.jar` | `1.0.0` | **ปลั๊กอินฝั่ง Velocity Proxy** *(เฉพาะกรณีรัน Geyser บน Velocity — รับคำสั่ง entity properties และ Live Sync Bedrock pack จาก KaizerCore ส่งเข้า `Geyser-Velocity`)* | โฟลเดอร์ `plugins/` บน Velocity คู่กับ `Geyser-Velocity` |
-| `KaizerExtension-1.0.3.jar` | `1.0.3` | **J2B Pack Converter** *(Geyser 2.12+ Extension สำหรับ `kaizer:item_display`, `kaizer_meg:*`, `kaizer:elytra` — ไม่ต้องลง `GeyserUtils`)* | `plugins/Geyser-Spigot/extensions/` *(หรือ `plugins/Geyser-Velocity/extensions/` บน Velocity)* |
+| `KaizerCore-1.1.5.jar` | `1.1.5` | **HUD Studio + GUI Studio + J2B + Dialogue Studio** *(เมนูเมาส์จริง Java 1.21.6+, Bedrock Dynamic HUD, ตลาด `/market` เชื่อม zAuctionHouse v4, ไอคอน 3D Custom/Vanilla, HUD, มินิแมพ, บทสนทนา RPG, BedrockHex, Custom Tooltip, Display/Hologram Bridge, ModelEngine 4 & BetterModel 3.x, Custom Elytra, MoreRows, สามง่าม 3D, Velocity Proxy Link)* | โฟลเดอร์ `plugins/` บน Paper / Purpur / Folia `1.21.x–26.x` |
+| `KaizerConverter-1.0.3.jar` | `1.0.3` | **ปลั๊กอินแปลงไฟล์บนเซิร์ฟโดยตรง (`/kconvert` — ไม่ต้องใช้คอม)** *(แปลง CraftEngine / ItemsAdder / Nexo / Oraxen, โมเดล `.bbmodel`, LuxDialogues, และ BetterHud / MythicHUD / HappyHUD เป็น Bedrock + Geyser V2 ด้วย Pure Java 100%)* | โฟลเดอร์ `plugins/` บน Paper / Purpur / Folia `1.21.x–26.x` |
+| `KaizerProxy-1.0.1.jar` | `1.0.1` | **ปลั๊กอินฝั่ง Velocity Proxy** *(เฉพาะกรณีรัน Geyser บน Velocity — รับคำสั่ง entity properties, Live Sync pack, และสตรีมแพ็ก/mapping จาก `KaizerConverter` ส่งเข้า `Geyser-Velocity`)* | โฟลเดอร์ `plugins/` บน Velocity คู่กับ `Geyser-Velocity` |
+| `KaizerExtension-1.0.4.jar` | `1.0.4` | **J2B Pack Converter** *(Geyser 2.12+ Extension สำหรับ `kaizer:item_display`, `kaizer_meg:*`, `kaizer:elytra` — ไม่ต้องลง `GeyserUtils`)* | `plugins/Geyser-Spigot/extensions/` *(หรือ `plugins/Geyser-Velocity/extensions/` บน Velocity)* |
 
 **ความต้องการของเซิร์ฟเวอร์:**
 - **จำเป็น:** Paper / Purpur / Folia `1.21.x–26.x` (Java 21+)
@@ -113,7 +120,8 @@
 2. Export จาก Studio (HUD / GUI / J2B) แล้วนำไฟล์ลงเซิร์ฟ (`hud.yml`, `gui/`, `bedrockhex.json`, `packs/*.mcpack`, `custom_mappings/*.json`) จากนั้นรีสตาร์ตเซิร์ฟเวอร์
 
 **คำสั่งหลัก** (`/kui` ใช้แทน `/kcore` ได้):
-- `/kcore open <menu> [player]`, `close`, `list`, `reload`, `fov`, `speed`
+- `/kcore open <menu> [player]`, `close`, `list`, `reload`, `fov`, `speed`, `mousetest [small|medium|large]`
+- `/kcore addons <list|info <id>|reload [id]>` *(v1.2.2+)* — จัดการ Java Addon และดูสถานะ Skript ([คู่มือ Addon & Skript](../docs/ADDONS_AND_SKRIPT.md))
 - `/kcore hud [toggle|reload|status]` (เหมือน `/kzbos`) · `/kcore minimap [on|off|status]`
 - `/kcore hex <test|status|mode|material|preview|reload>` — จัดการ BedrockHex RGB
 - `/kcore trident <y|back|debug> [value]` — จูนระยะสามง่าม 3D สดในเกม
@@ -125,7 +133,7 @@
 - **ModelEngine 4 แบบ 1 Entity (`BedrockModelBridge`):** เรนเดอร์มอนสเตอร์/VFX เหลือ 1 ตัว พร้อมตีตัวแดงและ `partvis`
 - **Custom 2D/3D Elytra, MoreRows ในตัว, และแก้สามง่ามลอย 3D**
 
-**ดูเพิ่ม:** [KaizerCore/README.md](KaizerCore/README.md) · [KaizerExtension/README.md](KaizerExtension/README.md) · [Java API](KaizerCore/API.md) · [คู่มือ J2B](../docs/J2B_PACK_CONVERTER.md)
+**ดูเพิ่ม:** [KaizerCore/README.md](KaizerCore/README.md) · [KaizerExtension/README.md](KaizerExtension/README.md) · [Java API](KaizerCore/API.md) · [คู่มือ Addon & Skript (v1.2.2)](../docs/ADDONS_AND_SKRIPT.md) · [คู่มือ J2B](../docs/J2B_PACK_CONVERTER.md)
 
 ---
 

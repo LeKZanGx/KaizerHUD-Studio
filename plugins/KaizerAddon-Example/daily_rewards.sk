@@ -1,0 +1,49 @@
+# ==============================================================================
+# KaizerCore + Skript Example: Daily Rewards Menu (Java + Bedrock)
+# ==============================================================================
+# Drop this file into: plugins/Skript/scripts/daily_rewards.sk
+# Requires: KaizerCore + Skript (https://github.com/skriptlang/skript)
+#
+# In GUI Studio:
+#   - Create a menu with id: daily_rewards
+#   - Add Text element using placeholders: {streak} and {platform}
+#   - Add Item element with id: reward_icon
+#   - Add Button with id: btn_claim and action: sk:claim:day1
+# ==============================================================================
+
+command /daily:
+    trigger:
+        open kaizer menu "daily_rewards" to player
+
+on kaizer menu open of "daily_rewards":
+    set {_streak} to {daily::streak::%player's uuid%} ? 0
+    set kaizer var "streak" of player to "%{_streak}%"
+
+    if player is a bedrock player:
+        set kaizer var "platform" of player to "Bedrock"
+    else:
+        set kaizer var "platform" of player to "Java"
+
+    if {daily::claimed::%player's uuid%} is true:
+        set kaizer item "reward_icon" of player to lime stained glass pane
+        set kaizer tooltip "btn_claim" of player to "&aAlready claimed today!"
+    else:
+        set kaizer item "reward_icon" of player to 5 diamonds
+        set kaizer tooltip "btn_claim" of player to "&eClick to claim 5 Diamonds!"
+
+on kaizer action "claim":
+    set {_slot} to event-kaizer-arg
+    if {daily::claimed::%player's uuid%} is true:
+        send "&cYou already claimed your daily reward today!" to player
+        stop
+
+    set {daily::claimed::%player's uuid%} to true
+    add 1 to {daily::streak::%player's uuid%}
+    give 5 diamonds to player
+    send "&aClaimed daily reward (%{_slot}%)! Streak: &e%{daily::streak::%player's uuid%}%" to player
+
+    # Update live UI immediately without closing the menu (Java & Bedrock)
+    set kaizer var "streak" of player to "%{daily::streak::%player's uuid%}%"
+    set kaizer item "reward_icon" of player to lime stained glass pane
+    set kaizer tooltip "btn_claim" of player to "&aClaimed!"
+    refresh kaizer menu of player

@@ -888,6 +888,39 @@ export function importImageFile(filePath) {
 }
 
 const UI_KIT_PRESETS = {
+  // the new Bedrock UI look: flat faces, dark 1 px outline, square corners, green primary
+  bedrock_ore: {
+    bgTop: '#313233f8',
+    bgBottom: '#2b2c2df8',
+    surfaceTop: '#48494af2',
+    surfaceBottom: '#3e3f40f4',
+    border: '#1e1e1f',
+    accent: '#3c8527',
+    accentDeep: '#27591a',
+    hoverTop: '#5a5b5cf4',
+    hoverBottom: '#4c4d4ef6',
+    borderStyle: 'solid',
+    cardBorder: 'solid',
+    cut: 0,
+    radius: 0,
+    noise: null,
+    scanlines: false,
+    tokens: {
+      textPrimary: '#ffffff',
+      textMuted: '#c4c5c8',
+      textAccent: '#a3e06a',
+      danger: '#f87171',
+      success: '#86efac',
+      bgHex: '#313233',
+      surfaceHex: '#48494a',
+      borderHex: '#1e1e1f',
+      accentHex: '#3c8527',
+      gridGap: 8,
+      outerMargin: 12,
+      titleScale: 1.5,
+      bodyScale: 1.0,
+    },
+  },
   dark_fantasy: {
     bgTop: '#161124f2',
     bgBottom: '#0b0814f6',

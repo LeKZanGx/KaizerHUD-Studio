@@ -89,24 +89,28 @@ final class BedrockTridentFix implements Listener {
         final UUID proxyUuid;
         final Trident entity;
         final ItemStack itemStack;
+        final boolean customDisplay;
         final Set<UUID> viewers = ConcurrentHashMap.newKeySet();
+        final Set<UUID> rotPending = ConcurrentHashMap.newKeySet();
         volatile float flightYaw;
         volatile float elevDeg;
         volatile double lastStandX;
         volatile double lastStandY;
         volatile double lastStandZ;
         volatile float lastArmRotX = Float.NaN;
+        volatile float lastYaw = Float.NaN;
         volatile boolean wasLanded;
         volatile int landedResyncTicks;
         volatile boolean forceSync;
         volatile ScheduledTask syncTask;
 
-        CustomTridentProxy(Trident entity, ItemStack itemStack, int proxyStandId) {
+        CustomTridentProxy(Trident entity, ItemStack itemStack, int proxyStandId, boolean customDisplay) {
             this.realEntityId = entity.getEntityId();
             this.proxyStandId = proxyStandId;
             this.proxyUuid = UUID.randomUUID();
             this.entity = entity;
             this.itemStack = itemStack;
+            this.customDisplay = customDisplay;
             Location loc = entity.getLocation();
             Vector vel = entity.getVelocity();
             updateAnglesFromVelocity(vel, loc.getYaw(), -loc.getPitch());
@@ -216,9 +220,10 @@ final class BedrockTridentFix implements Listener {
             return;
         }
 
+        boolean useCustomDisplay = useCustomDisplayEntity();
         int realId = trident.getEntityId();
-        int standId = Impl.nextEntityId();
-        CustomTridentProxy proxy = new CustomTridentProxy(trident, stack.clone(), standId);
+        int standId = useCustomDisplay ? BedrockDisplayBridge.nextProxyId() : Impl.nextEntityId();
+        CustomTridentProxy proxy = new CustomTridentProxy(trident, stack.clone(), standId, useCustomDisplay);
         customTridents.put(realId, proxy);
         if (plugin.bedrockTridentDebug()) {
             Location l = trident.getLocation();
@@ -277,17 +282,32 @@ final class BedrockTridentFix implements Listener {
         double elevRad = Math.toRadians(proxy.elevDeg);
         double cosElev = Math.cos(elevRad);
         double sinElev = Math.sin(elevRad);
-        double targetX = loc.getX() - fwdX * cosElev * backOffset;
-        double targetY = loc.getY() - sinElev * backOffset + yOffset;
-        double targetZ = loc.getZ() - fwdZ * cosElev * backOffset;
 
-        double armRad = Math.toRadians(armRotX);
-        double handUp = SHOULDER_Y - ARM_LEN * Math.cos(armRad);
-        double handFwd = -ARM_LEN * Math.sin(armRad);
+        double sx, sy, sz;
+        float[] displayRot = null;
+        if (proxy.customDisplay) {
+            // kaizer:item_display pivots directly at (sx, sy, sz) with zero ArmorStand shoulder offset
+            // and applies exact 3D flight yaw/pitch via kaizer:rx/ry/rz (no GeyserOptionalPack needed!).
+            double pullBack = backOffset * 0.65;
+            double yDelta = yOffset - DEFAULT_Y_OFFSET;
+            sx = loc.getX() - fwdX * cosElev * pullBack;
+            sy = loc.getY() - sinElev * pullBack + yDelta;
+            sz = loc.getZ() - fwdZ * cosElev * pullBack;
+            displayRot = new float[3];
+            computeTridentDisplayRot(yaw, proxy.elevDeg, displayRot);
+        } else {
+            double targetX = loc.getX() - fwdX * cosElev * backOffset;
+            double targetY = loc.getY() - sinElev * backOffset + yOffset;
+            double targetZ = loc.getZ() - fwdZ * cosElev * backOffset;
 
-        double sx = targetX - fwdX * handFwd - rightX * SHOULDER_RIGHT;
-        double sy = targetY - handUp;
-        double sz = targetZ - fwdZ * handFwd - rightZ * SHOULDER_RIGHT;
+            double armRad = Math.toRadians(armRotX);
+            double handUp = SHOULDER_Y - ARM_LEN * Math.cos(armRad);
+            double handFwd = -ARM_LEN * Math.sin(armRad);
+
+            sx = targetX - fwdX * handFwd - rightX * SHOULDER_RIGHT;
+            sy = targetY - handUp;
+            sz = targetZ - fwdZ * handFwd - rightZ * SHOULDER_RIGHT;
+        }
 
         boolean force = proxy.forceSync;
         if (force) proxy.forceSync = false;
@@ -301,18 +321,21 @@ final class BedrockTridentFix implements Listener {
                 || Math.abs(sx - proxy.lastStandX) > 0.005
                 || Math.abs(sy - proxy.lastStandY) > 0.005
                 || Math.abs(sz - proxy.lastStandZ) > 0.005;
-        boolean rotated = force || justLanded || Float.isNaN(proxy.lastArmRotX) || Math.abs(armRotX - proxy.lastArmRotX) > 0.5f;
+        boolean rotated = force || justLanded
+                || Float.isNaN(proxy.lastArmRotX) || Math.abs(armRotX - proxy.lastArmRotX) > 0.5f
+                || Float.isNaN(proxy.lastYaw) || Math.abs(yaw - proxy.lastYaw) > 0.5f;
 
         proxy.lastStandX = sx;
         proxy.lastStandY = sy;
         proxy.lastStandZ = sz;
         proxy.lastArmRotX = armRotX;
+        proxy.lastYaw = yaw;
         proxy.wasLanded = landed;
 
         if (justLanded && plugin.bedrockTridentDebug()) {
             plugin.getLogger().info(String.format(java.util.Locale.ROOT,
-                    "[TridentFix] landed id=%d pickup=%s loc=(%.2f,%.2f,%.2f) stand=(%.2f,%.2f,%.2f) elev=%.1f armRotX=%.1f yOff=%.2f back=%.2f",
-                    proxy.realEntityId, trident.getPickupStatus(),
+                    "[TridentFix] landed id=%d custom=%s pickup=%s loc=(%.2f,%.2f,%.2f) stand=(%.2f,%.2f,%.2f) elev=%.1f armRotX=%.1f yOff=%.2f back=%.2f",
+                    proxy.realEntityId, proxy.customDisplay, trident.getPickupStatus(),
                     loc.getX(), loc.getY(), loc.getZ(), sx, sy, sz,
                     proxy.elevDeg, armRotX, yOffset, backOffset));
         }
@@ -324,20 +347,70 @@ final class BedrockTridentFix implements Listener {
             boolean inRange = viewer.getLocation().distanceSquared(loc) <= TRACK_RANGE_SQ;
             if (!inRange) {
                 if (proxy.viewers.remove(vid)) {
+                    proxy.rotPending.remove(vid);
                     Impl.sendDestroy(viewer, proxy.proxyStandId);
                 }
                 continue;
             }
             if (proxy.viewers.add(vid)) {
                 // Hide the vanilla blue trident entity if it was ever spawned for this Bedrock player,
-                // then spawn the invisible 3D custom-trident armor stand proxy.
+                // then spawn the invisible 3D custom-trident proxy.
                 Impl.sendDestroy(viewer, proxy.realEntityId);
-                Impl.sendSpawn(viewer, proxy.proxyStandId, proxy.proxyUuid, sx, sy, sz, yaw, armRotX, proxy.itemStack);
+                if (proxy.customDisplay) {
+                    // Spawn kaizer:item_display with yaw=0 (exact rotation comes from kaizer:rx/ry/rz)
+                    Impl.sendSpawn(viewer, proxy.proxyStandId, proxy.proxyUuid, sx, sy, sz, 0.0f, 0.0f, proxy.itemStack);
+                    if (!BedrockDisplayBridge.pushCustomDisplayRotation(vid, proxy.proxyStandId,
+                            displayRot[0], displayRot[1], displayRot[2])) {
+                        proxy.rotPending.add(vid);
+                    }
+                } else {
+                    Impl.sendSpawn(viewer, proxy.proxyStandId, proxy.proxyUuid, sx, sy, sz, yaw, armRotX, proxy.itemStack);
+                }
+            } else if (proxy.customDisplay) {
+                if (moved) {
+                    Impl.sendUpdate(viewer, proxy.proxyStandId, sx, sy, sz, 0.0f, 0.0f, true, false, false);
+                }
+                if (rotated || resync || proxy.rotPending.contains(vid)) {
+                    if (BedrockDisplayBridge.pushCustomDisplayRotation(vid, proxy.proxyStandId,
+                            displayRot[0], displayRot[1], displayRot[2])) {
+                        proxy.rotPending.remove(vid);
+                    } else {
+                        proxy.rotPending.add(vid);
+                    }
+                }
             } else if (moved || rotated) {
                 // Keep onGround=false so Bedrock never clamps the floating marker ArmorStand onto a block.
                 Impl.sendUpdate(viewer, proxy.proxyStandId, sx, sy, sz, yaw, armRotX, moved, rotated, false);
             }
         }
+    }
+
+    private boolean useCustomDisplayEntity() {
+        BedrockDisplayBridge db = plugin.displayBridge();
+        if (db != null && db.hasKaizerExtension()) return true;
+        return ProxyLink.active();
+    }
+
+    /**
+     * Computes Bedrock {@code kaizer:item_display} Euler angles {@code [rx, ry, rz]} so an upright
+     * trident attachable ({@code +Y} prongs) points along Java flight vector {@code (yaw, elevDeg)}.
+     */
+    static void computeTridentDisplayRot(float yawDeg, float elevDeg, float[] out) {
+        // 1) Tilt +Y prongs forward by (90 - elevDeg) around Java +X: (0,1,0) -> (0, sin(elev), cos(elev))
+        double hp = Math.toRadians(90.0 - elevDeg) * 0.5;
+        float lx = (float) Math.sin(hp);
+        float ly = 0.0f;
+        float lz = 0.0f;
+        float lw = (float) Math.cos(hp);
+        // 2) Rotate around Java +Y by -yawDeg so South (+Z) aligns with (-sin(yaw), 0, cos(yaw))
+        double hy = Math.toRadians(-yawDeg) * 0.5;
+        float ay = (float) Math.sin(hy);
+        float aw = (float) Math.cos(hy);
+        float nw = aw * lw - ay * ly;
+        float nx = aw * lx + ay * lz;
+        float ny = aw * ly + ay * lw;
+        float nz = aw * lz - ay * lx;
+        BedrockDisplayBridge.writeBedrockEulerZYX(nx, ny, nz, nw, out, 0);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

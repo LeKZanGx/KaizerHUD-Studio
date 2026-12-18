@@ -24,6 +24,7 @@ final class BedrockMenus {
 
     private final KaizerCorePlugin plugin;
     private final Bridge bridge;
+    private final java.util.Map<UUID, String> openDropdown = new java.util.concurrent.ConcurrentHashMap<>();
 
     BedrockMenus(KaizerCorePlugin plugin) {
         this.plugin = plugin;
@@ -107,11 +108,78 @@ final class BedrockMenus {
         return codes[bestIdx];
     }
 
+    private int resolveControlIndex(Player p, MenuDef.Element e) {
+        java.util.List<String> vals = e.controlValues;
+        if (vals == null || vals.isEmpty()) return 0;
+        String raw = plugin.getSessionVar(p.getUniqueId(), e.varName, e.defaultValue);
+        if (raw == null) raw = "";
+        String t = raw.trim();
+        for (int i = 0; i < vals.size(); i++) if (vals.get(i).equals(t)) return i;
+        for (int i = 0; i < vals.size(); i++) if (vals.get(i).equalsIgnoreCase(t)) return i;
+        if ("switch".equals(e.controlKind) || "checkbox".equals(e.controlKind)) {
+            boolean on = "true".equalsIgnoreCase(t) || "1".equals(t) || "yes".equalsIgnoreCase(t) || "on".equalsIgnoreCase(t);
+            int onIdx = vals.indexOf("on");
+            if (on && onIdx >= 0) return onIdx;
+        }
+        return 0;
+    }
+
     private void clicked(Player p, MenuDef menu, int slot) {
         if (!p.isOnline()) return;
+        // 1. Check inline control zones & expanded dropdown popup options first (100% in-place parity with Java)
+        for (MenuDef.Element ce : menu.elements) {
+            if (ce.type != MenuDef.Type.CONTROL || ce.bedrockControl == null || !ConditionEval.all(plugin, p, ce.visibility)) continue;
+            MenuDef.BedrockControl bc = ce.bedrockControl;
+            if (bc.popup() != null && ce.id.equals(openDropdown.get(p.getUniqueId()))) {
+                for (MenuDef.BedrockPopupItem it : bc.popup().items()) {
+                    if (it.slot() == slot) {
+                        openDropdown.remove(p.getUniqueId());
+                        plugin.setControlValue(p, ce, it.val());
+                        finishControlClick(p, menu, ce);
+                        return;
+                    }
+                }
+            }
+            for (MenuDef.BedrockZone z : bc.zones()) {
+                if (z.slot() != slot) continue;
+                if ("dropdown".equals(z.op())) {
+                    if (ce.id.equals(openDropdown.get(p.getUniqueId()))) openDropdown.remove(p.getUniqueId());
+                    else openDropdown.put(p.getUniqueId(), ce.id);
+                    Sched.entityLater(plugin, p, 1, () -> open(p, menu));
+                    return;
+                }
+                openDropdown.remove(p.getUniqueId());
+                java.util.List<String> vals = ce.controlValues;
+                if (vals != null && !vals.isEmpty()) {
+                    int curIdx = resolveControlIndex(p, ce);
+                    String cur = vals.get(curIdx);
+                    String next = switch (z.op()) {
+                        case "prev" -> vals.get(Math.max(0, curIdx - 1));
+                        case "next" -> vals.get(Math.min(vals.size() - 1, curIdx + 1));
+                        case "toggle" -> "on".equals(cur) && vals.contains("off") ? "off" : (vals.contains("on") ? "on" : vals.get((curIdx + 1) % vals.size()));
+                        default -> (z.val() != null && !z.val().isEmpty()) ? z.val() : cur;
+                    };
+                    plugin.setControlValue(p, ce, next);
+                }
+                finishControlClick(p, menu, ce);
+                return;
+            }
+        }
+        openDropdown.remove(p.getUniqueId());
         MenuDef.Element e = menu.bySlot(slot);
         if (e != null && e.type == MenuDef.Type.INPUT) {
             openInputForm(p, menu, e);
+            return;
+        }
+        if (e != null && e.type == MenuDef.Type.CONTROL && ConditionEval.all(plugin, p, e.visibility)) {
+            if ("switch".equals(e.controlKind) || "checkbox".equals(e.controlKind)) {
+                String cur = plugin.getSessionVar(p.getUniqueId(), e.varName, e.defaultValue);
+                boolean isOn = "on".equalsIgnoreCase(cur) || "true".equalsIgnoreCase(cur) || "1".equals(cur);
+                plugin.setControlValue(p, e, isOn ? "off" : "on");
+                finishControlClick(p, menu, e);
+                return;
+            }
+            openControlForm(p, menu, e);
             return;
         }
         if (e == null || e.type != MenuDef.Type.BUTTON || !ConditionEval.all(plugin, p, e.visibility)) {
@@ -129,10 +197,40 @@ final class BedrockMenus {
         }
     }
 
+    private void finishControlClick(Player p, MenuDef menu, MenuDef.Element e) {
+        Actions.After after = e.actions.isEmpty() && e.onActions.isEmpty() && e.offActions.isEmpty()
+                ? Actions.After.STAY : Actions.run(plugin, p, menu, e, true);
+        if (after == Actions.After.CLOSE) {
+            openDropdown.remove(p.getUniqueId());
+            plugin.fireCloseEvent(p, menu.id, MenuCloseEvent.Reason.BUTTON_CLOSE, true);
+            plugin.clearBedrockSession(p.getUniqueId());
+        } else if (after == Actions.After.STAY) {
+            Sched.entityLater(plugin, p, 1, () -> open(p, menu));
+        } else if (after == Actions.After.OPENED_OTHER) {
+            openDropdown.remove(p.getUniqueId());
+        }
+    }
+
     /** Native Bedrock Cumulus CustomForm dialog for interactive number / slider / text inputs. */
     void openInputForm(Player p, MenuDef menu, MenuDef.Element el) {
         if (!p.isOnline() || !canSendForms()) return;
         CumulusForms.openInputForm(this, p, menu, el);
+    }
+
+    void openSellPriceForm(Player p, MenuDef menu, org.bukkit.inventory.ItemStack hand) {
+        if (!p.isOnline() || !canSendForms()) return;
+        CumulusForms.openSellPriceForm(this, p, menu, hand);
+    }
+
+    boolean openCustomInputForm(Player p, String title, String initial, java.util.function.Consumer<String> onSubmit) {
+        if (p == null || !p.isOnline() || !canSendForms() || onSubmit == null) return false;
+        return CumulusForms.openCustomInputForm(this, p, title, initial, onSubmit);
+    }
+
+    /** Native Bedrock Cumulus CustomForm dialog for inline controls (slider / stepper / segmented / dropdown). */
+    void openControlForm(Player p, MenuDef menu, MenuDef.Element el) {
+        if (!p.isOnline() || !canSendForms()) return;
+        CumulusForms.openControlForm(this, p, menu, el);
     }
 
     /** Opens an in-place animated crate spin on the same Bedrock menu page and awards the server-rolled outcome. */
@@ -157,6 +255,7 @@ final class BedrockMenus {
                 Sched.entity(plugin, p, () -> bm.clicked(p, menu, id));
             });
             b.closedOrInvalidResultHandler(() -> Sched.entity(plugin, p, () -> {
+                bm.openDropdown.remove(p.getUniqueId());
                 plugin.fireCloseEvent(p, menu.id, MenuCloseEvent.Reason.BEDROCK_DISMISSED, true);
                 plugin.clearBedrockSession(p.getUniqueId());
             }));
@@ -175,6 +274,46 @@ final class BedrockMenus {
             String[] slotImages = new String[slots.length];
             for (int i = 0; i < slots.length; i++) slots[i] = String.format("kzs%02d|", i);
             for (MenuDef.Element e : menu.elements) {
+                if (e.type == MenuDef.Type.CONTROL && e.bedrockControl != null) {
+                    MenuDef.BedrockControl bc = e.bedrockControl;
+                    boolean vis = ConditionEval.all(plugin, p, e.visibility);
+                    if (!vis) {
+                        if (bc.visualSlot() >= 0 && bc.visualSlot() < slots.length) slots[bc.visualSlot()] = String.format("kzh%02d|", bc.visualSlot());
+                        for (MenuDef.BedrockZone z : bc.zones()) {
+                            if (z.slot() >= 0 && z.slot() < slots.length) slots[z.slot()] = String.format("kzh%02d|", z.slot());
+                        }
+                        if (bc.popup() != null) {
+                            int pv = bc.popup().visualSlot();
+                            if (pv >= 0 && pv < slots.length) slots[pv] = String.format("kzh%02d|", pv);
+                            for (MenuDef.BedrockPopupItem it : bc.popup().items()) {
+                                if (it.slot() >= 0 && it.slot() < slots.length) slots[it.slot()] = String.format("kzh%02d|", it.slot());
+                            }
+                        }
+                        continue;
+                    }
+                    int curIdx = bm.resolveControlIndex(p, e);
+                    if (bc.visualSlot() >= 0 && bc.visualSlot() < slots.length) {
+                        slots[bc.visualSlot()] = String.format("kzs%02d|", bc.visualSlot());
+                        slotImages[bc.visualSlot()] = bc.texPrefix() + "_s" + curIdx;
+                    }
+                    for (MenuDef.BedrockZone z : bc.zones()) {
+                        if (z.slot() >= 0 && z.slot() < slots.length) slots[z.slot()] = String.format("kzs%02d|", z.slot());
+                    }
+                    if (bc.popup() != null) {
+                        boolean ddOpen = e.id.equals(bm.openDropdown.get(p.getUniqueId()));
+                        int pv = bc.popup().visualSlot();
+                        if (pv >= 0 && pv < slots.length) {
+                            slots[pv] = String.format(ddOpen ? "kzs%02d|" : "kzh%02d|", pv);
+                            if (ddOpen) slotImages[pv] = bc.texPrefix() + "_pop_s" + curIdx;
+                        }
+                        for (MenuDef.BedrockPopupItem it : bc.popup().items()) {
+                            if (it.slot() >= 0 && it.slot() < slots.length) {
+                                slots[it.slot()] = String.format(ddOpen ? "kzs%02d|" : "kzh%02d|", it.slot());
+                            }
+                        }
+                    }
+                    continue;
+                }
                 if (e.bedrockSlot < 0 || e.bedrockSlot >= slots.length) continue;
                 if (!ConditionEval.all(plugin, p, e.visibility)) {
                     slots[e.bedrockSlot] = String.format("kzh%02d|", e.bedrockSlot);
@@ -187,10 +326,13 @@ final class BedrockMenus {
                 }
                 if (e.type == MenuDef.Type.ITEM) {
                     slots[e.bedrockSlot] = String.format("kzs%02d|", e.bedrockSlot);
-                    slotImages[e.bedrockSlot] = !e.bedrockTexture.isEmpty() ? e.bedrockTexture : Items.bedrockTextureOf(plugin, p, e.item);
+                    org.bukkit.inventory.ItemStack dynStack = plugin.dynamicItem(p, e.id);
+                    slotImages[e.bedrockSlot] = (dynStack != null && !dynStack.getType().isAir())
+                            ? Items.bedrockTextureOfStack(plugin, dynStack)
+                            : (!e.bedrockTexture.isEmpty() ? e.bedrockTexture : Items.bedrockTextureOf(plugin, p, e.item));
                     continue;
                 }
-                if (e.type != MenuDef.Type.BUTTON && e.type != MenuDef.Type.TEXT && e.type != MenuDef.Type.INPUT) {
+                if (e.type != MenuDef.Type.BUTTON && e.type != MenuDef.Type.TEXT && e.type != MenuDef.Type.INPUT && e.type != MenuDef.Type.CONTROL) {
                     slots[e.bedrockSlot] = String.format("kzs%02d|", e.bedrockSlot);
                     continue;
                 }
@@ -199,11 +341,22 @@ final class BedrockMenus {
                 if (e.type == MenuDef.Type.INPUT) {
                     String cur = plugin.getSessionVar(p.getUniqueId(), e.varName, e.defaultValue);
                     raw = dyn != null ? dyn : ((e.prefix != null ? e.prefix : "") + cur + (e.suffix != null ? e.suffix : ""));
+                } else if (e.type == MenuDef.Type.CONTROL) {
+                    String cur = plugin.getSessionVar(p.getUniqueId(), e.varName, e.defaultValue);
+                    if ("switch".equals(e.controlKind)) {
+                        boolean isOn = "on".equalsIgnoreCase(cur) || "true".equalsIgnoreCase(cur) || "1".equals(cur);
+                        raw = isOn ? ("§a" + e.controlOnLabel) : ("§7" + e.controlOffLabel);
+                    } else if ("checkbox".equals(e.controlKind)) {
+                        boolean isOn = "on".equalsIgnoreCase(cur) || "true".equalsIgnoreCase(cur) || "1".equals(cur);
+                        raw = (isOn ? "§a[✓] " : "§7[ ] ") + (isOn ? e.controlOnLabel : e.controlOffLabel);
+                    } else {
+                        raw = e.choiceLabel(cur) + (e.controlUnit != null ? e.controlUnit : "");
+                    }
                 } else {
                     raw = dyn != null ? dyn : (e.type == MenuDef.Type.BUTTON ? e.label : e.text);
                 }
                 String elCol = e.type == MenuDef.Type.BUTTON ? e.labelColor
-                        : (e.type == MenuDef.Type.INPUT ? e.textColor : e.color);
+                        : ((e.type == MenuDef.Type.INPUT || e.type == MenuDef.Type.CONTROL) ? e.textColor : e.color);
                 String resolved = safeBedrockText(Texts.section(plugin.resolveText(p, raw)), elCol);
                 if (e.type == MenuDef.Type.BUTTON && e.isToggle()) {
                     boolean isOn = plugin.getToggle(p, e);
@@ -271,9 +424,104 @@ final class BedrockMenus {
                         return;
                     }
                 }
-                Sched.entityLater(plugin, p, 1, () -> bm.open(p, menu));
+                Sched.entityLater(plugin, p, 1, () -> plugin.openBedrock(p, menu));
             }));
 
+            cb.closedOrInvalidResultHandler(() -> Sched.entityLater(plugin, p, 1, () -> plugin.openBedrock(p, menu)));
+            if (!bm.bridge.send(p.getUniqueId(), cb.build())) {
+                Sched.entityLater(plugin, p, 1, () -> plugin.openBedrock(p, menu));
+            }
+        }
+
+        static void openSellPriceForm(BedrockMenus bm, Player p, MenuDef menu, org.bukkit.inventory.ItemStack hand) {
+            KaizerCorePlugin plugin = bm.plugin;
+            String itemName = hand.getType().getKey().getKey().replace('_', ' ');
+            org.bukkit.inventory.meta.ItemMeta meta = hand.getItemMeta();
+            if (meta != null && meta.hasDisplayName() && meta.displayName() != null) {
+                String s = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(meta.displayName()).trim();
+                if (!s.isEmpty()) itemName = s;
+            }
+            org.geysermc.cumulus.form.CustomForm.Builder cb = org.geysermc.cumulus.form.CustomForm.builder()
+                    .title("Sell Hand Item")
+                    .input("Sell price for " + itemName + " x" + hand.getAmount(), "e.g. 5000", "1000");
+            cb.validResultHandler(res -> Sched.entity(plugin, p, () -> {
+                String raw = res.asInput(0);
+                String val = raw == null ? "" : raw.trim();
+                if (plugin.auctions() != null && !val.isEmpty()) {
+                    plugin.auctions().handleAction(p, "sell:" + val, () -> plugin.refreshOpenForPlayer(p));
+                }
+                Sched.entityLater(plugin, p, 2, () -> plugin.openBedrock(p, menu));
+            }));
+            cb.closedOrInvalidResultHandler(() -> Sched.entityLater(plugin, p, 1, () -> plugin.openBedrock(p, menu)));
+            if (!bm.bridge.send(p.getUniqueId(), cb.build())) {
+                Sched.entityLater(plugin, p, 1, () -> plugin.openBedrock(p, menu));
+            }
+        }
+
+        static boolean openCustomInputForm(BedrockMenus bm, Player p, String titleRaw, String initial,
+                                           java.util.function.Consumer<String> onSubmit) {
+            KaizerCorePlugin plugin = bm.plugin;
+            String title = Texts.section(plugin.resolveText(p, titleRaw == null || titleRaw.isBlank() ? "Input" : titleRaw));
+            org.geysermc.cumulus.form.CustomForm.Builder cb = org.geysermc.cumulus.form.CustomForm.builder()
+                    .title(title)
+                    .input("", "", initial == null ? "" : initial);
+            cb.validResultHandler(res -> Sched.entity(plugin, p, () -> {
+                String val = res.asInput(0);
+                try { onSubmit.accept(val == null ? "" : val); }
+                catch (Throwable t) { plugin.getLogger().warning("openInput callback error: " + t.getMessage()); }
+                if (plugin.bedrockHud() != null && plugin.bedrockHud().isOpen(p)) {
+                    Sched.entityLater(plugin, p, 1, () -> plugin.bedrockHud().rearm(p));
+                }
+            }));
+            cb.closedOrInvalidResultHandler(() -> Sched.entity(plugin, p, () -> {
+                if (plugin.bedrockHud() != null && plugin.bedrockHud().isOpen(p)) {
+                    Sched.entityLater(plugin, p, 1, () -> plugin.bedrockHud().rearm(p));
+                }
+            }));
+            return bm.bridge.send(p.getUniqueId(), cb.build());
+        }
+
+        static void openControlForm(BedrockMenus bm, Player p, MenuDef menu, MenuDef.Element el) {
+            KaizerCorePlugin plugin = bm.plugin;
+            java.util.List<String> vals = el.controlValues;
+            if (vals == null || vals.isEmpty()) {
+                Sched.entityLater(plugin, p, 1, () -> bm.open(p, menu));
+                return;
+            }
+            String title = Texts.section(plugin.resolveText(p, (el.name != null && !el.name.isBlank() ? el.name : menu.title)));
+            String curVal = plugin.getSessionVar(p.getUniqueId(), el.varName, el.defaultValue);
+            int curIdx = 0;
+            for (int i = 0; i < vals.size(); i++) {
+                if (vals.get(i).equalsIgnoreCase(curVal)) { curIdx = i; break; }
+            }
+            boolean isSlider = "slider".equals(el.controlKind) || "stepper".equals(el.controlKind);
+            java.util.List<String> labels = new java.util.ArrayList<>(vals.size());
+            String unit = el.controlUnit != null ? el.controlUnit : "";
+            for (String v : vals) labels.add(isSlider && !unit.isEmpty() ? (v + unit) : el.choiceLabel(v));
+
+            org.geysermc.cumulus.form.CustomForm.Builder cb = org.geysermc.cumulus.form.CustomForm.builder().title(title);
+            if (isSlider) {
+                cb.stepSlider(title, labels, curIdx);
+            } else {
+                cb.dropdown(title, labels, curIdx);
+            }
+            cb.validResultHandler(res -> Sched.entity(plugin, p, () -> {
+                int pickedIdx = isSlider ? res.asStepSlider(0) : res.asDropdown(0);
+                if (pickedIdx >= 0 && pickedIdx < vals.size()) {
+                    plugin.setControlValue(p, el, vals.get(pickedIdx));
+                }
+                if (el.actions != null && !el.actions.isEmpty()) {
+                    Actions.After after = Actions.run(plugin, p, menu, el, true);
+                    if (after == Actions.After.CLOSE) {
+                        plugin.fireCloseEvent(p, menu.id, MenuCloseEvent.Reason.BUTTON_CLOSE, true);
+                        plugin.clearBedrockSession(p.getUniqueId());
+                        return;
+                    } else if (after == Actions.After.OPENED_OTHER) {
+                        return;
+                    }
+                }
+                Sched.entityLater(plugin, p, 1, () -> bm.open(p, menu));
+            }));
             cb.closedOrInvalidResultHandler(() -> Sched.entityLater(plugin, p, 1, () -> bm.open(p, menu)));
             if (!bm.bridge.send(p.getUniqueId(), cb.build())) {
                 Sched.entityLater(plugin, p, 1, () -> bm.open(p, menu));

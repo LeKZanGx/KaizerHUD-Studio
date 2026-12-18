@@ -234,6 +234,10 @@ pub struct DiscoveredItem {
     /// `equippable.slot` override, or any item with `glider` + `equippable.slot: chest`).
     #[serde(default)]
     pub is_chest_glider: bool,
+    /// Optional dedicated inventory icon model from a 1.21.4+ `select(display_context)` `gui` case,
+    /// used when it differs from the in-hand `model_ref` (e.g. ItemsAdder 3D trident + 2D icon).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gui_model_ref: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -1,0 +1,9 @@
+id: daily_rewards
+name: Daily Rewards Example
+version: "1.0.0"
+main: com.example.daily.DailyRewardsAddon
+author: KaizerMC
+description: Example KaizerCore addon showing custom actions, live variables, dynamic items, tooltips, and input prompts.
+api-version: "1.2"
+depend: []
+softdepend: []

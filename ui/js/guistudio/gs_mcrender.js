@@ -331,12 +331,13 @@
 
         const HEADS = {
             skeleton: ['entity/skeleton/skeleton', 64], wither_skeleton: ['entity/skeleton/wither_skeleton', 64],
-            zombie: ['entity/zombie/zombie', 64], creeper: ['entity/creeper/creeper', 64], piglin: ['entity/piglin/piglin', 64]
+            zombie: ['entity/zombie/zombie', 64], creeper: ['entity/creeper/creeper', 64], piglin: ['entity/piglin/piglin', 64],
+            dragon: ['entity/enderdragon/dragon', 256]
         };
 
         async function drawSpecial(spec, base) {
             const type = strip(spec.type);
-            let tex = null, parts = null;
+            let tex = null, parts = null, texW = 64, preTurn = null;
             if (type === 'chest') {
                 tex = await rawTexture('entity/chest/' + strip(spec.texture || 'normal'));
                 parts = [
@@ -353,8 +354,19 @@
             } else if (type === 'head' || type === 'player_head') {
                 const kind = type === 'player_head' ? 'player' : strip(spec.kind);
                 if (kind === 'player') tex = await rawTexture('entity/player/wide/steve');
-                else if (HEADS[kind]) tex = await rawTexture(HEADS[kind][0]);
-                if (kind === 'piglin') parts = [{ from: [3, 0, 4], to: [13, 8, 12], uv: [0, 0] }];
+                else if (HEADS[kind]) { tex = await rawTexture(HEADS[kind][0]); texW = HEADS[kind][1]; }
+                if (kind === 'dragon' && tex) {
+                    parts = [
+                        { from: [-8, 0, -8], to: [8, 16, 8], uv: [112, 30] },
+                        { from: [-6, 4, 8], to: [6, 9, 24], uv: [176, 44] },
+                        { from: [-6, 0, 8], to: [6, 4, 24], uv: [176, 65] },
+                        { from: [-5, 16, -2], to: [-3, 20, 4], uv: [0, 0] },
+                        { from: [3, 16, -2], to: [5, 20, 4], uv: [0, 0] },
+                        { from: [-5, 9, 18], to: [-3, 11, 22], uv: [112, 0] },
+                        { from: [3, 9, 18], to: [5, 11, 22], uv: [112, 0] }
+                    ];
+                    preTurn = (p) => [10 + p[0] * 0.64, -1 + p[1] * 0.64, 5 + p[2] * 0.64];
+                } else if (kind === 'piglin') parts = [{ from: [3, 0, 4], to: [13, 8, 12], uv: [0, 0] }];
                 else if (tex) {
                     parts = [{ from: [4, 0, 4], to: [12, 8, 12], uv: [0, 0] }];
                     if (kind === 'player' || kind === 'zombie') parts.push({ from: [4, 0, 4], to: [12, 8, 12], uv: [32, 0], inflate: 0.25, overlay: true });
@@ -382,11 +394,12 @@
                 ];
             }
             if (!tex || !parts) return null;
-            const turn = iconTurn(base && base.gui);
+            const baseTurn = iconTurn(base && base.gui);
+            const turn = preTurn ? (p) => baseTurn(preTurn(p)) : baseTurn;
             parts.forEach(p => { p.turn = turn; });
             const c = document.createElement('canvas');
             c.width = OUT; c.height = OUT;
-            drawBoxes(c.getContext('2d'), tex, 64, parts, { scale: OUT / 16, cx: OUT / 2, cy: OUT / 2 });
+            drawBoxes(c.getContext('2d'), tex, texW, parts, { scale: OUT / 16, cx: OUT / 2, cy: OUT / 2 });
             return c.toDataURL('image/png');
         }
 

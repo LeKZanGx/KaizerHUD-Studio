@@ -1,0 +1,97 @@
+/* Guided tour (js/tour.js): the screen is dimmed except the part being explained, with a step card beside it. */
+
+/* Five panels catch clicks: four around the outlined part, one over it (removed on "do" steps). */
+.kz-tour-shade {
+    position: fixed;
+    z-index: 200000;
+    background: transparent;
+}
+.kz-tour-shade.dim { background: rgba(0, 0, 0, 0.6); }
+
+.kz-tour-spot {
+    position: fixed;
+    z-index: 200001;
+    border: 2px solid var(--blue, #3a8ee6);
+    border-radius: var(--radius-lg, 6px);
+    box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.6);
+    pointer-events: none;
+    transition: left 0.15s ease, top 0.15s ease, width 0.15s ease, height 0.15s ease;
+}
+
+.kz-tour-card {
+    position: fixed;
+    z-index: 200002;
+    width: 360px;
+    max-width: calc(100vw - 24px);
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
+    background: var(--s-3, #2a2a2a);
+    border: 1px solid var(--line-soft, #3a3a3a);
+    border-radius: var(--radius-lg, 6px);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+    color: var(--ink, #dcdcdc);
+    font-family: var(--ui-font, "Segoe UI", system-ui, sans-serif);
+    font-size: 13px;
+    line-height: 1.5;
+}
+.kz-tour-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 12px 14px 4px;
+}
+.kz-tour-title { font-size: 14px; font-weight: 600; flex: 1; }
+.kz-tour-count { color: var(--ink-faint, #6e6e6e); font-size: 12px; white-space: nowrap; }
+.kz-tour-body { padding: 2px 14px 10px; color: var(--ink-dim, #a3a3a3); }
+.kz-tour-body[hidden] { display: none; }
+.kz-tour-body p { margin: 0 0 6px; }
+.kz-tour-body p:last-child { margin-bottom: 0; }
+.kz-tour-body b, .kz-tour-do b { color: var(--ink, #dcdcdc); font-weight: 600; }
+.kz-tour-card code {
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 12px;
+    color: var(--ink, #dcdcdc);
+    background: var(--s-1, #1b1b1b);
+    padding: 0 4px;
+    border-radius: 3px;
+}
+
+/* What to do on a hands-on step */
+.kz-tour-do {
+    margin: 0 14px 12px;
+    padding: 8px 10px;
+    border-left: 3px solid var(--blue, #3a8ee6);
+    background: var(--blue-soft, rgba(58, 142, 230, 0.18));
+    border-radius: 0 var(--radius-md, 4px) var(--radius-md, 4px) 0;
+    color: var(--ink, #dcdcdc);
+}
+.kz-tour-do[hidden] { display: none; }
+.kz-tour-arrow { color: var(--blue-hi, #52a0f0); font-weight: 700; }
+
+.kz-tour-progress { height: 2px; background: var(--s-1, #1b1b1b); }
+.kz-tour-progress span { display: block; height: 100%; background: var(--blue, #3a8ee6); transition: width 0.2s ease; }
+
+.kz-tour-foot {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 14px;
+}
+.kz-tour-fill { flex: 1; }
+.kz-tour-btn {
+    font: inherit;
+    font-size: 12px;
+    padding: 5px 12px;
+    border-radius: var(--radius-md, 4px);
+    border: 1px solid var(--line-soft, #3a3a3a);
+    background: var(--s-4, #323232);
+    color: var(--ink, #dcdcdc);
+    cursor: pointer;
+    white-space: nowrap;
+}
+.kz-tour-btn:hover { background: var(--s-5, #3b3b3b); }
+.kz-tour-btn.primary { background: var(--blue, #3a8ee6); border-color: var(--blue, #3a8ee6); color: #fff; }
+.kz-tour-btn.primary:hover { background: var(--blue-hi, #52a0f0); }
+.kz-tour-btn.link { background: none; border-color: transparent; color: var(--ink-faint, #6e6e6e); padding: 5px 4px; }
+.kz-tour-btn.link:hover { color: var(--ink, #dcdcdc); }
+.kz-tour-btn[hidden] { display: none; }

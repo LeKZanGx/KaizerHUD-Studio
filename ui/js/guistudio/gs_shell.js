@@ -256,16 +256,86 @@
         return !Doc.id && !Doc.dirty && E.project.menus.length === 1 && !E.project.menus[0].elements.length;
     }
 
+    function openProjectData(raw, fallbackName, id) {
+        if (!raw || typeof raw !== 'object') throw new Error('Invalid JSON project file');
+        const wrapped = raw.data && typeof raw.data === 'object' ? raw : null;
+        const data = wrapped ? wrapped.data : raw;
+        if (!Array.isArray(data.menus) && typeof data.namespace !== 'string') {
+            throw new Error('This JSON file does not look like a GUI Studio project (missing "menus")');
+        }
+        const name = String(
+            (wrapped && wrapped.name) || raw.name || raw.title || data.namespace || fallbackName || 'Imported GUI'
+        ).trim() || 'Imported GUI';
+        stashActive();
+        if (activeIsBlank() && Tabs.list.length) {
+            const i = Tabs.active;
+            Tabs.list[i] = newTab(data, id || null, name);
+            showTab(i);
+            const X = GS.Export, t = Tabs.list[i];
+            if (Tabs.list.some(o => o !== t && X.formSlotOf(o.project) === X.formSlotOf(t.project))) {
+                t.project.settings.bedrockFormSlot = freeSlot(t);
+                Doc.markDirty();
+            }
+        } else {
+            addTab(data, id || null, name);
+        }
+        if (!id) Doc.markDirty();
+        if (Tabs.list.some((t, i) => i !== Tabs.active && t.project.namespace === E.project.namespace)) {
+            GS.toast(`Another open tab also uses the namespace "${E.project.namespace}" — change one before exporting them together.`, 'error');
+        } else {
+            GS.toast(id ? `Opened "${name}"` : `Imported "${name}" — press Ctrl+S to save`, 'ok');
+        }
+    }
+
+    function importJsonProject() {
+        const inp = document.createElement('input');
+        inp.type = 'file';
+        inp.accept = '.json,application/json';
+        inp.onchange = async () => {
+            const f = inp.files && inp.files[0];
+            if (!f) return;
+            try {
+                const text = await f.text();
+                const parsed = JSON.parse(text);
+                const stem = f.name.replace(/\.json$/i, '');
+                openProjectData(parsed, stem, null);
+            } catch (err) {
+                GS.toast('Could not import JSON: ' + err.message, 'error');
+            }
+        };
+        inp.click();
+    }
+
+    function downloadJsonProject() {
+        try {
+            const data = projectData();
+            const safe = String(data.namespace || Doc.name || 'kaizer_gui').replace(/[^a-zA-Z0-9_-]+/g, '_');
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${safe}.json`;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            GS.toast(`Downloaded ${safe}.json`, 'ok');
+        } catch (err) {
+            GS.toast('Download failed: ' + err.message, 'error');
+        }
+    }
+
     async function loadById(id, quiet) {
         stashActive();
         const open = Tabs.list.findIndex(t => t.id === id);
         if (open >= 0) { switchTab(open); return true; }
         try {
             const p = await B.get(id);
+            const data = (p && p.data && typeof p.data === 'object') ? p.data : p;
+            const name = (p && p.name) || (data && data.namespace) || id;
+            const pid = (p && p._id) || id;
             if (activeIsBlank() && Tabs.list.length) {
                 // replace the empty tab instead of leaving it behind
                 const i = Tabs.active;
-                Tabs.list[i] = newTab(p.data, p._id, p.name);
+                Tabs.list[i] = newTab(data, pid, name);
                 showTab(i);
                 const X = GS.Export, t = Tabs.list[i];
                 if (Tabs.list.some(o => o !== t && X.formSlotOf(o.project) === X.formSlotOf(t.project))) {
@@ -273,11 +343,11 @@
                     Doc.markDirty();
                 }
             } else {
-                addTab(p.data, p._id, p.name);
+                addTab(data, pid, name);
             }
             if (Tabs.list.some((t, i) => i !== Tabs.active && t.project.namespace === E.project.namespace)) {
                 GS.toast(`Another open tab also uses the namespace "${E.project.namespace}" — change one before exporting them together.`, 'error');
-            } else if (!quiet) GS.toast(`Opened "${p.name}"`, 'ok');
+            } else if (!quiet) GS.toast(`Opened "${name}"`, 'ok');
             return true;
         } catch (err) {
             if (!quiet) GS.toast('Could not open: ' + err.message, 'error');
@@ -292,8 +362,8 @@
         const body = list.length
             ? `<ul class="gs-open-list">${list.map(p => `<li data-id="${esc(p._id)}"><span><b>${esc(p.name)}</b><em>${esc(fmt(p.updatedAt))}</em></span>
                  <button class="icon-btn small danger" data-del="${esc(p._id)}" title="Delete"><svg><use href="#g-trash"/></svg></button></li>`).join('')}</ul>`
-            : '<p class="gs-muted">No GUI projects yet. Use File → Save to keep your work.</p>';
-        await modal('Open GUI Project', body, [['cancel', 'Cancel']], {
+            : '<p class="gs-muted">No GUI projects yet. Use File → Save or Import .json below.</p>';
+        const res = await modal('Open GUI Project', body, [['import', 'Import .json…', 'primary'], ['cancel', 'Cancel']], {
             wide: true,
             onOpen: (root, done) => {
                 root.addEventListener('click', async (e) => {
@@ -315,6 +385,7 @@
                 });
             }
         });
+        if (res && res.button === 'import') importJsonProject();
     }
 
     /* ───────────── export ───────────── */
@@ -424,6 +495,23 @@
               <legend>Java resource pack goes into</legend>
               ${Object.entries(GS.Export.PACK_HOSTS).map(([k, h]) => `<label class="gs-check"><input type="radio" name="gs-pack-host" value="${k}" ${(p.settings.packHost || 'itemsadder') === k ? 'checked' : ''}> <span><b>${esc(h.label)}</b> <em>— ${esc(h.apply)}</em></span></label>`).join('')}
             </fieldset>
+            ${(Tabs.list.some(t => (t.project.menus || []).some(m => m.javaMode === 'mouse'))) ? `<fieldset class="gs-fieldset" id="gs-mouse-opts">
+              <legend>Real mouse &amp; Bedrock Dynamic HUD options</legend>
+              <label class="gs-check"><input type="checkbox" id="gs-mouse-hide-warn" ${p.settings.mouseHideWarning !== false ? 'checked' : ''}> <span><b>Hide the yellow warning button [!]</b> <em>— replaces the game's dialog warning icon with a transparent pixel (applies to all dialogs on the server)</em></span></label>
+              <div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.08)">
+                <div style="font-size:12px;font-weight:600;margin-bottom:6px">Bedrock hover tooltip frame</div>
+                <div id="gs-tip-styles" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+                  ${Object.entries(X.BEDROCK_TOOLTIP_STYLES || {}).map(([k, st]) => `<label style="display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:4px;cursor:pointer;background:rgba(255,255,255,.05);border:1px solid ${(p.settings.bedrockTooltipStyle || 'kaizer_slate') === k ? st.border : 'rgba(255,255,255,.12)'};font-size:11px"><input type="radio" name="gs-tip-style" value="${k}" ${(p.settings.bedrockTooltipStyle || 'kaizer_slate') === k ? 'checked' : ''} style="margin:0"><span style="width:12px;height:12px;border-radius:2px;background:${st.fill};border:2px solid ${st.border};display:inline-block"></span><span>${esc(st.label)}</span></label>`).join('')}
+                  <label style="display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:4px;cursor:pointer;background:rgba(255,255,255,.05);border:1px solid ${(p.settings.bedrockTooltipStyle || 'kaizer_slate') === 'custom' ? '#38bdf8' : 'rgba(255,255,255,.12)'};font-size:11px"><input type="radio" name="gs-tip-style" value="custom" ${(p.settings.bedrockTooltipStyle || 'kaizer_slate') === 'custom' ? 'checked' : ''} style="margin:0"><span>Custom PNG…</span></label>
+                </div>
+                <div id="gs-tip-custom-row" style="display:${(p.settings.bedrockTooltipStyle || 'kaizer_slate') === 'custom' ? 'flex' : 'none'};gap:8px;align-items:center;margin-top:6px;font-size:11px">
+                  <input type="file" id="gs-tip-file" accept="image/png" style="max-width:210px;font-size:11px">
+                  <label style="display:inline-flex;align-items:center;gap:4px"><span>9-slice px:</span><input type="number" id="gs-tip-slice" min="2" max="16" value="${p.settings.bedrockTooltipSlice || 4}" style="width:46px"></label>
+                  <span id="gs-tip-file-state" class="gs-muted">${p.settings.bedrockTooltipImage ? 'Custom PNG loaded' : 'Pick a 9-slice PNG'}</span>
+                </div>
+                <div id="gs-tip-preview" style="margin-top:8px;display:inline-block;padding:6px 10px;font-size:11px;line-height:1.35;color:#e2e8f0;image-rendering:pixelated"></div>
+              </div>
+            </fieldset>` : ''}
             <div id="gs-export-issues">${issuesHtml()}</div>
             <p class="gs-muted small">The server also needs the KaizerCore plugin: <code>plugins/KaizerCore</code> (build with <code>mvn package</code> there, or get the jar from GitHub Releases).</p>`;
         const destOf = (host) => {
@@ -432,18 +520,68 @@
             return h.dir ? Array.from(new Set(nss.map(ns => h.dir(ns)))).join(' · ') : `KaizerUI_${packLabel()}_java_pack.zip`;
         };
         let host = p.settings.packHost || 'itemsadder';
+        let hideWarn = p.settings.mouseHideWarning !== false;
+        let tipStyle = p.settings.bedrockTooltipStyle || 'kaizer_slate';
+        let tipImage = p.settings.bedrockTooltipImage || '';
+        let tipSlice = parseInt(p.settings.bedrockTooltipSlice, 10) || 4;
         const r = await modal('Export GUI', body, [['cancel', 'Cancel'], ['export', 'Export…', 'primary']], {
             onOpen: (root) => {
+                const refreshTipPreview = () => {
+                    const prev = root.querySelector('#gs-tip-preview');
+                    const crow = root.querySelector('#gs-tip-custom-row');
+                    if (crow) crow.style.display = tipStyle === 'custom' ? 'flex' : 'none';
+                    if (!prev) return;
+                    const st = (X.BEDROCK_TOOLTIP_STYLES && X.BEDROCK_TOOLTIP_STYLES[tipStyle]) || null;
+                    if (tipStyle === 'custom' && tipImage) {
+                        prev.style.background = `url(${tipImage}) center/100% 100% no-repeat`;
+                        prev.style.border = '1px solid rgba(255,255,255,.2)';
+                    } else if (st) {
+                        prev.style.background = st.fill;
+                        prev.style.border = `2px solid ${st.border}`;
+                        prev.style.boxShadow = '0 0 0 1px #050810';
+                    } else {
+                        prev.style.background = '#0e1525';
+                        prev.style.border = '2px solid #38bdf8';
+                    }
+                    prev.innerHTML = `<div style="color:${st ? st.accent : '#7dd3fc'};font-weight:700">Diamond Sword</div><div style="color:#94a3b8">Price: <span style="color:#f5c542">1,250$</span></div>`;
+                };
                 const refresh = () => {
                     root.querySelector('#gs-java-dest').textContent = destOf(host);
                     root.querySelector('#gs-bedrock-dest').textContent = bedrockDestOf(geyserPlatform);
                     root.querySelector('#gs-plugin-dest').innerHTML = pluginLine();
                     root.querySelector('#gs-export-issues').innerHTML = issuesHtml();
+                    refreshTipPreview();
                     const btn = root.querySelector('[data-btn="export"]');
                     if (btn) btn.disabled = issuesOf().errors.length > 0;
                 };
                 refresh();
                 root.querySelectorAll('[name="gs-pack-host"]').forEach(x => x.addEventListener('change', () => { host = x.value; refresh(); }));
+                const hw = root.querySelector('#gs-mouse-hide-warn');
+                if (hw) hw.addEventListener('change', () => { hideWarn = hw.checked; });
+                root.querySelectorAll('[name="gs-tip-style"]').forEach(x => x.addEventListener('change', () => {
+                    tipStyle = x.value;
+                    root.querySelectorAll('#gs-tip-styles label').forEach(lb => {
+                        const inp = lb.querySelector('input');
+                        const st = inp && X.BEDROCK_TOOLTIP_STYLES && X.BEDROCK_TOOLTIP_STYLES[inp.value];
+                        lb.style.borderColor = (inp && inp.checked) ? (st ? st.border : '#38bdf8') : 'rgba(255,255,255,.12)';
+                    });
+                    refreshTipPreview();
+                }));
+                const tf = root.querySelector('#gs-tip-file');
+                if (tf) tf.addEventListener('change', () => {
+                    const f = tf.files && tf.files[0];
+                    if (!f) return;
+                    const rd = new FileReader();
+                    rd.onload = () => {
+                        tipImage = String(rd.result || '');
+                        const stEl = root.querySelector('#gs-tip-file-state');
+                        if (stEl) stEl.textContent = f.name;
+                        refreshTipPreview();
+                    };
+                    rd.readAsDataURL(f);
+                });
+                const ts = root.querySelector('#gs-tip-slice');
+                if (ts) ts.addEventListener('change', () => { tipSlice = Math.max(2, Math.min(16, parseInt(ts.value, 10) || 4)); });
                 root.querySelectorAll('[name="gs-export-scope"]').forEach(x => x.addEventListener('change', () => { scope = x.value; refresh(); }));
                 const slotSel = root.querySelector('#gs-form-slot');
                 if (slotSel) slotSel.addEventListener('change', () => {
@@ -468,6 +606,10 @@
         targets.forEach(t => {
             let changed = false;
             if (t.project.settings.packHost !== host) { t.project.settings.packHost = host; changed = true; }
+            if ((t.project.settings.mouseHideWarning !== false) !== hideWarn) { t.project.settings.mouseHideWarning = hideWarn; changed = true; }
+            if (t.project.settings.bedrockTooltipStyle !== tipStyle) { t.project.settings.bedrockTooltipStyle = tipStyle; changed = true; }
+            if (t.project.settings.bedrockTooltipImage !== tipImage) { t.project.settings.bedrockTooltipImage = tipImage; changed = true; }
+            if ((parseInt(t.project.settings.bedrockTooltipSlice, 10) || 4) !== tipSlice) { t.project.settings.bedrockTooltipSlice = tipSlice; changed = true; }
             if (!Number.isInteger(t.project.settings.bedrockFormSlot)) { t.project.settings.bedrockFormSlot = X.formSlotOf(t.project); changed = true; }
             if (changed) t.dirty = true;
         });
@@ -531,9 +673,11 @@
             </ul>
             <h4>Build a menu</h4>
             <ul>
-              <li>Add pictures, buttons and texts from the left toolbar (I / B / T). Drag to move, drag the handles to resize (Shift keeps the picture's shape).</li>
-              <li>Buttons have a normal and a hover picture, a label and actions.</li>
-              <li><b>Shapes (S)</b> make pictures in 2D or pixel style (rectangle, circle, star, heart…); a button's picture can be made the same way with <b>Shape…</b>. <b>Icons (O)</b>: two pixel icon sets work offline, or search every free icon set online (the licence is shown; icons that need credit are listed in the export README).</li>
+              <li>Add panels, buttons and texts from the left toolbar (I / B / T). Drag to move. Drag a <b>corner</b> to resize in proportion (hold Shift to resize freely), or a <b>side</b> to stretch.</li>
+              <li>A <b>Panel (I)</b> is a ready-made frame: pick its style, colour and opacity in Properties. It is drawn again at every size, so its edges stay sharp. <b>Panel / Shape / Icon / Picture</b> in Properties changes what it shows; Picture uses a file of your own (Shift+I adds one directly).</li>
+              <li><b>Item / 3D Model (K)</b>: pick a Minecraft or plugin item, or a ModelEngine / BetterModel model, in one window.</li>
+              <li>A <b>Button (B)</b> comes with a ready-made look: pick its style and colour in Properties, and its hover (and off) look is made for you. It also has a label and actions.</li>
+              <li><b>Shapes (S)</b> make pictures in 2D or pixel style (rectangle, circle, star, heart…); a button's picture can be made the same way with <b>Preset…</b>. <b>Icons (O)</b>: two pixel icon sets work offline, or search every free icon set online (the licence is shown; icons that need credit are listed in the export README).</li>
               <li>Each menu page has an id. <code>open:&lt;id&gt;</code> on a button goes to another page.</li>
               <li>Press <b>P</b> to try the menu: hover and click like in game — animations play too.</li>
               <li><b>Motion</b>: a page has an <b>Opening</b> (the whole menu) and a <b>Cascade</b> (its parts appear one after another). Each element can have its own entrance, a loop (pulse, bob, spin…), and buttons a hover and click motion. Add several pictures or a GIF under <b>Animated picture</b> to make it play.</li>
@@ -576,6 +720,8 @@
     const commands = {
         'new': newProject,
         'open': openDialog,
+        'import-json': importJsonProject,
+        'export-json': downloadJsonProject,
         'save': () => save(false),
         'save-as': () => save(true),
         'toggle-autosave': () => setAutoSave(!autoSave),
@@ -598,7 +744,9 @@
         'center-v': () => E.center('v'),
         'fit-image': () => E.fitImage(),
         'deselect': () => { E.selected = null; E.propsMode = null; E.renderAll(); },
-        'add-image': () => E.add('image'),
+        'add-image': () => E.add('image'),       // Panel: a ready-made frame
+        'add-picture': () => E.add('picture'),   // a picture file
+        'add-pixel': () => E.addPixel(),         // draw one in Pixel Studio
         'add-button': () => E.add('button'),
         'add-text': () => E.add('text'),
         'add-head': () => E.add('player_head'),
@@ -606,14 +754,22 @@
         'add-item': () => E.add('item'),
         'add-custom-model': () => E.add('custom_model'),
         'add-input': () => E.add('input'),
+        'add-control': () => E.addControl('slider'),
+        'add-slider': () => E.addControl('slider'),
+        'add-stepper': () => E.addControl('stepper'),
+        'add-segmented': () => E.addControl('segmented'),
+        'add-dropdown': () => E.addControl('dropdown'),
+        'add-switch': () => E.addControl('switch'),
+        'add-checkbox': () => E.addControl('checkbox'),
         'add-roulette': () => E.add('roulette'),
         'add-map': () => E.add('map'),
         'add-scroll-area': () => E.add('scroll_area'),
         'add-block': () => GS.Blocks && GS.Blocks.open(E),
         'custom-assets': () => GS.CustomAssets && GS.CustomAssets.openManagerDialog(() => E.renderAll()),
-        'mc-assets': () => GS.Items && GS.Items.downloadDialog().then(n => { if (n) E.renderAll(); }),
+        'mc-assets': () => GS.Items && GS.Items.downloadDialog(),   // the editor redraws through GS.Items.onUpdate
         'add-shape': () => E.openAssets('shapes'),
         'add-icon': () => E.openAssets('icons'),
+        'add-preset': () => E.openAssets('presets'),
         'add-menu': () => E.addMenu(),
         'templates': () => GS.TemplateDialog ? GS.TemplateDialog.open() : null,
         'dup-menu': () => E.duplicateMenu(),
@@ -624,6 +780,11 @@
         'zoom-out': () => E.zoomStep(-1),
         'zoom-fit': () => E.zoomFit(),
         'grid': () => { E.snap = !E.snap; E.renderStatus(); },
+        'mouse-fold': () => {
+            E.showMouseFold = !E.showMouseFold;
+            try { localStorage.setItem('kz_gs_mouse_fold', E.showMouseFold ? '1' : '0'); } catch (err) {}
+            E.renderCanvas(); E.renderStatus();
+        },
         'preview': () => E.togglePreview(),
         'live': () => GS.Live && GS.Live.open(),
         'ui-flow': () => E.openFlowDialog(),
@@ -635,6 +796,8 @@
         'check-updates': () => window.KZUpdater && window.KZUpdater.checkManual()
     };
     function run(cmd) {
+        const why = GS.Mouse && GS.Mouse.toolOff(cmd, E.menu());
+        if (why) { GS.toast(why, 'warn'); return; }
         const f = commands[cmd];
         if (f) { try { const r = f(); if (r && r.catch) r.catch(err => GS.toast(err.message, 'error')); } catch (err) { GS.toast(err.message, 'error'); } }
     }
@@ -746,6 +909,8 @@
             const arrows = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
             if (arrows[k] && E.selected) { e.preventDefault(); E.nudge(...arrows[k]); return; }
             const single = { i: 'add-image', b: 'add-button', t: 'add-text', h: 'add-head', l: 'add-model', k: 'add-item', s: 'add-shape', o: 'add-icon', g: 'grid', p: 'preview', m: 'templates' };
+            if (k.toLowerCase() === 'i' && e.shiftKey && !e.altKey) { e.preventDefault(); run('add-picture'); return; }
+            if (k.toLowerCase() === 'p' && e.shiftKey && !e.altKey) { e.preventDefault(); run('add-pixel'); return; }
             if (single[k.toLowerCase()] && !e.altKey) { e.preventDefault(); run(single[k.toLowerCase()]); }
         });
     }
@@ -891,6 +1056,11 @@
         }
         refreshDoc();
         window.addEventListener('resize', () => E.applyZoom());
+        // Minecraft item / block pictures: redraw when they arrive; fetch them by themselves if missing
+        if (GS.Items && GS.Items.onUpdate) {
+            GS.Items.onUpdate(() => E.renderAll());
+            setTimeout(() => GS.Items.autoStart(), 1200);
+        }
     }
 
     GS.Doc = Doc;

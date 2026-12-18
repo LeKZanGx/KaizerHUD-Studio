@@ -268,7 +268,10 @@ README_KaizerCore.txt
 - **ยังไม่ได้ทดสอบในเกม:** ทิศหมุน (ถ้ากลับด้านให้แก้เครื่องหมายใน `JavaSession.linear`), anim บน panel ของ Bedrock
 
 ## 8. Shapes & Icons — `gs_assets.js`
-- เปิดด้วย **S** (Shapes) / **O** (Icons) หรือปุ่มบน toolbar ซ้าย · ผลลัพธ์เป็นรูป PNG ธรรมดา + `element.gen = {kind:'shape'|'icon', …}` สำหรับ Edit… ภายหลัง
+- **Panel (I)** = `type: 'image'` ที่มี `gen = {kind:'preset', opts, pic}` วาดโดย `GS.Presets` (`gs_presets.js`): `editor.addPanel()` / `setPanelStyle()` · ทุก `changed()` เรียก `redrawPanels()` วาดใหม่เมื่อขนาดไม่ตรงกับ element (เฉพาะเมื่อ `gen.pic === image` รูปของผู้ใช้จึงไม่ถูกทับ) · Properties → Look: Panel / Shape / Icon / Picture (`setLook`)
+- **Item / 3D Model (K)** ใช้หน้าต่างเดียว: `isModelId(id)` เลือกว่าเป็น `item` หรือ `custom_model`, `swapItemModel()` สลับชนิดเมื่อเลือกใหม่
+- **Smart Block** (`gs_blocks.js`): `buildBlock(tab, root, menu)` คืน element ที่ยังไม่ใส่ในโปรเจกต์ (`_pic`) ใช้ทั้งพรีวิวและตอน Insert
+- Shapes & Icons เปิดด้วย **S** (Shapes) / **O** (Icons) หรือ Insert → Shape, Icon or Preset… · ผลลัพธ์เป็นรูป PNG ธรรมดา + `element.gen = {kind:'shape'|'icon', …}` สำหรับ Edit… ภายหลัง
 - **Pixel shape:** mask จากจุดกลาง pixel → ขอบ (outline) = pixel ที่ติดช่องว่าง 4 ทิศ, ด้านบน/ซ้ายสว่าง, ล่าง/ขวามืด (กว้าง `bevel`), จุดแสงมุมซ้ายบน, เงา 1 px ทึบ 55% · ramp: palette ของเทมเพลต (`GS.Templates.PALETTES`) หรือ `rampFrom(สี)` (มืดเอียงฟ้า สว่างเอียงเหลือง)
 - **2D shape:** canvas path, fill/gradient/stroke/shadow — ในเกมยังเป็น 1 texture px ต่อ 1 GUI px
 - **Icons:** ชุดออฟไลน์อยู่ใน `gs_iconsets.js` (Iconify JSON ที่ตัดแล้ว) · ออนไลน์ใช้ `api.iconify.design` (`/search`, `/<prefix>.json?icons=`, รูปตัวอย่าง `/<prefix>/<name>.svg`) — `csp: null` ใน tauri.conf จึงเรียกได้
@@ -296,6 +299,7 @@ README_KaizerCore.txt
 
 ## 10. Minecraft assets + ชุดสี Flat (2026-11-24)
 - `GS.Items.downloadVanilla()` — version manifest ของ Mojang → client .jar → `ingest()` (item/block/skin) → localStorage `kz_item_textures_v1` (`items`, `blocks`, `skins`) · `downloadDialog()` มีแถบความคืบหน้า · `skinArt(type)` วาดหน้า/ตัวด้านหน้าจาก skin Steve (cache, render ใหม่เมื่อพร้อม)
+- โหลดอัตโนมัติ (2026-12-10): `gs_shell.js start()` เรียก `GS.Items.autoStart()` หลังเปิด 1.2 วิ · `needsAssets()` = `missing` / `flat` / `stale` (iconVer ≠ `McRender.VERSION`) / `''` (มีแล้ว หรือเป็น .jar/pack ของผู้ใช้เอง → ไม่แตะ) · localStorage `kz_mc_assets_auto` = `yes` (โหลดเองเบื้องหลัง + อัปเดตเมื่อ Minecraft ออก release ใหม่) / `no` (ไม่ถามอีก) / ไม่มี (การ์ดถาม) · sessionStorage `kz_mc_assets_tried` = ลองครั้งเดียวต่อการเปิดแอป · การ์ด `.gsi-auto` (มุมขวาล่าง) · `downloadVanilla()` ใช้ promise เดียวกันถ้ากำลังโหลดอยู่ · `GS.Items.onUpdate(fn)` ยิงหลังโหลด/ล้างรูป → editor `renderAll`, picker, template dialog วาดใหม่
 - kit `group: 'Flat'` มี `flat: {bg, edge, divider, stage, stageEdge, well, wellEdge, btn, btnEdge, btnHover, btn2, btn2Edge, btn2Hover}` · ปุ่ม `secondary` (Close/Back/การ์ด) ใช้ btn2 · หัวเรื่องชิดซ้ายที่ y=5 + เส้นคั่น y=19
 - Player Model `turn: mouse` — yaw = base − clamp((cx − กลางกล่อง) / (กว้างเมนู/2)) × 180° (ขอบซ้าย→ขวา = รอบตัว, หน้าหันไปฝั่งเคอร์เซอร์)
 

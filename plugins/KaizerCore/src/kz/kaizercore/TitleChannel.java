@@ -35,6 +35,8 @@ final class TitleChannel {
     private static final Pattern HUD_BANK = Pattern.compile("@kz\\d+:");
     /** our own title times (fade in, stay, fade out); a times packet with these is ours */
     private static final int FADE_IN = 0, STAY = 40, FADE_OUT = 0;
+    /** Hidden title marker sent while a Bedrock Dynamic HUD menu is open so hud_screen.json hides the 9-slot hotbar. */
+    static final String MENU_OPEN_MARK = Hud.PREFIX + "~menu";
 
     private final KaizerCorePlugin plugin;
     private final Hud hud;
@@ -59,6 +61,7 @@ final class TitleChannel {
         boolean wantHudCached;
         boolean wantMapCached;
         boolean forceCheck = true;
+        volatile boolean menuHidden;
         // map (player thread only)
         String mapLast;
         long lastMapSig = Long.MIN_VALUE;
@@ -138,6 +141,35 @@ final class TitleChannel {
         }
     }
 
+    /** Temporarily hides KaizerHUD, minimap & 9-slot hotbar while a Bedrock Dynamic HUD menu is open. */
+    void setMenuHidden(Player p, boolean hidden) {
+        if (p == null) return;
+        State s = states.get(p.getUniqueId());
+        if (s == null) return;
+        if (s.menuHidden == hidden) return;
+        s.menuHidden = hidden;
+        if (hidden) {
+            s.queue.clear();
+            if (s.hudOn) {
+                for (String o : hud.offPayloads()) sendTitle(p, o);
+                s.hudOn = false;
+                s.sent.clear();
+                s.sentAt.clear();
+            }
+            sendTitle(p, MENU_OPEN_MARK);
+            if (s.mapLast != null && !HudMap.OFF.equals(s.mapLast)) {
+                sendSubtitle(p, HudMap.OFF);
+                s.mapLast = HudMap.OFF;
+            }
+        } else {
+            // Clear ~menu marker immediately so the 9-slot hotbar reappears with 0ms delay even when HUD is off
+            sendTitle(p, Hud.PREFIX + "~off");
+            s.resend = true;
+            s.forceCheck = true;
+            s.lastMapSig = Long.MIN_VALUE;
+        }
+    }
+
     /** /kzbos: send the change at once */
     void hudChanged(Player p) { refresh(p); }
 
@@ -169,8 +201,12 @@ final class TitleChannel {
         if (stopped || !p.isOnline()) return;
         long t = ++s.tick;
         long now = System.currentTimeMillis();
-        boolean paused = now < s.pausedUntil;
-        if (paused) {
+        if (s.menuHidden) {
+            s.wasPaused = true;
+            if (t % 20 == 0) sendTitle(p, MENU_OPEN_MARK);
+            return;
+        }
+        if (now < s.pausedUntil) {
             s.wasPaused = true;
             return;
         }

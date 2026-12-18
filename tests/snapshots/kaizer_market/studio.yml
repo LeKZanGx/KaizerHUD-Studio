@@ -1,0 +1,26 @@
+# Written by KaizerHUD Studio (GUI Studio) on every export. Do not edit: export again instead.
+# Your own settings go in config.yml.
+namespace: "kaizer_market"
+font: "kaizer_market:gui"
+skin-font: "kaizer_market:kz_skin"
+dialog-font: "kaizer_market:dlg"
+dialog-space-font: "kaizer_market:dlg_sp"
+dialog-text-font: "kaizer_market:dlg_t"
+pack-version: 0
+pack-signature: "0aee9089d0dc2e4f"
+cursor:
+  glyph: "\uE000"
+  glyph-ascent: 7
+  width: 8
+  height: 12
+  hot-x: 0
+  hot-y: 0
+java:
+  camera-lock: true
+  distance: 1.2
+  fill: 0.85
+  sensitivity: 1
+  exit-on-sneak: true
+sounds:
+  click: "minecraft:ui.button.click"
+  hover: "minecraft:block.note_block.hat"

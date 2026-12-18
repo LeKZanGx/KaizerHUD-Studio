@@ -15,7 +15,7 @@ import java.util.Map;
  */
 public final class MenuDef {
 
-    public enum Type { IMAGE, BUTTON, TEXT, PLAYER_HEAD, PLAYER_MODEL, ITEM, CUSTOM_MODEL, INPUT, ROULETTE, SCROLL_AREA, MAP }
+    public enum Type { IMAGE, BUTTON, TEXT, PLAYER_HEAD, PLAYER_MODEL, ITEM, CUSTOM_MODEL, INPUT, CONTROL, ROULETTE, SCROLL_AREA, MAP }
 
     public record Reward(String id, String name, String item, String color, double weight, List<String> actions) {}
 
@@ -27,6 +27,57 @@ public final class MenuDef {
      * x, y are relative to the element's top-left corner.
      */
     public record Tile(int x, int y, int w, int h, String glyph, int ascent) {}
+
+    /** One bitmap glyph in a "real mouse" (Minecraft Dialog) menu; its font already places it at the right y. */
+    public record DlgGlyph(int x, int w, String g) {}
+
+    /** Live text placement on a "real mouse" menu page (y = top of the text in GUI px). */
+    public record DlgText(int x, int y, int w, boolean live) {}
+
+    /** 8x8 Player Head pixel glyphs on a "real mouse" menu page (k = GUI px per skin pixel, 8 row glyphs). */
+    public record DlgHead(int x, int k, List<String> rows) {}
+
+    /** Clickable sub-zone inside an inline Real mouse control (slider step, arrow, segmented choice, dropdown). */
+    public record DlgZone(int x, int y, int w, int h, String op, String val) {}
+
+    /** One selectable row inside an expanded inline dropdown popup. */
+    public record DlgPopupItem(String value, int y, int h, List<DlgGlyph> sel) {}
+
+    /** Expanded popup overlay for an inline dropdown control. */
+    public record DlgPopup(int x, int y, int w, int h, List<DlgGlyph> bg, List<DlgPopupItem> items) {}
+
+    /** Pre-rendered state sprites and click zones for an inline Real mouse control. */
+    public record DlgControl(List<String> values, Map<String, List<DlgGlyph>> states, List<DlgZone> zones, DlgPopup popup) {}
+
+    /** Clickable Bedrock form button slot belonging to an inline control. */
+    public record BedrockZone(int slot, String op, String val) {}
+
+    /** Clickable Bedrock form button slot for one expanded dropdown option. */
+    public record BedrockPopupItem(int slot, String val) {}
+
+    /** Expanded Bedrock inline dropdown popup overlay (visual slot + option click slots). */
+    public record BedrockPopup(int visualSlot, List<BedrockPopupItem> items) {}
+
+    /** Bedrock visual + click-zone slot mapping for an inline control (100% visual parity with Java). */
+    public record BedrockControl(int visualSlot, String texPrefix, List<BedrockZone> zones, BedrockPopup popup) {}
+
+    /** One layer in {@code mouse.layers}: either flattened static background glyphs, or a dynamic element id. */
+    public record MouseLayer(List<DlgGlyph> bg, String elementId) {}
+
+    /** Settings under {@code mouse:} for a "real mouse" menu page. */
+    public record MouseDef(int width, int lines, String closeLabel, boolean showTitle, List<MouseLayer> layers) {}
+
+    static List<DlgGlyph> dlgGlyphs(Object raw) {
+        if (!(raw instanceof List<?> list) || list.isEmpty()) return List.of();
+        List<DlgGlyph> out = new ArrayList<>(list.size());
+        for (Object o : list) {
+            if (!(o instanceof Map<?, ?> m)) continue;
+            String g = blankToNull(str(m.get("g"), null));
+            if (g == null) continue;
+            out.add(new DlgGlyph(num(m.get("x"), 0), Math.max(1, num(m.get("w"), 1)), g));
+        }
+        return out.isEmpty() ? List.of() : Collections.unmodifiableList(out);
+    }
 
     static List<Tile> tiles(Map<?, ?> m, String listKey, String glyphKey, int w, int h) {
         List<Tile> out = new ArrayList<>();
@@ -122,6 +173,26 @@ public final class MenuDef {
         /** Motion (null = none): entrance, repeating loop, hover state and click */
         public final Motion.Clip intro, loop, press;
         public final Motion.Hover hover;
+        /** "Real mouse" (Dialog) glyphs and live text placement (empty/null for static elements or hologram pages) */
+        public final List<DlgGlyph> dlg;
+        public final List<DlgGlyph> dlgOff;
+        public final DlgText dlgText;
+        public final DlgHead dlgHead;
+        public final String controlKind;
+        public final String controlUnit, controlOnLabel, controlOffLabel;
+        public final List<String> controlValues;
+        /** The player's choice is kept (saved on the player) instead of starting over each time the menu opens */
+        public final boolean controlRemember;
+        /** What each choice is called on screen (value -> words), where the two differ */
+        public final Map<String, String> choiceLabels;
+        /** A kept choice runs its actions again when the player joins or respawns */
+        public final boolean controlOnJoin;
+        public final DlgControl dlgControl;
+        public final BedrockControl bedrockControl;
+        /** Bedrock texture paths for Dynamic HUD rendering (emitted on Real mouse pages only). */
+        public final String bedrockImage, bedrockOffImage;
+        /** True when this element (or a button's background image) is flattened into {@link MenuDef#bedrockSheet}. */
+        public final boolean bedrockBaked, bedrockBakedBg;
 
         Element(Map<?, ?> m) {
             this.id = str(m.get("id"), "");
@@ -133,6 +204,7 @@ public final class MenuDef {
                 case "item" -> Type.ITEM;
                 case "custom_model" -> Type.CUSTOM_MODEL;
                 case "input" -> Type.INPUT;
+                case "control" -> Type.CONTROL;
                 case "roulette" -> Type.ROULETTE;
                 case "scroll_area" -> Type.SCROLL_AREA;
                 case "map" -> Type.MAP;
@@ -177,7 +249,8 @@ public final class MenuDef {
                     String vp = str(vm.get("papi"), "").trim();
                     String vop = str(vm.get("op"), "==").trim();
                     if (!vp.isEmpty() && !"always".equalsIgnoreCase(vop)) {
-                        vis.add(new Condition(vp, vop, str(vm.get("value"), ""), bool(vm.get("invert"), false)));
+                        Object rawVal = vm.get("value") != null ? vm.get("value") : vm.get("val");
+                        vis.add(new Condition(vp, vop, str(rawVal, ""), bool(vm.get("invert"), false)));
                     }
                 }
             }
@@ -274,6 +347,8 @@ public final class MenuDef {
             int data = num(m.get("map-data-cells"), mapViewCells == 24 ? 32 : 2 * mapViewCells);
             this.mapDataCells = Math.max(mapViewCells, Math.min(96, data));
             this.tooltip = str(m.get("tooltip"), "");
+            this.bedrockImage = str(m.get("bedrock-image"), "").trim();
+            this.bedrockOffImage = str(m.get("bedrock-off-image"), "").trim();
             List<List<Tile>> fr = new ArrayList<>();
             if (m.get("frames") instanceof List<?> list) {
                 for (Object o : list) {
@@ -290,7 +365,135 @@ public final class MenuDef {
             this.loop = mo == null ? null : Motion.clip(mo.get("loop"));
             this.press = mo == null ? null : Motion.clip(mo.get("press"));
             this.hover = mo == null ? null : Motion.hover(mo.get("hover"));
+            this.dlg = dlgGlyphs(m.get("dlg"));
+            this.dlgOff = dlgGlyphs(m.get("dlg-off"));
+            if (m.get("dlg-text") instanceof Map<?, ?> dt) {
+                int tx = num(dt.get("x"), this.x);
+                int ty = num(dt.get("y"), this.y + (int) Math.round((this.h - 8) / 2.0));
+                int tw = Math.max(1, num(dt.get("w"), this.w));
+                this.dlgText = new DlgText(tx, ty, tw, bool(dt.get("live"), true));
+            } else {
+                this.dlgText = null;
+            }
+            if (m.get("dlg-head") instanceof Map<?, ?> dh && dh.get("rows") instanceof List<?> rl && rl.size() >= 8) {
+                List<String> rows = new ArrayList<>(8);
+                for (int ri = 0; ri < 8; ri++) rows.add(str(rl.get(ri), ""));
+                this.dlgHead = new DlgHead(num(dh.get("x"), this.x), Math.max(1, num(dh.get("k"), 1)), Collections.unmodifiableList(rows));
+            } else {
+                this.dlgHead = null;
+            }
+            this.controlKind = str(m.get("control-kind"), "slider").trim().toLowerCase(java.util.Locale.ROOT);
+            this.controlUnit = str(m.get("unit"), "");
+            this.controlOnLabel = str(m.get("on-label"), "On");
+            this.controlOffLabel = str(m.get("off-label"), "Off");
+            Map<String, String> words = new java.util.HashMap<>();
+            if (m.get("choice-labels") instanceof Map<?, ?> clm) {
+                clm.forEach((k, v) -> { if (k != null && v != null) words.put(k.toString(), v.toString()); });
+            }
+            this.choiceLabels = Collections.unmodifiableMap(words);
+            this.controlRemember = bool(m.get("remember"), false);
+            this.controlOnJoin = this.controlRemember && bool(m.get("apply-on-join"), false);
+            List<String> cValsTop = new ArrayList<>();
+            if (m.get("control-values") instanceof List<?> cvl) {
+                for (Object vo : cvl) if (vo != null) cValsTop.add(vo.toString());
+            }
+            if (m.get("dlg-control") instanceof Map<?, ?> dcm) {
+                List<String> vals = new ArrayList<>();
+                if (dcm.get("values") instanceof List<?> vl) {
+                    for (Object vo : vl) if (vo != null) vals.add(vo.toString());
+                }
+                Map<String, List<DlgGlyph>> stMap = new java.util.LinkedHashMap<>();
+                if (dcm.get("states") instanceof Map<?, ?> sm) {
+                    for (Map.Entry<?, ?> en : sm.entrySet()) {
+                        if (en.getKey() != null) stMap.put(en.getKey().toString(), dlgGlyphs(en.getValue()));
+                    }
+                }
+                List<DlgZone> zList = new ArrayList<>();
+                if (dcm.get("zones") instanceof List<?> zl) {
+                    for (Object zo : zl) {
+                        if (!(zo instanceof Map<?, ?> zm)) continue;
+                        zList.add(new DlgZone(
+                                num(zm.get("x"), this.x), num(zm.get("y"), this.y),
+                                Math.max(1, num(zm.get("w"), 1)), Math.max(1, num(zm.get("h"), 1)),
+                                str(zm.get("op"), "set").trim().toLowerCase(java.util.Locale.ROOT),
+                                str(zm.get("val"), "")
+                        ));
+                    }
+                }
+                DlgPopup pop = null;
+                if (dcm.get("popup") instanceof Map<?, ?> pm) {
+                    List<DlgGlyph> pbg = dlgGlyphs(pm.get("bg"));
+                    List<DlgPopupItem> pitems = new ArrayList<>();
+                    if (pm.get("items") instanceof List<?> pil) {
+                        for (Object pio : pil) {
+                            if (!(pio instanceof Map<?, ?> pim)) continue;
+                            pitems.add(new DlgPopupItem(
+                                    str(pim.get("value"), ""),
+                                    num(pim.get("y"), 0),
+                                    Math.max(1, num(pim.get("h"), DialogCanvas.ROW * 2)),
+                                    dlgGlyphs(pim.get("sel"))
+                            ));
+                        }
+                    }
+                    if (!pbg.isEmpty() && !pitems.isEmpty()) {
+                        pop = new DlgPopup(
+                                num(pm.get("x"), this.x), num(pm.get("y"), this.y),
+                                Math.max(1, num(pm.get("w"), this.w)), Math.max(1, num(pm.get("h"), this.h)),
+                                pbg, Collections.unmodifiableList(pitems)
+                        );
+                    }
+                }
+                this.dlgControl = new DlgControl(
+                        Collections.unmodifiableList(vals),
+                        Collections.unmodifiableMap(stMap),
+                        Collections.unmodifiableList(zList),
+                        pop
+                );
+            } else {
+                this.dlgControl = null;
+            }
+            if (!cValsTop.isEmpty()) this.controlValues = Collections.unmodifiableList(cValsTop);
+            else if (this.dlgControl != null && !this.dlgControl.values().isEmpty()) this.controlValues = this.dlgControl.values();
+            else this.controlValues = List.of();
+            if (m.get("bedrock-ctrl") instanceof Map<?, ?> bcm) {
+                int vSlot = num(bcm.get("visual-slot"), this.bedrockSlot);
+                String tPref = str(bcm.get("tex-prefix"), "").trim();
+                List<BedrockZone> bZones = new ArrayList<>();
+                if (bcm.get("zones") instanceof List<?> bzl) {
+                    for (Object bzo : bzl) {
+                        if (!(bzo instanceof Map<?, ?> bzm)) continue;
+                        bZones.add(new BedrockZone(
+                                num(bzm.get("slot"), -1),
+                                str(bzm.get("op"), "set").trim().toLowerCase(java.util.Locale.ROOT),
+                                str(bzm.get("val"), "")
+                        ));
+                    }
+                }
+                BedrockPopup bPop = null;
+                if (bcm.get("popup") instanceof Map<?, ?> bpm) {
+                    int pVis = num(bpm.get("visual-slot"), -1);
+                    List<BedrockPopupItem> pItems = new ArrayList<>();
+                    if (bpm.get("items") instanceof List<?> bpil) {
+                        for (Object bpio : bpil) {
+                            if (!(bpio instanceof Map<?, ?> bpim)) continue;
+                            pItems.add(new BedrockPopupItem(num(bpim.get("slot"), -1), str(bpim.get("val"), "")));
+                        }
+                    }
+                    if (pVis >= 0 && !pItems.isEmpty()) {
+                        bPop = new BedrockPopup(pVis, Collections.unmodifiableList(pItems));
+                    }
+                }
+                this.bedrockControl = (vSlot >= 0 && !tPref.isEmpty())
+                        ? new BedrockControl(vSlot, tPref, Collections.unmodifiableList(bZones), bPop)
+                        : null;
+            } else {
+                this.bedrockControl = null;
+            }
+            this.bedrockBaked = bool(m.get("bedrock-baked"), false);
+            this.bedrockBakedBg = bool(m.get("bedrock-baked-bg"), false);
         }
+
+        public String choiceLabel(String value) { return choiceLabels.getOrDefault(value, value); }
 
         public boolean isPlayer() { return type == Type.PLAYER_HEAD || type == Type.PLAYER_MODEL; }
 
@@ -317,6 +520,8 @@ public final class MenuDef {
     public final String openSound;
     public final String bedrockTitle;
     public final int bedrockSlots;
+    /** Optional single baked static PNG sheet for Bedrock Dynamic HUD (textures/<ns>_gui/bhud_<menu>). */
+    public final String bedrockSheet;
     /** Java: size the menu to (almost) the whole screen and dim everything around it */
     public final boolean fullscreen;
     public final String backdrop;
@@ -324,7 +529,14 @@ public final class MenuDef {
     public final String nextPage, prevPage;
     /** Opening animation of the whole page (null = appears at once) */
     public final Motion.Clip open;
+    /** "hologram" (default) or "mouse" (Minecraft Dialog window) */
+    public final String javaMode;
+    /** Parsed {@code mouse:} block when {@code java-mode: mouse}, else null */
+    public final MouseDef mouse;
+    /** Starting values of the page's own {variables} (set when the menu opens, unless they already have one) */
+    public final Map<String, String> vars;
     public final List<Element> elements;
+    private final Map<String, Element> elementsById;
     /**
      * The GUI set this page belongs to (its namespace, e.g. "auraskills_ui") and that set's studio.yml.
      * Set by KaizerCorePlugin when the page is loaded: every set has its own font, cursor and camera settings.
@@ -336,6 +548,18 @@ public final class MenuDef {
     public String key() { return set.isEmpty() ? id : set + ":" + id; }
 
     public String set() { return set; }
+
+    /** True when this page is configured for "real mouse" mode and its studio has the required dialog fonts. */
+    public boolean isMouse() { return isMouse(studio); }
+
+    public boolean isMouse(Studio st) {
+        return "mouse".equalsIgnoreCase(javaMode) && mouse != null
+                && st != null && !st.dialogFont.isEmpty() && !st.dialogSpaceFont.isEmpty();
+    }
+
+    public Element byId(String elementId) {
+        return elementId == null ? null : elementsById.get(elementId);
+    }
 
     /** The namespace in the Bedrock title ("kz:&lt;ns&gt;:&lt;id&gt;|..."), or "" */
     public String titleNamespace() {
@@ -354,6 +578,7 @@ public final class MenuDef {
         this.openSound = y.getString("open-sound", "");
         this.bedrockTitle = y.getString("bedrock-title", "kz::" + id + "|" + title);
         this.bedrockSlots = y.getInt("bedrock-slots", 0);
+        this.bedrockSheet = y.getString("bedrock-sheet", "").trim();
         this.fullscreen = y.getBoolean("fullscreen", false);
         this.backdrop = y.getString("backdrop", "#000000");
         this.backdropAlpha = Math.max(0, Math.min(1, y.getDouble("backdrop-alpha", 0.6)));
@@ -361,9 +586,37 @@ public final class MenuDef {
         this.prevPage = y.getString("prev-page", "").trim();
         Map<?, ?> mo = Motion.map(y.get("motion"));
         this.open = mo == null ? null : Motion.clip(mo.get("open"));
+        this.javaMode = y.getString("java-mode", "hologram").trim().toLowerCase(java.util.Locale.ROOT);
+        ConfigurationSection ms = y.getConfigurationSection("mouse");
+        if (ms != null) {
+            int mw = Math.max(1, ms.getInt("width", this.width));
+            int ml = Math.max(1, ms.getInt("lines", (this.height + DialogCanvas.ROW - 1) / DialogCanvas.ROW));
+            String mClose = ms.getString("close-label", "Close");
+            boolean mTitle = ms.getBoolean("title", false);
+            List<MouseLayer> mLayers = new ArrayList<>();
+            for (Map<?, ?> lm : ms.getMapList("layers")) {
+                List<DlgGlyph> bg = dlgGlyphs(lm.get("bg"));
+                String elId = str(lm.get("el"), "").trim();
+                if (!bg.isEmpty()) mLayers.add(new MouseLayer(bg, ""));
+                else if (!elId.isEmpty()) mLayers.add(new MouseLayer(List.of(), elId));
+            }
+            this.mouse = new MouseDef(mw, ml, mClose, mTitle, Collections.unmodifiableList(mLayers));
+        } else {
+            this.mouse = null;
+        }
+        Map<String, String> startVars = new java.util.LinkedHashMap<>();
+        ConfigurationSection vs = y.getConfigurationSection("vars");
+        if (vs != null) for (String k : vs.getKeys(false)) startVars.put(k, String.valueOf(vs.get(k)));
+        this.vars = Collections.unmodifiableMap(startVars);
         List<Element> els = new ArrayList<>();
-        for (Map<?, ?> m : y.getMapList("elements")) els.add(new Element(m));
+        Map<String, Element> byId = new java.util.HashMap<>();
+        for (Map<?, ?> m : y.getMapList("elements")) {
+            Element el = new Element(m);
+            els.add(el);
+            if (!el.id.isEmpty()) byId.putIfAbsent(el.id, el);
+        }
         this.elements = Collections.unmodifiableList(els);
+        this.elementsById = Collections.unmodifiableMap(byId);
     }
 
     /** A menu from YAML text (Live Sync drafts: nothing is written to disk) */
@@ -432,6 +685,8 @@ public final class MenuDef {
         public final String skinFont;
         /** Java map font (64 x 64 pictures and an arrow, see MapText); empty for an export older than it */
         public final String mapFont;
+        /** "Real mouse" (Dialog) fonts: pictures, space steps, and ASCII y-shifted text prefix (0..8) */
+        public final String dialogFont, dialogSpaceFont, dialogTextFont;
         public final String cursorGlyph;
         public final int cursorAscent, cursorW, cursorH, hotX, hotY;
         public final boolean cameraLock, exitOnSneak;
@@ -447,6 +702,9 @@ public final class MenuDef {
                     .trim().toLowerCase(java.util.Locale.ROOT);
             this.skinFont = y.getString("skin-font", y.getString("namespace", "kaizerui") + ":kz_skin");
             this.mapFont = y.getString("map-font", "");
+            this.dialogFont = y.getString("dialog-font", "").trim();
+            this.dialogSpaceFont = y.getString("dialog-space-font", "").trim();
+            this.dialogTextFont = y.getString("dialog-text-font", "").trim();
             ConfigurationSection c = y.getConfigurationSection("cursor");
             this.cursorGlyph = c == null ? null : blankToNull(c.getString("glyph", null));
             this.cursorAscent = c == null ? 7 : c.getInt("glyph-ascent", 7);

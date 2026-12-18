@@ -20,9 +20,11 @@ const BUNDLED_MCP_FILES: &[(&str, &[u8])] = &[
     ("index.mjs", include_bytes!("../../mcp-server/index.mjs")),
     ("art_engine.mjs", include_bytes!("../../mcp-server/art_engine.mjs")),
     ("design_critic.mjs", include_bytes!("../../mcp-server/design_critic.mjs")),
+    ("design_brief.mjs", include_bytes!("../../mcp-server/design_brief.mjs")),
     ("hud_bridge.mjs", include_bytes!("../../mcp-server/hud_bridge.mjs")),
     ("live_client.mjs", include_bytes!("../../mcp-server/live_client.mjs")),
     ("png_gen.mjs", include_bytes!("../../mcp-server/png_gen.mjs")),
+    ("pixel_engine.mjs", include_bytes!("../../mcp-server/pixel_engine.mjs")),
     ("storage.mjs", include_bytes!("../../mcp-server/storage.mjs")),
     ("studio_bridge.mjs", include_bytes!("../../mcp-server/studio_bridge.mjs")),
     ("studio_export.mjs", include_bytes!("../../mcp-server/studio_export.mjs")),
@@ -32,6 +34,8 @@ const BUNDLED_MCP_FILES: &[(&str, &[u8])] = &[
     // GUI Studio's exporter, run by studio_export.mjs so MCP writes the same plugin YAML as the app
     ("studio_js/gs_motion.js", include_bytes!("../../ui/js/guistudio/gs_motion.js")),
     ("studio_js/gs_model.js", include_bytes!("../../ui/js/guistudio/gs_model.js")),
+    ("studio_js/gs_mouse.js", include_bytes!("../../ui/js/guistudio/gs_mouse.js")),
+    ("studio_js/gs_controls.js", include_bytes!("../../ui/js/guistudio/gs_controls.js")),
     ("studio_js/gs_export.js", include_bytes!("../../ui/js/guistudio/gs_export.js")),
 ];
 

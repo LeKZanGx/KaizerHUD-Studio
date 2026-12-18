@@ -146,10 +146,15 @@ mod tests {
     }
 
     /// Patch produced by the UI's makeOverridePatch (KZ_XCHECK_DIR) must turn the
-    /// generated HUD into exactly the edited HUD.
+    /// generated HUD into exactly the edited HUD:
+    /// `KZ_XCHECK_DIR=... cargo test --lib js_patch_cross_check -- --ignored`
     #[test]
+    #[ignore]
     fn js_patch_cross_check() {
-        let Ok(dir) = std::env::var("KZ_XCHECK_DIR") else { return };
+        let Ok(dir) = std::env::var("KZ_XCHECK_DIR") else {
+            eprintln!("KZ_XCHECK_DIR not set");
+            return;
+        };
         let read = |f: &str| -> Value {
             serde_json::from_str(&std::fs::read_to_string(std::path::Path::new(&dir).join(f)).unwrap()).unwrap()
         };

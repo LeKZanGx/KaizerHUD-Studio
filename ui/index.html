@@ -7,12 +7,17 @@
   <title>KaizerHUD Studio</title>
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/shell.css" />
+  <link rel="stylesheet" href="css/tour.css" />
+  <link rel="stylesheet" href="css/pixelstudio.css" />
+  <link rel="stylesheet" href="css/theme_pixel.css" />
+  <script src="js/theme_pixel.js"></script>
   <link rel="shortcut icon" href="img/favicon.png" type="image/x-icon" />
   <!-- SVG icon sprite -->
   <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
     <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-8 9"/></symbol>
     <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></symbol>
     <symbol id="i-head" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="14" rx="1.5"/><path d="M9 9h.01M15 9h.01M9 13h6M7 21v-1a3 3 0 013-3h4a3 3 0 013 3v1"/></symbol>
+    <symbol id="i-pixel" viewBox="0 0 24 24"><rect x="3" y="3" width="12" height="12"/><path d="M3 9h12M9 3v12"/><path d="M13 21l.8-3.5 5.7-5.7 2.7 2.7-5.7 5.7z"/></symbol>
     <symbol id="i-bar" viewBox="0 0 24 24"><rect x="2.5" y="8" width="19" height="8" rx="1.5"/><path d="M5 11v2M8 11v2M11 11v2"/></symbol>
     <symbol id="i-minimap" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 14l5-4 4 3 4-5 5 4"/><path d="M12 12l.01 0"/></symbol>
     <symbol id="i-xp" viewBox="0 0 24 24"><path d="M12 3l2.6 5.6L20 9.3l-4 4 1 5.7L12 16.3 7 19l1-5.7-4-4 5.4-.7z"/></symbol>
@@ -82,6 +87,7 @@
           <button class="menu-trigger">Insert</button>
           <div class="menu-pop">
             <button data-cmd="add-image"><span>Image…</span><kbd>I</kbd></button>
+            <button data-cmd="add-pixel"><span>Draw Pixel Art…</span><kbd>P</kbd></button>
             <button data-cmd="add-text"><span>Scoreboard Text</span><kbd>T</kbd></button>
             <button data-cmd="add-head"><span>Player Head</span><kbd>H</kbd></button>
             <button data-cmd="add-bar"><span>Status Bar…</span><kbd>B</kbd></button>
@@ -107,12 +113,15 @@
             <button data-cmd="toggle-panels"><span>Show / Hide Panels</span><kbd>Tab</kbd></button>
             <div class="menu-sep"></div>
             <button data-cmd="fullscreen"><span>Maximize Window</span><kbd>F11</kbd></button>
+            <div class="menu-sep"></div>
+            <button data-theme-pixel><span>Pixel Theme</span></button>
           </div>
         </div>
         <div class="menu" data-menu="help">
           <button class="menu-trigger">Help</button>
           <div class="menu-pop">
             <button data-cmd="wiki"><span>User Guide &amp; Wiki</span><kbd>F1</kbd></button>
+            <button data-tour-start><span>Guided Tour</span></button>
             <button data-cmd="shortcuts"><span>Keyboard Shortcuts</span></button>
             <button data-cmd="mcp-connect"><span>Connect AI (MCP)…</span></button>
             <div class="menu-sep"></div>
@@ -174,6 +183,7 @@
     <!-- Tool strip -->
     <aside id="toolstrip">
       <button class="tool" id="btn-add-image" data-tip="Image" data-key="I"><svg><use href="#i-image"/></svg></button>
+      <button class="tool" id="btn-add-pixel" data-tip="Draw pixel art (Pixel Studio)" data-key="P" aria-label="Draw pixel art"><svg><use href="#i-pixel"/></svg></button>
       <button class="tool" id="btn-add-text" data-tip="Scoreboard Text" data-key="T"><svg><use href="#i-text"/></svg></button>
       <button class="tool" id="btn-add-player-head" data-tip="Player Head" data-key="H"><svg><use href="#i-head"/></svg></button>
       <button class="tool" id="btn-add-bar" data-tip="Status Bar" data-key="B"><svg><use href="#i-bar"/></svg></button>
@@ -472,6 +482,7 @@
   <script src="js/app.js"></script>
   <script src="js/preview.js"></script>
   <script src="js/animation.js"></script>
+  <script src="js/pixelstudio.js"></script>
   <script src="js/controls.js"></script>
   <script src="js/scoreboard.js"></script>
   <script src="js/geyser_platforms.js"></script>
@@ -540,6 +551,7 @@
   <script src="js/workspace_switch.js"></script>
   <script src="js/mcp_live.js"></script>
   <script src="js/updater.js"></script>
+  <script src="js/tour.js"></script>
 </body>
 
 </html>

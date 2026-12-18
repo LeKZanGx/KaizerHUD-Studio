@@ -511,7 +511,9 @@ final class LiveSync {
         for (MenuDef d : parsed.values()) changed.add(d.id.toLowerCase(Locale.ROOT));
         int refreshed = onMain(() -> {
             drafts.putAll(parsed);
-            return plugin.java() == null ? 0 : plugin.java().refreshOpen(false, p -> p.hasPermission("kaizerui.live"), changed);
+            int n = plugin.java() == null ? 0 : plugin.java().refreshOpen(false, p -> p.hasPermission("kaizerui.live"), changed);
+            if (plugin.dialogs() != null) n += plugin.dialogs().refreshOpen(false, p -> p.hasPermission("kaizerui.live"), changed);
+            return n;
         });
         JsonObject out = new JsonObject();
         out.addProperty("ok", true);
@@ -661,6 +663,7 @@ final class LiveSync {
             draftSignature = "";
             int count = plugin.reloadAll();
             plugin.java().refreshOpen(true);
+            if (plugin.dialogs() != null) plugin.dialogs().refreshOpen(true);
             for (Player p : Bukkit.getOnlinePlayers()) {
                 if (plugin.isBedrock(p)) {
                     p.sendMessage(Texts.component("&7[KaizerCore] Menus were updated — rejoin to see the new Bedrock look."));
@@ -967,6 +970,7 @@ final class LiveSync {
                     Bukkit.getGlobalRegionScheduler().execute(plugin, () -> {
                         int count = plugin.reloadAll();
                         int n = plugin.java() == null ? 0 : plugin.java().refreshOpen(st);
+                        if (plugin.dialogs() != null) n += plugin.dialogs().refreshOpen(st);
                         plugin.getLogger().info("Live Sync: menu files changed on disk — reloaded " + count + " menus, refreshed " + n + " open.");
                     });
                 }

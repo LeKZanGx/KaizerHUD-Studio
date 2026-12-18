@@ -85,9 +85,9 @@
         const u1 = uv[0] / 16, v1 = uv[1] / 16, u2 = uv[2] / 16, v2 = uv[3] / 16;
         // [BL, BR, TR, TL] matching FACE_CORNERS order
         let coords = [[u1, v2], [u2, v2], [u2, v1], [u1, v1]];
-        const steps = ((Number(rotation) || 0) / 90) & 3;
+        const steps = (((Math.round((Number(rotation) || 0) / 90)) % 4) + 4) % 4;
         for (let i = 0; i < steps; i++) {
-            coords = [coords[3], coords[0], coords[1], coords[2]];
+            coords = [coords[1], coords[2], coords[3], coords[0]];
         }
         return coords;
     }
@@ -270,14 +270,21 @@
         const halfExtent = hasBounds
             ? Math.max((maxX - minX) * 0.5, (maxY - minY) * 0.5, 0.001)
             : 8.0;
-        return { batches, centerX, centerY, halfExtent };
+        return { batches, centerX, centerY, halfExtent, flipSign };
     }
 
-    function drawBatches(gl, pInfo, batches, texMap, fallbackTex, orthoScale, centerX, centerY, aspectX, uvFrameFn) {
+    function drawBatches(gl, pInfo, batches, texMap, fallbackTex, orthoScale, centerX, centerY, aspectX, uvFrameFn, cullMode) {
         gl.enable(gl.DEPTH_TEST);
         gl.depthFunc(gl.LEQUAL);
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        if (cullMode === 'ccw' || cullMode === 'cw') {
+            gl.enable(gl.CULL_FACE);
+            gl.cullFace(gl.BACK);
+            gl.frontFace(cullMode === 'cw' ? gl.CW : gl.CCW);
+        } else {
+            gl.disable(gl.CULL_FACE);
+        }
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
@@ -365,7 +372,7 @@
         }
 
         const gui = payload.displayGui || { rotation: [30, 225, 0], translation: [0, 0, 0], scale: [0.625, 0.625, 0.625] };
-        const { batches, centerX, centerY, halfExtent } = buildGeometryBatches(
+        const { batches, centerX, centerY, halfExtent, flipSign } = buildGeometryBatches(
             payload,
             gui.rotation || [0, 0, 0],
             gui.scale || [1, 1, 1],
@@ -378,7 +385,7 @@
             const a = anims[texRef];
             if (a && a.frameCount > 1) return [1.0 / a.frameCount, 0.0];
             return [1.0, 0.0];
-        });
+        }, flipSign < 0 ? 'cw' : 'ccw');
 
         // Read back pixels and compute tight alpha crop
         const pixels = new Uint8Array(RENDER_DIM * RENDER_DIM * 4);
@@ -595,7 +602,7 @@
                 };
                 gui = { rotation: [0, 0, 0], translation: [0, 0, 0], scale: [1, 1, 1] };
             }
-            const { batches, centerX, centerY, halfExtent } = buildGeometryBatches(
+            const { batches, centerX, centerY, halfExtent, flipSign } = buildGeometryBatches(
                 p,
                 gui.rotation || [0, 0, 0],
                 gui.scale || [1, 1, 1],
@@ -603,7 +610,7 @@
                 [this.pitch, this.yaw]
             );
             const scale = (0.84 * this.zoom) / Math.max(2.0, halfExtent);
-            drawBatches(gl, this.prog, batches, this.texMap, this.fallback, scale, centerX, centerY, aspectX, (t) => this._uvFrameForTex(t));
+            drawBatches(gl, this.prog, batches, this.texMap, this.fallback, scale, centerX, centerY, aspectX, (t) => this._uvFrameForTex(t), this.payload.is2d ? null : (flipSign < 0 ? 'cw' : 'ccw'));
         }
     }
 

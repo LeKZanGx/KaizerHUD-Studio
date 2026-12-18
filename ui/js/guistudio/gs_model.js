@@ -19,7 +19,7 @@
         return (prefix || 'e') + Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-3);
     }
 
-    const TYPES = ['image', 'button', 'text', 'player_head', 'player_model', 'item', 'custom_model', 'input', 'roulette', 'scroll_area', 'map'];
+    const TYPES = ['image', 'button', 'text', 'player_head', 'player_model', 'item', 'custom_model', 'input', 'control', 'roulette', 'scroll_area', 'map'];
     const isPlayer = (e) => !!e && (e.type === 'player_head' || e.type === 'player_model');
     /** [a, b] numbers, or null (= worked out from the size) */
     function pair(v) {
@@ -63,6 +63,15 @@
         return out || fallback || 'menu';
     }
 
+    /** { name: value } with usable names only */
+    function cleanVars(v) {
+        const out = {};
+        if (v && typeof v === 'object' && !Array.isArray(v)) {
+            Object.entries(v).forEach(([k, x]) => { if (/^[A-Za-z0-9_.-]{1,48}$/.test(k)) out[k] = String(x == null ? '' : x); });
+        }
+        return out;
+    }
+
     function newMenu(id, title) {
         return {
             id: id || 'main',
@@ -74,6 +83,12 @@
             openSound: '',
             // Java: size the menu to (almost) the whole screen and dim everything around it
             fullscreen: true,
+            // Java display mode: 'hologram' (default) or 'mouse' (Minecraft Dialog window, 1.21.6+)
+            javaMode: 'hologram',
+            mouseClose: 'Close',
+            // starting values of the page's own {variables}
+            vars: {},
+            mouseTitle: false,
             backdrop: '#000000',
             backdropAlpha: 0.6,
             bedrockBackdrop: false,
@@ -102,7 +117,13 @@
                 hoverSound: 'minecraft:block.note_block.hat',
                 exitOnSneak: true,
                 // where the Java resource pack goes: itemsadder | nexo | oraxen | craftengine | zip
-                packHost: 'itemsadder'
+                packHost: 'itemsadder',
+                // hide Minecraft's yellow warning button [!] in dialog windows (affects all dialogs on the server)
+                mouseHideWarning: true,
+                // Bedrock Dynamic HUD hover tooltip frame style: kaizer_slate | amethyst_dark | emerald_dark | crimson_dark | frosted_slate | custom
+                bedrockTooltipStyle: 'kaizer_slate',
+                bedrockTooltipImage: '',
+                bedrockTooltipSlice: 4
             },
             packUuids: null,
             packVersion: 0,
@@ -123,14 +144,14 @@
         } else if (type === 'button') {
             Object.assign(base, {
                 w: 80, h: 20, image: null, hoverImage: null, frames: [], fps: 8,
-                label: 'Button', labelColor: '#ffffff', labelScale: 1, labelShadow: true,
+                label: 'Button', labelColor: '#ffffff', labelScale: 1, labelShadow: true, live: false,
                 actions: ['message:&aYou clicked a button!'],
                 closeOnClick: false, hoverSound: '', tooltip: '',
                 toggleVar: '', togglePapi: '', toggleOnValue: '', toggleDefault: true,
                 offImage: null, offHoverImage: null, onActions: [], offActions: []
             });
         } else if (type === 'text') {
-            Object.assign(base, { w: 120, h: 12, text: 'Hello %player_name%', color: '#ffffff', scale: 1, shadow: true, align: 'center' });
+            Object.assign(base, { w: 120, h: 12, text: 'Hello %player_name%', color: '#ffffff', scale: 1, shadow: true, align: 'center', live: false });
         } else if (type === 'player_head' || type === 'player_model') {
             // same idea as the HUD's Player Head: Bedrock = the game's paper doll (only the player
             // looking at the menu), Java = KaizerUI draws the skin. player = whose skin (PAPI ok).
@@ -158,6 +179,16 @@
                 textColor: '#ffffff', bgColor: '#161b26', borderColor: '#52a0f0',
                 scale: 1, shadow: true, align: 'center', actions: [], tooltip: ''
             });
+        } else if (type === 'control') {
+            // inline stateful control (slider, stepper, segmented, dropdown, switch, checkbox)
+            const defs = GS.Controls && GS.Controls.defaultsFor ? GS.Controls.defaultsFor('slider') : {
+                w: 136, h: 18, controlKind: 'slider', varName: 'density', defaultValue: '70',
+                min: 0, max: 100, step: 10, unit: '%', showArrows: true, showValue: true,
+                choices: ['Low', 'Med', 'High'], onLabel: 'On', offLabel: 'Off',
+                accentColor: '#58a6ff', bgColor: '#1b2434', textColor: '#eef4ff', borderColor: '#3b4f73',
+                actions: [], tooltip: ''
+            };
+            Object.assign(base, defs);
         } else if (type === 'roulette') {
             // CS:GO crate roller with weighted rewards and selectable spin animations
             Object.assign(base, {
@@ -199,7 +230,7 @@
     }
 
     function defaultName(type, menu) {
-        const label = { image: 'Image', button: 'Button', text: 'Text', player_head: 'Player Head', player_model: 'Player Model', item: 'Item', custom_model: '3D Model', input: 'Input', roulette: 'Crate Roulette', scroll_area: 'Scroll / Map Area', map: 'Map' }[type] || 'Element';
+        const label = { image: 'Image', button: 'Button', text: 'Text', player_head: 'Player Head', player_model: 'Player Model', item: 'Item', custom_model: '3D Model', input: 'Input', control: 'Control', roulette: 'Crate Roulette', scroll_area: 'Scroll / Map Area', map: 'Map' }[type] || 'Element';
         let n = 1;
         const names = new Set(menu.elements.map(e => e.name));
         while (names.has(`${label} ${n}`)) n++;
@@ -217,10 +248,18 @@
         out.images = out.images && typeof out.images === 'object' ? out.images : {};
         out.cursor = Object.assign(newProject().cursor, out.cursor || {});
         out.settings = Object.assign(newProject().settings, out.settings || {});
+        out.settings.mouseHideWarning = out.settings.mouseHideWarning !== false;
+        out.settings.bedrockTooltipStyle = String(out.settings.bedrockTooltipStyle || 'kaizer_slate');
+        out.settings.bedrockTooltipImage = String(out.settings.bedrockTooltipImage || '');
+        out.settings.bedrockTooltipSlice = clamp(int(out.settings.bedrockTooltipSlice, 4), 2, 16);
         if (!Array.isArray(out.menus) || !out.menus.length) out.menus = [newMenu()];
         out.menus = out.menus.map(m => {
             const mm = Object.assign(newMenu(), m);
             mm.id = slug(mm.id, 'menu');
+            mm.javaMode = mm.javaMode === 'mouse' ? 'mouse' : 'hologram';
+            mm.vars = cleanVars(mm.vars);
+            mm.mouseClose = String(mm.mouseClose == null || mm.mouseClose === '' ? 'Close' : mm.mouseClose);
+            mm.mouseTitle = !!mm.mouseTitle;
             mm.width = clamp(int(mm.width, DEFAULT_W), 16, MAX_SIDE);
             mm.height = clamp(int(mm.height, DEFAULT_H), 16, MAX_SIDE);
             mm.prevPage = String(mm.prevPage || '');
@@ -232,6 +271,7 @@
                     ee.id = ee.id || uid(e.type[0]);
                     if (ee.type === 'button') {
                         if (!Array.isArray(ee.actions)) ee.actions = [];
+                        ee.live = !!ee.live;
                         ee.toggleVar = String(ee.toggleVar || '').trim();
                         ee.togglePapi = String(ee.togglePapi || '').trim();
                         ee.toggleOnValue = String(ee.toggleOnValue || '').trim();
@@ -243,7 +283,7 @@
                     }
                     ee.visibility = normVisibility(ee.visibility);
                     ee.group = String(ee.group || '');
-                    if (['button', 'item', 'player_head', 'player_model', 'custom_model', 'input', 'roulette', 'scroll_area'].includes(ee.type)) {
+                    if (['button', 'item', 'player_head', 'player_model', 'custom_model', 'input', 'control', 'roulette', 'scroll_area'].includes(ee.type)) {
                         ee.tooltip = String(ee.tooltip || '');
                     }
                     ee.scrollGroup = ee.type === 'scroll_area' ? '' : String(ee.scrollGroup || '');
@@ -297,6 +337,35 @@
                         ee.shadow = ee.shadow !== false;
                         ee.align = ['left', 'center', 'right'].includes(ee.align) ? ee.align : 'center';
                         ee.actions = Array.isArray(ee.actions) ? ee.actions.filter(Boolean) : [];
+                    } else if (ee.type === 'control') {
+                        const kinds = ['slider', 'stepper', 'segmented', 'dropdown', 'switch', 'checkbox', 'picture'];
+                        // controls made before these existed keep working as they did
+                        ee.skin = e && e.skin === 'pixel' ? 'pixel' : 'smooth';
+                        ee.remember = !!(e && e.remember);
+                        ee.applyOnJoin = ee.remember && !!(e && e.applyOnJoin);
+                        ee.onActions = Array.isArray(ee.onActions) ? ee.onActions.filter(Boolean) : [];
+                        ee.offActions = Array.isArray(ee.offActions) ? ee.offActions.filter(Boolean) : [];
+                        ee.controlKind = kinds.includes(ee.controlKind) ? ee.controlKind : 'slider';
+                        ee.varName = String(ee.varName || 'setting').trim() || 'setting';
+                        ee.defaultValue = String(ee.defaultValue == null ? '' : ee.defaultValue);
+                        ee.min = num(ee.min, 0);
+                        ee.max = num(ee.max, 100);
+                        ee.step = Math.max(0.01, num(ee.step, 1));
+                        ee.unit = (ee.controlKind === 'slider' || ee.controlKind === 'stepper')
+                            ? String(e && e.unit != null ? e.unit : (ee.controlKind === 'slider' ? '%' : ''))
+                            : '';
+                        ee.showArrows = ee.showArrows !== false;
+                        ee.showValue = ee.showValue !== false;
+                        const rawChoices = Array.isArray(ee.choices) ? ee.choices : String(ee.choices || '').split(/\r?\n/);
+                        ee.choices = rawChoices.map(x => String(x == null ? '' : x).trim()).filter(Boolean);
+                        if (!ee.choices.length) ee.choices = ['Low', 'Med', 'High'];
+                        ee.onLabel = String(ee.onLabel == null ? 'On' : ee.onLabel);
+                        ee.offLabel = String(ee.offLabel == null ? 'Off' : ee.offLabel);
+                        ee.accentColor = String(ee.accentColor || '#58a6ff');
+                        ee.bgColor = String(ee.bgColor || '#1b2434');
+                        ee.textColor = String(ee.textColor || '#eef4ff');
+                        ee.borderColor = String(ee.borderColor || '#3b4f73');
+                        ee.actions = Array.isArray(ee.actions) ? ee.actions.filter(Boolean) : [];
                     } else if (ee.type === 'map') {
                         ee.mapMode = ee.mapMode === 'world' ? 'world' : 'area';
                         ee.mapViewCells = 24;   // Bedrock big map: 24 x 24 only (bigger ones froze the form in game)
@@ -347,7 +416,9 @@
                         ee.bgColor = String(ee.bgColor || '#0e131f');
                         ee.borderColor = String(ee.borderColor || '#3a8ee6');
                         ee.showScrollbar = ee.showScrollbar !== false;
-                    } else if (ee.type !== 'text') {
+                    } else if (ee.type === 'text') {
+                        ee.live = !!ee.live;
+                    } else {
                         ee.detail = [1, 2, 4, 8].includes(Number(ee.detail)) ? Number(ee.detail) : 1;
                         ee.frames = Array.isArray(ee.frames) ? ee.frames.filter(Boolean) : [];
                         ee.fps = clamp(num(ee.fps, 8), 1, 20);
@@ -734,9 +805,10 @@
         if (!ID_RE.test(p.namespace)) out.push({ level: 'error', msg: 'Namespace must use a-z, 0-9 and _ only' });
         const ids = new Set();
         // pages that open from each other should look the same: full screen on all, or on none
-        const fsOn = p.menus.filter(m => m.fullscreen).length;
-        if (fsOn && fsOn < p.menus.length) {
-            p.menus.filter(m => !m.fullscreen).forEach(m => out.push({ level: 'warn', menu: m.id, msg: `Menu "${m.title || m.id}" is not full screen but ${fsOn} other page${fsOn > 1 ? 's are' : ' is'} — tick Full screen on it so they all match` }));
+        const holoMenus = p.menus.filter(m => m.javaMode !== 'mouse');
+        const fsOn = holoMenus.filter(m => m.fullscreen).length;
+        if (fsOn && fsOn < holoMenus.length) {
+            holoMenus.filter(m => !m.fullscreen).forEach(m => out.push({ level: 'warn', menu: m.id, msg: `Menu "${m.title || m.id}" is not full screen but ${fsOn} other page${fsOn > 1 ? 's are' : ' is'} — tick Full screen on it so they all match` }));
         }
         // Bedrock builds every page of the pack whenever a form opens: each Map adds ~1100 pictures to every form
         const mapPages = p.menus.filter(m => m.elements.some(e => e.type === 'map' && !e.hidden));
@@ -751,8 +823,23 @@
             if (m.prevPage && !p.menus.some(mm => mm.id === m.prevPage)) out.push({ level: 'warn', menu: m.id, msg: `Menu "${m.id}": prevPage "${m.prevPage}" does not exist` });
             if (m.nextPage && !p.menus.some(mm => mm.id === m.nextPage)) out.push({ level: 'warn', menu: m.id, msg: `Menu "${m.id}": nextPage "${m.nextPage}" does not exist` });
             if (!m.elements.length) out.push({ level: 'warn', menu: m.id, msg: `Menu "${m.id}" is empty` });
+            const mousePage = m.javaMode === 'mouse';
+            if (mousePage && m.width > 388) {
+                out.push({ level: 'warn', menu: m.id, msg: `Menu "${m.title || m.id}" is ${m.width} px wide — Real mouse pages wider than 388 px may overflow small screens (use "Fit to 388 wide")` });
+            }
             m.elements.forEach(e => {
                 const where = `${m.id} › ${e.name || e.id}`;
+                if (mousePage && !e.hidden && GS.Mouse) {
+                    const whyOff = GS.Mouse.elementOff(e, m);
+                    if (whyOff) out.push({ level: 'warn', menu: m.id, element: e.id, msg: `${where}: ${whyOff} (stays on Bedrock)` });
+                    if ((e.type === 'button' || e.type === 'input' || e.type === 'control') && e.h < GS.Mouse.ROW) {
+                        out.push({ level: 'warn', menu: m.id, element: e.id, msg: `${where}: height ${e.h} px is shorter than one 9 px click row on Real mouse pages` });
+                    }
+                    const badActs = GS.Mouse.badActions(e);
+                    if (badActs.length) {
+                        out.push({ level: 'warn', menu: m.id, element: e.id, msg: `${where}: action "${badActs[0]}" has no effect on Real mouse pages` });
+                    }
+                }
                 if (e.type === 'image' && !p.images[e.image]) out.push({ level: 'warn', menu: m.id, element: e.id, msg: `${where}: no picture chosen (skipped)` });
                 if ((e.frames || []).some(f => !p.images[f])) out.push({ level: 'warn', menu: m.id, element: e.id, msg: `${where}: an animation frame picture is missing (skipped)` });
                 if ((e.frames || []).length && e.w * e.h * ((e.frames || []).length + 1) > 2000000) out.push({ level: 'warn', menu: m.id, element: e.id, msg: `${where}: many large frames make the Java pack big — fewer frames or a smaller picture loads faster` });
@@ -766,10 +853,11 @@
                 if (e.type === 'item' && String(e.item || '').trim() && GS.Items && !GS.Items.isDynamic(e.item) && !GS.Items.bedrockTexture(e)) out.push({ level: 'warn', menu: m.id, element: e.id, msg: `${where}: Bedrock cannot show "${e.item}" (import Plugin Packs or set a Bedrock texture to show a picture there)` });
                 if (e.type === 'custom_model' && !String(e.modelId || '').trim()) out.push({ level: 'warn', menu: m.id, element: e.id, msg: `${where}: no 3D model id set (skipped)` });
                 if (e.type === 'input' && !String(e.varName || '').trim()) out.push({ level: 'warn', menu: m.id, element: e.id, msg: `${where}: input variable name is empty` });
+                if (e.type === 'control' && !String(e.varName || '').trim()) out.push({ level: 'warn', menu: m.id, element: e.id, msg: `${where}: control variable name is empty` });
                 if (e.type === 'roulette' && !(Array.isArray(e.rewards) && e.rewards.length)) out.push({ level: 'warn', menu: m.id, element: e.id, msg: `${where}: roulette has no rewards configured` });
                 if (isPlayer(e) && !String(e.player || '').trim()) out.push({ level: 'warn', menu: m.id, element: e.id, msg: `${where}: no player set — the player who opens the menu is shown` });
                 if (e.w < 1 || e.h < 1) out.push({ level: 'error', menu: m.id, element: e.id, msg: `${where}: size must be at least 1×1` });
-                if (e.type === 'button' || e.type === 'input') {
+                if (e.type === 'button' || e.type === 'input' || e.type === 'control') {
                     (e.actions || []).forEach(a => {
                         const m2 = /^open:([^?]+)/.exec(String(a).trim());
                         if (m2 && !/\{[^}]+\}/.test(m2[1]) && !p.menus.some(mm => mm.id === m2[1].trim())) out.push({ level: 'warn', menu: m.id, element: e.id, msg: `${where}: opens menu "${m2[1].trim()}" which does not exist` });
@@ -808,7 +896,7 @@
             const els = expandRepeats(m).filter(e => !e.hidden);
             const hint = (e, msg) => out.push({ level: 'hint', menu: m.id, element: e ? (e._copyOf || e.id) : undefined, msg: `${m.id}${e ? ' › ' + (e.name || e._copyOf || e.id) : ''}: ${msg}` });
             if (mi > 0 && !m.command && !opened.has(m.id)) hint(null, 'no button, page link or command opens this page');
-            const clickable = els.filter(e => e.type === 'button' || e.type === 'input');
+            const clickable = els.filter(e => e.type === 'button' || e.type === 'input' || e.type === 'control');
             if (els.length && !clickable.some(e => (e.actions || []).some(a => EXIT_RE.test(String(a).trim())))) {
                 hint(null, 'no Back / Close / Open button — players can only leave with Esc (Java) or the form close (Bedrock)');
             }

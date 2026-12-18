@@ -1,0 +1,3846 @@
+{
+  "version": 2,
+  "namespace": "kaizer_market",
+  "settings": {
+    "cameraLock": true,
+    "distance": 1.2,
+    "fill": 0.85,
+    "sensitivity": 1,
+    "clickSound": "minecraft:ui.button.click",
+    "hoverSound": "minecraft:block.note_block.hat",
+    "exitOnSneak": true,
+    "packHost": "craftengine",
+    "mouseHideWarning": true
+  },
+  "images": {
+    "mk_coin": {
+      "name": "mk_coin.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAcAAAAHCAYAAADEUlfTAAAAOElEQVR4nGNgYGBgqPIS+o+OGWASnzYZo+D/D7ogCmCSIIGTTTJgDOJjSIJomALiJWGCKMbicy0AbmBp44xpPyEAAAAASUVORK5CYII=",
+      "w": 7,
+      "h": 7,
+      "res": 1
+    },
+    "mk_card": {
+      "name": "mk_card.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAAA2CAYAAAB3Ep8CAAAAzUlEQVR4nO3bsQmDQBiG4b8XUgjXhFQBm7SmCS4QM0XmSJnScbKFW2SGLGD4hYPEa6zuwO8tXsTuvgfERs3MrNqFSTGL47vrXbIZIQKcu16qBOB4ukgFAAAAAAAAAAAAAAAAAAAAAAAAAFD8QAAAAAAAAAAAAAAAAAAAAAAAAAAAAACQGaD0J2u5SwDCvpEKgDUAj1udVPrg2QB87OfV/jW9h80grAbw0ePzMOf3kgB+jQgAqAHE4XKPQFB/C2w9AABYAChW/f43pJhv/wKR6xHsTaA7tAAAAABJRU5ErkJggg==",
+      "w": 64,
+      "h": 54,
+      "res": 1
+    },
+    "mk_card_hover": {
+      "name": "mk_card_hover.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAAA2CAYAAAB3Ep8CAAAAzklEQVR4nO3bsQnCQBiG4b8PWAjXiG26dEI6W4tM4A5uYJky47iFtQtkBhc4+QMH6jWp7iDfW7yEdPc9ENIkZmbW7EJUzNL4+LpJtiAkgPPlKlUG0PWDVAAAAAAAAAAAAAAAAAAAAAAAAAAA1Q8EAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIUBan+yVroMIBxaqQBYA3Af9lm1D14MwMe+H6ef4jxtBmE1gI9+jsclv5cE8GtCAEANIA2XewSC+ltg6wEAwB+AYs33f0OK+fYPdemSDrXtCuUAAAAASUVORK5CYII=",
+      "w": 64,
+      "h": 54,
+      "res": 1
+    },
+    "mk_card_selected": {
+      "name": "mk_card_selected.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAAA2CAYAAAB3Ep8CAAAAzklEQVR4nO3bMQrCQBRF0d8LFoFpxNYunWBna5EVuJaUlllOduEuXIMIFhYjPzAQkQFtMjDvFpeQbt6BkCYxM7PVOkTFLI1/PF+STQgAzACOp7NEWYD20EkEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABQ/GAAAAAAAAAAAAAAAJQCKP3Z2lJlAcJmJxEAvwL0XfNV6cMvBuBj7+P+o3gbqkD4C8BHXy/bKb+XBPBrQgBADSANl3sEgvpboOYAyAGoBcD8vyHFfPsbaDcj2Ys4fvkAAAAASUVORK5CYII=",
+      "w": 64,
+      "h": 54,
+      "res": 1
+    },
+    "mk_logo": {
+      "name": "mk_logo.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKQAAAA4CAYAAABzEVN5AAADBklEQVR4nO2ZvZEUMRCFz6eKwyEDSOacM/AIiRDAPJsASIAiBULAo4oAFmuM1ZW2u6f/nrTvVT3jbtVqqfsbzezOwwNFIerN2/cXi7vju+enY/tDIOlWq4G8/Hm5aanh2fEo80fNd2/5CCSBhMqXBuTM2fFo868OSBeQ4i2cQGI0bPd86UBK4788v7uyN360db3WeGn90vqi1++tl+Su/hBIAkkgCSSBbAfS+0yHHu91db2z13c2fg7kryeXpSvu1YKF+dDjzQ121g9tvVHx5UCezYcab1U1kFXrTasvOpDRV2B2g1c7IdH6EwbkKhtGBTJqv3cLpPaZMesCQAcyqn5Z9aruj/YOGg5kVMO6C94FZFW9COSmQJ490QhkMJDaWzSB9NVvFyDVvEQtIBpI8U0AGJDW/UQDefbNTFQ+ArkJkFX1QgFS2i/szz6oQGY/M+4OZPkJGQXkbL4ooKqBVDckqV7Z/QkH8u/XDzc9XhHSeGnD2viZq/JH1csLpLdeViCt+aL4gAdy1fizt+jo9WbnWw7I7hPOm/9svPaE1Nq73ux85UBWN3R1ILsB6c5XDqT3xKwGUhpfPd/q+QgkgYTKF9UfArkpIHcPpPeIJ5Br50sHUvvL/szWeO+bhOh81fOtni+qP24gqwAhkNj5CCSBhMqXDqTW3nj0fHRtfwgkDdWfV0BSFHVD2iuq+2RY1b3dXVAEkkBC6Sjcj8u/K88KLI0bP/eO18ZpP9fmi4rr7u9yIpAEEkpSwc9+/vj505Wz46T5tPlGH3HSumZx3f1dTgSSQELpKNzz75+nPIsfb6HZcaNHMLT5tNbO093f5UQgCSSUZgU+Gjr72wqIN24EzAqiNd8MKAnIni5uJAJJIKEkFVgCQQLaCrI0XguWFkjpy4y1Xj1d3EgEkkBC6Sjkx+/frjxr6GycFG+NO8DQxknjrfucfTmR5unt5gYikAQSStoCVwNZBbJkAlksAkkgoTQ2cvZQL42b/R89Tvvq0Fov6qQIJIGE0tjI0dpxu9taL3T9B9Mc6yJvh91/AAAAAElFTkSuQmCC",
+      "w": 164,
+      "h": 56,
+      "res": 1
+    },
+    "mk_panel": {
+      "name": "mk_panel.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAAAWCAYAAAAisWU6AAAAgUlEQVR4nO3aIQ7CUBBF0VlJERiCwlWS4LoBVoDCs/42vwmiuvPcEecl46+cqqqapssKXeof1ef7gzZ7XGNey3u9PZ5w2vU+C4t+wiJCWEQIiwhhESEsIoRFhLCIEBYRwiJCWEQIiwhhESEsIoRFhLCIEBYRh7DGAV0Of+/QZTS1AZ8ief+DK0TjAAAAAElFTkSuQmCC",
+      "w": 150,
+      "h": 22,
+      "res": 1
+    },
+    "mk_button": {
+      "name": "mk_button.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEIAAAAWCAYAAAB0S0oJAAAAY0lEQVR4nO3YoQ2AMBhE4Zvkr8BjK6vRJGzCBLjuwB5s1wYIhAkw98S7AT55kqSI1JzTg7Aem3UXxjlln60DAggggAACCCCAAAIIIIAAAggg/ofIdbLuhRiW0TogvhCctzdCB8DUnLbFrRLyAAAAAElFTkSuQmCC",
+      "w": 66,
+      "h": 22,
+      "res": 1
+    },
+    "mk_button_hover": {
+      "name": "mk_button_hover.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEIAAAAWCAYAAAB0S0oJAAAAY0lEQVR4nO3YMQ2AMBhE4VPyd2DHTJOODBhACAKoCVzgqw0QCApY7g3vBHzjSZIiUnNOD8J6bNZdGOdM+2IdEEAAAQQQQAABBBBAAAEEEEAA8T9ErrN1L8RQRuuA+EJw3t4IHRxo5wWfUy9jAAAAAElFTkSuQmCC",
+      "w": 66,
+      "h": 22,
+      "res": 1
+    },
+    "mk_button_2": {
+      "name": "mk_button.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAE4AAAAWCAYAAABud6qHAAAAaUlEQVR4nO3ZIQ6AMBQE0T0FAlFEDUHhkFwGhef8NDRpNR/UJiNmD/DsSpJSmm56nxracV4UqOI9M687BQIOOOAsAg444CwCDjjgLAIOOOAsAg444CzqcHnZKFCHG8ZMgYD7A8dZ8+2sKRH2c8M+ei/cAAAAAElFTkSuQmCC",
+      "w": 78,
+      "h": 22,
+      "res": 1
+    },
+    "mk_button_hover_2": {
+      "name": "mk_button_hover.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAE4AAAAWCAYAAABud6qHAAAAa0lEQVR4nO3ZoQ2AMBhE4ZsCgSiCSVAkOIJnEwyWoUvahGp+UJc88W6Az54kKaUh0/v0oB3nRYEqXpll3SkQcMABZxFwwAFnEXDAAWcRcMABZxFwwAFnUYOb5o0CNbiuHykQcH/gOGu+nTU3cCd0SWOL5T4AAAAASUVORK5CYII=",
+      "w": 78,
+      "h": 22,
+      "res": 1
+    },
+    "mk_panel_inset": {
+      "name": "mk_panel_inset.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIQAAAAWCAYAAAAB6jTvAAAAZUlEQVR4nO3SsQnCUAAA0fQSUYjYfWvBNvuPFrFI5GbIK95NcNMYrw120y+X6wKGoI4h5ttzuz8GJ2cIwhCEIQhDEIYgDEEYgjAEYQjCEIQhCEMQhiAMQRiCMARxDPH+rPAfAnZf8ax3S8mKI+4AAAAASUVORK5CYII=",
+      "w": 132,
+      "h": 22,
+      "res": 1
+    },
+    "mk_button_close": {
+      "name": "mk_button_close.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABoAAAAWCAYAAADeiIy1AAAAa0lEQVR4nGNgYGBgkJOT/09LzACz5GxhIU0x2DIQsdPKiqYYr0XoAJchxKgbnBahG0RIfvBZRMhAYiwYnBaRE1SD26LhE0eEDCTFwsFpEbFBO3gtoiaGW7TY2JimGG5RmoICTTF9LaJX4wQA6/RofAnIaR4AAAAASUVORK5CYII=",
+      "w": 26,
+      "h": 22,
+      "res": 1
+    },
+    "mk_button_close_hover": {
+      "name": "mk_button_close_hover.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABoAAAAWCAYAAADeiIy1AAAAa0lEQVR4nGNgYGBgkJOT/09LzACz5GpHB00x2DIQcSQqiqYYr0XoAJchxKgbnBahG0RIfvBZRMhAYiwYnBaRE1SD26LhE0eEDCTFwsFpEbFBO3gtoiaGW7TG35+mGG5RmoICTTF9LaJX4wQAxtO9eAkDWTIAAAAASUVORK5CYII=",
+      "w": 26,
+      "h": 22,
+      "res": 1
+    },
+    "mk_button_icon": {
+      "name": "mk_button_icon.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABoAAAAeCAYAAAAy2w7YAAAAVElEQVR4nGNgYGBgkJOT/09LzACzJO7AZppisGUgQn7FNJriUYuGuEXkglGL6GfRaKobjaPROBq1aCSkulGLiLJIekoLTTHcIsGYYJpi+lpEr0Y+AEj5i3o0MfnKAAAAAElFTkSuQmCC",
+      "w": 26,
+      "h": 30,
+      "res": 1
+    },
+    "mk_button_icon_hover": {
+      "name": "mk_button_icon_hover.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABoAAAAeCAYAAAAy2w7YAAAAVUlEQVR4nGNgYGBgkJOT/09LzACzpOLUAZpisGUgwnnbcpriUYuGuEXkJuVRi+hn0WiqG42j0TgatWgkpLpRi4iyyHrBZJpiuEWCMcE0xfS1iF6NfAAo7JcPCiNaxAAAAABJRU5ErkJggg==",
+      "w": 26,
+      "h": 30,
+      "res": 1
+    },
+    "mk_button_3": {
+      "name": "mk_button.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABoAAAAeCAYAAAAy2w7YAAAATUlEQVR4nGNgYGBgkJOT/09LzACzJCWrlKYYbBmI0DCwpyketWjUolGLRi0atWjUolGLRi0atYg+FilrmdMUwy0Sk1KmKaavRfRq5AMAAWu4Ja/BWCgAAAAASUVORK5CYII=",
+      "w": 26,
+      "h": 30,
+      "res": 1
+    },
+    "mk_button_hover_3": {
+      "name": "mk_button_hover.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABoAAAAeCAYAAAAy2w7YAAAATUlEQVR4nGNgYGBgkJOT/09LzACzpLapm6YYbBmI8AqMoyketWjUolGLRi0atWjUolGLRi0atYg+Fjm6B9MUwy0Sk1KmKaavRfRq5AMAZJqjhLZijEgAAAAASUVORK5CYII=",
+      "w": 26,
+      "h": 30,
+      "res": 1
+    },
+    "mk_button_4": {
+      "name": "mk_button.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEgAAAAUCAYAAAAuoXvLAAAAZElEQVR4nO3YIRKAIBhE4T2FwYCB4phsRC9DonN+GJnBwj+OySG88PYAX1xJknNboTF1nJgyGTWke/bzIiOAAAIIIIAmDiCAAAIIoIkDCCCA/gHyRyCjB2hZPRkB9AWIy/X9cq21asFHCXZ/xgAAAABJRU5ErkJggg==",
+      "w": 72,
+      "h": 20,
+      "res": 1
+    },
+    "mk_button_hover_4": {
+      "name": "mk_button_hover.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEgAAAAUCAYAAAAuoXvLAAAAZklEQVR4nO3YoQ2AMBhE4ZsCUVFEJ6kiwTV4NqnBMnRJm1DDH4IiFU+8G+CTJ0nyfi70TDdOPk4yakh11rSTEUAAAQQQQAMHEEAAAQTQwAEEEED/AMVlI6MONLlARgB9AeJyfb9cL+NuY8FChmaZAAAAAElFTkSuQmCC",
+      "w": 72,
+      "h": 20,
+      "res": 1
+    },
+    "mk_button_5": {
+      "name": "mk_button.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAUCAYAAACNiR0NAAAAQUlEQVR4nGNgYGBgkJOT/08NzAAzLCWrlCoYbCiI0DCwpwoeNXDUwFEDRw3Eb6CyljlVMNxAMSllqmDaGEjtKgAAfFNkefuae/cAAAAASUVORK5CYII=",
+      "w": 20,
+      "h": 20,
+      "res": 1
+    },
+    "mk_button_hover_5": {
+      "name": "mk_button_hover.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAUCAYAAACNiR0NAAAAQUlEQVR4nGNgYGBgkJOT/08NzAAzrLapmyoYbCiI8AqMowoeNXDUwFEDRw3Eb6CjezBVMNxAMSllqmDaGEjtKgAAi+PQDZpBRmMAAAAASUVORK5CYII=",
+      "w": 20,
+      "h": 20,
+      "res": 1
+    },
+    "mk_panel_inset_2": {
+      "name": "mk_panel_inset.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADoAAAAUCAYAAADcHS5uAAAATUlEQVR4nO3PMQrAIBAF0e0lYiDBbq0F29z/aBtsPMTsL970Y+4jMrCdUh+0fKNX63G/jqVRGo3SaJRGozQapdEojUZpzuhcH9oZzeAHnODJ3IrpozYAAAAASUVORK5CYII=",
+      "w": 58,
+      "h": 20,
+      "res": 1
+    },
+    "mk_tag_bid": {
+      "name": "mk_tag_bid.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABMAAAAKCAYAAABWiWWfAAAAJUlEQVR4nGPg5hP9Ty3MACJmlFyjGMMNK3U7STEeNWxYGkYtDAB5C5tkJuWI0QAAAABJRU5ErkJggg==",
+      "w": 19,
+      "h": 10,
+      "res": 1
+    },
+    "mk_panel_2": {
+      "name": "mk_panel.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALQAAAAiCAYAAAD28vNsAAAAoklEQVR4nO3coQ0CURRFwV/JIjAEhUOS4GiAClB46l+yJIgt4Z+MmJs8f/QbY4yxLIcVZjf+Mb/eH5jeL+pt7o/nerrcYFrH81XQdAiaFEGTImhSBE2KoEkRNCmCJkXQpAiaFEGTImhSBE2KoEkRNCmCJkXQpAiaFEGTImhSBE2KoEkRNCmCJkXQpAiaFEGTImhSBE3KLujtgNntfkTD7LaWvxYy9Ci/jllaAAAAAElFTkSuQmCC",
+      "w": 180,
+      "h": 34,
+      "res": 1
+    },
+    "mk_tag_market": {
+      "name": "mk_tag_market.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACsAAAAMCAYAAAD79EROAAAAMElEQVR4nGPg5hP9P1QwA4jI6Lk86DHcsaapRwY9HnXsqGNHHTvq2FHH0smxQwUDAMeyVqLWW1U/AAAAAElFTkSuQmCC",
+      "w": 43,
+      "h": 12,
+      "res": 1
+    },
+    "mk_panel_inset_3": {
+      "name": "mk_panel_inset.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALQAAABcCAYAAADH2p/dAAABKElEQVR4nO3SsQkCQQAAwc9FUVDM7mPB1P5Le/nkerhlgtkKdhtjP6BiO3O5PWF5hiZlDn29v4/Ha8DSDE2KoUkxNCmGJsXQpBiaFEOTYmhSDE2KoUkxNCmGJsXQpBiaFEOTYmhSDE2KoUkxNCmGJsXQpBiaFEOTYmhSDE2KoUkxNCmGJsXQpBiaFEOTYmhSDE2KoUkxNCmGJsXQpBiaFEOTYmhSDE2KoUkxNCmGJsXQpBiaFEOTYmhSDE2KoUkxNCmGJsXQpBiaFEOTYmhSDE2KoUkxNCmGJsXQpBiaFEOTYmhSDE2KoUkxNCmGJsXQpBiaFEOTYmhSDE2KoUkxNCmGJsXQpBiaFEOTYmhSDE2KoUkxNCmGJsXQpBialDn05/uD5c2hoeIPPrvelMJ+9WoAAAAASUVORK5CYII=",
+      "w": 180,
+      "h": 92,
+      "res": 1
+    },
+    "mk_panel_3": {
+      "name": "mk_panel.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALQAAABYCAYAAABcS93LAAABMUlEQVR4nO3SsQlCQRBAwatEAxMxMjMUzGzACozMrf/LCQaWcI9ZmGU3f2OMMXa7/QarG7+Yn683LO8b9Vy3+2M7nq+wrMPpImg6BE2KoEkRNCmCJkXQpAiaFEGTImhSBE2KoEkRNCmCJkXQpAiaFEGTImhSBE2KoEkRNCmCJkXQpAiaFEGTImhSBE2KoEkRNCmCJkXQpAiaFEGTImhSBE2KoEkRNCmCJkXQpAiaFEGTImhSBE2KoEkRNCmCJkXQpAiaFEGTImhSBE2KoEkRNCmCJkXQpAiaFEGTImhSBE2KoEkRNCmCJkXQpAiaFEGTImhSBE2KoEkRNCmCJkXQpAiaFEGTImhSBE2KoEkRNCmCJkXQpAiaFEGTImhSBE2KoEn5C3o+sLpv0HPmAaubLX8Ap1IhVWD8hYsAAAAASUVORK5CYII=",
+      "w": 180,
+      "h": 88,
+      "res": 1
+    },
+    "mk_button_6": {
+      "name": "mk_button.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALQAAAAcCAYAAADIgpWxAAAAkklEQVR4nO3coQ0CUQAFwV/JIfBYJBpNQidUgKMH+qA7yJFwCSX8zYh5Fax+Y4wxlmX3htmNX8y31x2m9416ndPzAtMTNCmCJkXQpAiaFEGTImhSBE2KoEkRNCmCJkXQpAiaFEGTImhSBE2KoEkRNCmCJkXQpAiaFEGTsgV9fJxhelvQ++sBpidoUv7ek2B2a8sfuvAUSJqdmyMAAAAASUVORK5CYII=",
+      "w": 180,
+      "h": 28,
+      "res": 1
+    },
+    "mk_button_hover_6": {
+      "name": "mk_button_hover.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALQAAAAcCAYAAADIgpWxAAAAkklEQVR4nO3cMQ0CUQAFwa/kKOgxQ0JJgQGEIABM4AJfkCPhEiT8zRTzFGz9xhhjLMvuDbMbv5hvrztM7xv1OufnFaYnaFIETYqgSRE0KYImRdCkCJoUQZMiaFIETYqgSRE0KYImRdCkCJoUQZMiaFIETYqgSRE0KYImZQv6+LjA9Lag96cDTE/QpPy9J8Hs1pY/Lpjj6o1t8vIAAAAASUVORK5CYII=",
+      "w": 180,
+      "h": 28,
+      "res": 1
+    }
+  },
+  "menus": [
+    {
+      "id": "market",
+      "title": "Kaizer Market",
+      "command": "market",
+      "width": 388,
+      "height": 243,
+      "refreshTicks": 20,
+      "javaMode": "mouse",
+      "mouseCloseLabel": "Close",
+      "mouseShowTitle": false,
+      "openSound": "minecraft:ui.button.click;0.6;1.2",
+      "backdrop": "#000000",
+      "backdropAlpha": 0.55,
+      "elements": [
+        {
+          "id": "km_logo",
+          "type": "image",
+          "name": "Logo",
+          "x": 137,
+          "y": 1,
+          "w": 114,
+          "h": 38,
+          "image": "mk_logo",
+          "detail": 2
+        },
+        {
+          "id": "km_title_btn",
+          "type": "button",
+          "name": "Market Tab",
+          "x": 2,
+          "y": 42,
+          "w": 104,
+          "h": 16,
+          "image": "mk_panel",
+          "label": "",
+          "tooltip": "Back to Market",
+          "actions": [
+            "ah:tab:market"
+          ]
+        },
+        {
+          "id": "km_title_ico",
+          "type": "item",
+          "name": "Title icon",
+          "x": 6,
+          "y": 45,
+          "w": 10,
+          "h": 10,
+          "item": "minecraft:emerald"
+        },
+        {
+          "id": "km_title_txt",
+          "type": "text",
+          "name": "Tab Title",
+          "x": 19,
+          "y": 42,
+          "w": 84,
+          "h": 9,
+          "text": "&l{ah_tab_label}",
+          "color": "#ffffff",
+          "scale": 0.72,
+          "align": "left",
+          "shadow": true
+        },
+        {
+          "id": "km_subtitle",
+          "type": "text",
+          "name": "Subtitle",
+          "x": 19,
+          "y": 50,
+          "w": 84,
+          "h": 8,
+          "text": "Player Market (zAH)",
+          "color": "#94a3b8",
+          "scale": 0.56,
+          "align": "left",
+          "shadow": false
+        },
+        {
+          "id": "km_sell_btn",
+          "type": "button",
+          "name": "Sell",
+          "x": 109,
+          "y": 42,
+          "w": 46,
+          "h": 16,
+          "image": "mk_button",
+          "hoverImage": "mk_button_hover",
+          "label": "+ SELL",
+          "labelColor": "#ffffff",
+          "labelScale": 0.72,
+          "labelShadow": true,
+          "tooltip": "Sell item in main hand",
+          "actions": [
+            "ah:sellprompt"
+          ]
+        },
+        {
+          "id": "km_my_btn",
+          "type": "button",
+          "name": "My Items",
+          "x": 158,
+          "y": 42,
+          "w": 54,
+          "h": 16,
+          "image": "mk_button_2",
+          "hoverImage": "mk_button_hover_2",
+          "label": "",
+          "labelColor": "#e2e8f0",
+          "labelScale": 0.7,
+          "labelShadow": true,
+          "tooltip": "Your active listings",
+          "actions": [
+            "ah:tab:my"
+          ]
+        },
+        {
+          "id": "km_exp_btn",
+          "type": "button",
+          "name": "Expired",
+          "x": 215,
+          "y": 42,
+          "w": 54,
+          "h": 16,
+          "image": "mk_button_2",
+          "hoverImage": "mk_button_hover_2",
+          "label": "",
+          "labelColor": "#e2e8f0",
+          "labelScale": 0.7,
+          "labelShadow": true,
+          "tooltip": "Expired / Unclaimed items",
+          "actions": [
+            "ah:tab:expired"
+          ]
+        },
+        {
+          "id": "km_thi_my",
+          "type": "image",
+          "name": "Active tab my",
+          "x": 158,
+          "y": 42,
+          "w": 54,
+          "h": 16,
+          "image": "mk_button",
+          "visibility": [
+            {
+              "papi": "{ah_tab}",
+              "op": "==",
+              "value": "my"
+            }
+          ]
+        },
+        {
+          "id": "km_thi_expired",
+          "type": "image",
+          "name": "Active tab expired",
+          "x": 215,
+          "y": 42,
+          "w": 54,
+          "h": 16,
+          "image": "mk_button",
+          "visibility": [
+            {
+              "papi": "{ah_tab}",
+              "op": "==",
+              "value": "expired"
+            }
+          ]
+        },
+        {
+          "id": "km_tlbl_my",
+          "type": "text",
+          "name": "MY ITEMS label",
+          "x": 158,
+          "y": 46,
+          "w": 54,
+          "h": 9,
+          "text": "MY ITEMS",
+          "color": "#ffffff",
+          "scale": 0.7,
+          "align": "center",
+          "shadow": true
+        },
+        {
+          "id": "km_tlbl_expired",
+          "type": "text",
+          "name": "EXPIRED label",
+          "x": 215,
+          "y": 46,
+          "w": 54,
+          "h": 9,
+          "text": "EXPIRED",
+          "color": "#ffffff",
+          "scale": 0.7,
+          "align": "center",
+          "shadow": true
+        },
+        {
+          "id": "km_bal_box",
+          "type": "image",
+          "name": "Balance box",
+          "x": 272,
+          "y": 42,
+          "w": 93,
+          "h": 16,
+          "image": "mk_panel_inset"
+        },
+        {
+          "id": "km_bal_coin",
+          "type": "image",
+          "name": "Balance coin",
+          "x": 277,
+          "y": 47,
+          "w": 6,
+          "h": 6,
+          "image": "mk_coin"
+        },
+        {
+          "id": "km_bal_txt",
+          "type": "text",
+          "name": "Balance",
+          "x": 286,
+          "y": 45,
+          "w": 76,
+          "h": 10,
+          "text": "%vault_eco_balance_formatted%",
+          "color": "#f5c542",
+          "scale": 0.72,
+          "align": "left",
+          "shadow": true
+        },
+        {
+          "id": "km_close_btn",
+          "type": "button",
+          "name": "Close",
+          "x": 368,
+          "y": 42,
+          "w": 18,
+          "h": 16,
+          "image": "mk_button_close",
+          "hoverImage": "mk_button_close_hover",
+          "label": "",
+          "closeOnClick": true,
+          "tooltip": "Close market",
+          "actions": [
+            "close"
+          ]
+        },
+        {
+          "id": "km_cat_all",
+          "type": "button",
+          "name": "Cat all",
+          "x": 2,
+          "y": 61,
+          "w": 18,
+          "h": 20,
+          "image": "mk_button_3",
+          "hoverImage": "mk_button_icon_hover",
+          "label": "ALL",
+          "tooltip": "All",
+          "actions": [
+            "ah:cat:all"
+          ],
+          "labelColor": "#94a3b8",
+          "labelScale": 0.56,
+          "labelShadow": false
+        },
+        {
+          "id": "km_cat_weapons",
+          "type": "button",
+          "name": "Cat weapons",
+          "x": 2,
+          "y": 83,
+          "w": 18,
+          "h": 20,
+          "image": "mk_button_3",
+          "hoverImage": "mk_button_hover_3",
+          "label": "",
+          "tooltip": "Weapons & Armor",
+          "actions": [
+            "ah:cat:weapons"
+          ]
+        },
+        {
+          "id": "km_cat_tools",
+          "type": "button",
+          "name": "Cat tools",
+          "x": 2,
+          "y": 105,
+          "w": 18,
+          "h": 20,
+          "image": "mk_button_3",
+          "hoverImage": "mk_button_hover_3",
+          "label": "",
+          "tooltip": "Tools",
+          "actions": [
+            "ah:cat:tools"
+          ]
+        },
+        {
+          "id": "km_cat_ores",
+          "type": "button",
+          "name": "Cat ores",
+          "x": 2,
+          "y": 127,
+          "w": 18,
+          "h": 20,
+          "image": "mk_button_3",
+          "hoverImage": "mk_button_hover_3",
+          "label": "",
+          "tooltip": "Ores & Gems",
+          "actions": [
+            "ah:cat:ores"
+          ]
+        },
+        {
+          "id": "km_cat_blocks",
+          "type": "button",
+          "name": "Cat blocks",
+          "x": 2,
+          "y": 149,
+          "w": 18,
+          "h": 20,
+          "image": "mk_button_3",
+          "hoverImage": "mk_button_hover_3",
+          "label": "",
+          "tooltip": "Building Blocks",
+          "actions": [
+            "ah:cat:blocks"
+          ]
+        },
+        {
+          "id": "km_cat_food",
+          "type": "button",
+          "name": "Cat food",
+          "x": 2,
+          "y": 171,
+          "w": 18,
+          "h": 20,
+          "image": "mk_button_3",
+          "hoverImage": "mk_button_hover_3",
+          "label": "",
+          "tooltip": "Food",
+          "actions": [
+            "ah:cat:food"
+          ]
+        },
+        {
+          "id": "km_cat_potions",
+          "type": "button",
+          "name": "Cat potions",
+          "x": 2,
+          "y": 193,
+          "w": 18,
+          "h": 20,
+          "image": "mk_button_3",
+          "hoverImage": "mk_button_hover_3",
+          "label": "",
+          "tooltip": "Potions & Books",
+          "actions": [
+            "ah:cat:potions"
+          ]
+        },
+        {
+          "id": "km_cat_misc",
+          "type": "button",
+          "name": "Cat misc",
+          "x": 2,
+          "y": 215,
+          "w": 18,
+          "h": 20,
+          "image": "mk_button_3",
+          "hoverImage": "mk_button_hover_3",
+          "label": "",
+          "tooltip": "Misc",
+          "actions": [
+            "ah:cat:misc"
+          ]
+        },
+        {
+          "id": "km_chi_all",
+          "type": "image",
+          "name": "Cat Active All",
+          "x": 2,
+          "y": 61,
+          "w": 18,
+          "h": 20,
+          "image": "mk_button_icon",
+          "visibility": [
+            {
+              "papi": "{ah_cat}",
+              "op": "==",
+              "value": "all"
+            }
+          ]
+        },
+        {
+          "id": "km_chi_weapons",
+          "type": "image",
+          "name": "Active weapons",
+          "x": 2,
+          "y": 83,
+          "w": 18,
+          "h": 20,
+          "image": "mk_button",
+          "visibility": [
+            {
+              "papi": "{ah_cat}",
+              "op": "==",
+              "value": "weapons"
+            }
+          ]
+        },
+        {
+          "id": "km_chi_tools",
+          "type": "image",
+          "name": "Active tools",
+          "x": 2,
+          "y": 105,
+          "w": 18,
+          "h": 20,
+          "image": "mk_button",
+          "visibility": [
+            {
+              "papi": "{ah_cat}",
+              "op": "==",
+              "value": "tools"
+            }
+          ]
+        },
+        {
+          "id": "km_chi_ores",
+          "type": "image",
+          "name": "Active ores",
+          "x": 2,
+          "y": 127,
+          "w": 18,
+          "h": 20,
+          "image": "mk_button",
+          "visibility": [
+            {
+              "papi": "{ah_cat}",
+              "op": "==",
+              "value": "ores"
+            }
+          ]
+        },
+        {
+          "id": "km_chi_blocks",
+          "type": "image",
+          "name": "Active blocks",
+          "x": 2,
+          "y": 149,
+          "w": 18,
+          "h": 20,
+          "image": "mk_button",
+          "visibility": [
+            {
+              "papi": "{ah_cat}",
+              "op": "==",
+              "value": "blocks"
+            }
+          ]
+        },
+        {
+          "id": "km_chi_food",
+          "type": "image",
+          "name": "Active food",
+          "x": 2,
+          "y": 171,
+          "w": 18,
+          "h": 20,
+          "image": "mk_button",
+          "visibility": [
+            {
+              "papi": "{ah_cat}",
+              "op": "==",
+              "value": "food"
+            }
+          ]
+        },
+        {
+          "id": "km_chi_potions",
+          "type": "image",
+          "name": "Active potions",
+          "x": 2,
+          "y": 193,
+          "w": 18,
+          "h": 20,
+          "image": "mk_button",
+          "visibility": [
+            {
+              "papi": "{ah_cat}",
+              "op": "==",
+              "value": "potions"
+            }
+          ]
+        },
+        {
+          "id": "km_chi_misc",
+          "type": "image",
+          "name": "Active misc",
+          "x": 2,
+          "y": 215,
+          "w": 18,
+          "h": 20,
+          "image": "mk_button",
+          "visibility": [
+            {
+              "papi": "{ah_cat}",
+              "op": "==",
+              "value": "misc"
+            }
+          ]
+        },
+        {
+          "id": "km_cico_weapons",
+          "type": "item",
+          "name": "Cat icon weapons",
+          "x": 5,
+          "y": 87,
+          "w": 12,
+          "h": 12,
+          "item": "minecraft:netherite_sword"
+        },
+        {
+          "id": "km_cico_tools",
+          "type": "item",
+          "name": "Cat icon tools",
+          "x": 5,
+          "y": 109,
+          "w": 12,
+          "h": 12,
+          "item": "minecraft:diamond_pickaxe"
+        },
+        {
+          "id": "km_cico_ores",
+          "type": "item",
+          "name": "Cat icon ores",
+          "x": 5,
+          "y": 131,
+          "w": 12,
+          "h": 12,
+          "item": "minecraft:diamond"
+        },
+        {
+          "id": "km_cico_blocks",
+          "type": "item",
+          "name": "Cat icon blocks",
+          "x": 5,
+          "y": 153,
+          "w": 12,
+          "h": 12,
+          "item": "minecraft:grass_block"
+        },
+        {
+          "id": "km_cico_food",
+          "type": "item",
+          "name": "Cat icon food",
+          "x": 5,
+          "y": 175,
+          "w": 12,
+          "h": 12,
+          "item": "minecraft:golden_apple"
+        },
+        {
+          "id": "km_cico_potions",
+          "type": "item",
+          "name": "Cat icon potions",
+          "x": 5,
+          "y": 197,
+          "w": 12,
+          "h": 12,
+          "item": "minecraft:experience_bottle"
+        },
+        {
+          "id": "km_cico_misc",
+          "type": "item",
+          "name": "Cat icon misc",
+          "x": 5,
+          "y": 219,
+          "w": 12,
+          "h": 12,
+          "item": "minecraft:nether_star"
+        },
+        {
+          "id": "km_search",
+          "type": "input",
+          "name": "Search",
+          "x": 23,
+          "y": 61,
+          "w": 105,
+          "h": 14,
+          "varName": "ah_search_in",
+          "inputType": "text",
+          "defaultValue": "",
+          "promptTitle": "Search market items (leave empty for all)",
+          "placeholder": "Search...",
+          "textColor": "#e2e8f0",
+          "bgColor": "#131824",
+          "borderColor": "#3b4a66",
+          "scale": 0.72,
+          "align": "left",
+          "tooltip": "Click to search items",
+          "actions": [
+            "ah:search:{ah_search_in}"
+          ],
+          "prefix": "",
+          "suffix": ""
+        },
+        {
+          "id": "km_sort",
+          "type": "button",
+          "name": "Sort",
+          "x": 131,
+          "y": 61,
+          "w": 50,
+          "h": 14,
+          "image": "mk_button_4",
+          "hoverImage": "mk_button_hover_4",
+          "label": "{ah_sort_label}",
+          "labelColor": "#e2e8f0",
+          "labelScale": 0.68,
+          "labelShadow": true,
+          "tooltip": "Switch sort order",
+          "actions": [
+            "ah:sort:next"
+          ]
+        },
+        {
+          "id": "km_prev",
+          "type": "button",
+          "name": "Prev Page",
+          "x": 184,
+          "y": 61,
+          "w": 14,
+          "h": 14,
+          "image": "mk_button_5",
+          "hoverImage": "mk_button_hover_5",
+          "label": "<",
+          "labelColor": "#ffffff",
+          "labelScale": 0.75,
+          "labelShadow": true,
+          "tooltip": "Previous page",
+          "actions": [
+            "ah:page:prev"
+          ]
+        },
+        {
+          "id": "km_page_box",
+          "type": "image",
+          "name": "Page box",
+          "x": 201,
+          "y": 61,
+          "w": 40,
+          "h": 14,
+          "image": "mk_panel_inset_2"
+        },
+        {
+          "id": "km_page_txt",
+          "type": "text",
+          "name": "Page",
+          "x": 201,
+          "y": 63,
+          "w": 40,
+          "h": 10,
+          "text": "{ah_page_text}",
+          "color": "#ffffff",
+          "scale": 0.72,
+          "align": "center",
+          "shadow": true
+        },
+        {
+          "id": "km_next",
+          "type": "button",
+          "name": "Next Page",
+          "x": 244,
+          "y": 61,
+          "w": 14,
+          "h": 14,
+          "image": "mk_button_5",
+          "hoverImage": "mk_button_hover_5",
+          "label": ">",
+          "labelColor": "#ffffff",
+          "labelScale": 0.75,
+          "labelShadow": true,
+          "tooltip": "Next page",
+          "actions": [
+            "ah:page:next"
+          ]
+        },
+        {
+          "id": "km_s1_btn",
+          "type": "button",
+          "name": "Listing 1",
+          "x": 23,
+          "y": 78,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card",
+          "hoverImage": "mk_card_hover",
+          "label": "",
+          "tooltip": "ah:slot:1",
+          "actions": [
+            "ah:select:1"
+          ]
+        },
+        {
+          "id": "km_s2_btn",
+          "type": "button",
+          "name": "Listing 2",
+          "x": 70,
+          "y": 78,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card",
+          "hoverImage": "mk_card_hover",
+          "label": "",
+          "tooltip": "ah:slot:2",
+          "actions": [
+            "ah:select:2"
+          ]
+        },
+        {
+          "id": "km_s3_btn",
+          "type": "button",
+          "name": "Listing 3",
+          "x": 117,
+          "y": 78,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card",
+          "hoverImage": "mk_card_hover",
+          "label": "",
+          "tooltip": "ah:slot:3",
+          "actions": [
+            "ah:select:3"
+          ]
+        },
+        {
+          "id": "km_s4_btn",
+          "type": "button",
+          "name": "Listing 4",
+          "x": 164,
+          "y": 78,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card",
+          "hoverImage": "mk_card_hover",
+          "label": "",
+          "tooltip": "ah:slot:4",
+          "actions": [
+            "ah:select:4"
+          ]
+        },
+        {
+          "id": "km_s5_btn",
+          "type": "button",
+          "name": "Listing 5",
+          "x": 211,
+          "y": 78,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card",
+          "hoverImage": "mk_card_hover",
+          "label": "",
+          "tooltip": "ah:slot:5",
+          "actions": [
+            "ah:select:5"
+          ]
+        },
+        {
+          "id": "km_s6_btn",
+          "type": "button",
+          "name": "Listing 6",
+          "x": 23,
+          "y": 118,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card",
+          "hoverImage": "mk_card_hover",
+          "label": "",
+          "tooltip": "ah:slot:6",
+          "actions": [
+            "ah:select:6"
+          ]
+        },
+        {
+          "id": "km_s7_btn",
+          "type": "button",
+          "name": "Listing 7",
+          "x": 70,
+          "y": 118,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card",
+          "hoverImage": "mk_card_hover",
+          "label": "",
+          "tooltip": "ah:slot:7",
+          "actions": [
+            "ah:select:7"
+          ]
+        },
+        {
+          "id": "km_s8_btn",
+          "type": "button",
+          "name": "Listing 8",
+          "x": 117,
+          "y": 118,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card",
+          "hoverImage": "mk_card_hover",
+          "label": "",
+          "tooltip": "ah:slot:8",
+          "actions": [
+            "ah:select:8"
+          ]
+        },
+        {
+          "id": "km_s9_btn",
+          "type": "button",
+          "name": "Listing 9",
+          "x": 164,
+          "y": 118,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card",
+          "hoverImage": "mk_card_hover",
+          "label": "",
+          "tooltip": "ah:slot:9",
+          "actions": [
+            "ah:select:9"
+          ]
+        },
+        {
+          "id": "km_s10_btn",
+          "type": "button",
+          "name": "Listing 10",
+          "x": 211,
+          "y": 118,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card",
+          "hoverImage": "mk_card_hover",
+          "label": "",
+          "tooltip": "ah:slot:10",
+          "actions": [
+            "ah:select:10"
+          ]
+        },
+        {
+          "id": "km_s11_btn",
+          "type": "button",
+          "name": "Listing 11",
+          "x": 23,
+          "y": 158,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card",
+          "hoverImage": "mk_card_hover",
+          "label": "",
+          "tooltip": "ah:slot:11",
+          "actions": [
+            "ah:select:11"
+          ]
+        },
+        {
+          "id": "km_s12_btn",
+          "type": "button",
+          "name": "Listing 12",
+          "x": 70,
+          "y": 158,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card",
+          "hoverImage": "mk_card_hover",
+          "label": "",
+          "tooltip": "ah:slot:12",
+          "actions": [
+            "ah:select:12"
+          ]
+        },
+        {
+          "id": "km_s13_btn",
+          "type": "button",
+          "name": "Listing 13",
+          "x": 117,
+          "y": 158,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card",
+          "hoverImage": "mk_card_hover",
+          "label": "",
+          "tooltip": "ah:slot:13",
+          "actions": [
+            "ah:select:13"
+          ]
+        },
+        {
+          "id": "km_s14_btn",
+          "type": "button",
+          "name": "Listing 14",
+          "x": 164,
+          "y": 158,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card",
+          "hoverImage": "mk_card_hover",
+          "label": "",
+          "tooltip": "ah:slot:14",
+          "actions": [
+            "ah:select:14"
+          ]
+        },
+        {
+          "id": "km_s15_btn",
+          "type": "button",
+          "name": "Listing 15",
+          "x": 211,
+          "y": 158,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card",
+          "hoverImage": "mk_card_hover",
+          "label": "",
+          "tooltip": "ah:slot:15",
+          "actions": [
+            "ah:select:15"
+          ]
+        },
+        {
+          "id": "km_s16_btn",
+          "type": "button",
+          "name": "Listing 16",
+          "x": 23,
+          "y": 198,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card",
+          "hoverImage": "mk_card_hover",
+          "label": "",
+          "tooltip": "ah:slot:16",
+          "actions": [
+            "ah:select:16"
+          ]
+        },
+        {
+          "id": "km_s17_btn",
+          "type": "button",
+          "name": "Listing 17",
+          "x": 70,
+          "y": 198,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card",
+          "hoverImage": "mk_card_hover",
+          "label": "",
+          "tooltip": "ah:slot:17",
+          "actions": [
+            "ah:select:17"
+          ]
+        },
+        {
+          "id": "km_s18_btn",
+          "type": "button",
+          "name": "Listing 18",
+          "x": 117,
+          "y": 198,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card",
+          "hoverImage": "mk_card_hover",
+          "label": "",
+          "tooltip": "ah:slot:18",
+          "actions": [
+            "ah:select:18"
+          ]
+        },
+        {
+          "id": "km_s19_btn",
+          "type": "button",
+          "name": "Listing 19",
+          "x": 164,
+          "y": 198,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card",
+          "hoverImage": "mk_card_hover",
+          "label": "",
+          "tooltip": "ah:slot:19",
+          "actions": [
+            "ah:select:19"
+          ]
+        },
+        {
+          "id": "km_s20_btn",
+          "type": "button",
+          "name": "Listing 20",
+          "x": 211,
+          "y": 198,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card",
+          "hoverImage": "mk_card_hover",
+          "label": "",
+          "tooltip": "ah:slot:20",
+          "actions": [
+            "ah:select:20"
+          ]
+        },
+        {
+          "id": "km_s1_sel",
+          "type": "image",
+          "name": "Selected 1",
+          "x": 23,
+          "y": 78,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card_selected",
+          "visibility": [
+            {
+              "papi": "{ah_s1_selected}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s2_sel",
+          "type": "image",
+          "name": "Selected 2",
+          "x": 70,
+          "y": 78,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card_selected",
+          "visibility": [
+            {
+              "papi": "{ah_s2_selected}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s3_sel",
+          "type": "image",
+          "name": "Selected 3",
+          "x": 117,
+          "y": 78,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card_selected",
+          "visibility": [
+            {
+              "papi": "{ah_s3_selected}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s4_sel",
+          "type": "image",
+          "name": "Selected 4",
+          "x": 164,
+          "y": 78,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card_selected",
+          "visibility": [
+            {
+              "papi": "{ah_s4_selected}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s5_sel",
+          "type": "image",
+          "name": "Selected 5",
+          "x": 211,
+          "y": 78,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card_selected",
+          "visibility": [
+            {
+              "papi": "{ah_s5_selected}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s6_sel",
+          "type": "image",
+          "name": "Selected 6",
+          "x": 23,
+          "y": 118,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card_selected",
+          "visibility": [
+            {
+              "papi": "{ah_s6_selected}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s7_sel",
+          "type": "image",
+          "name": "Selected 7",
+          "x": 70,
+          "y": 118,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card_selected",
+          "visibility": [
+            {
+              "papi": "{ah_s7_selected}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s8_sel",
+          "type": "image",
+          "name": "Selected 8",
+          "x": 117,
+          "y": 118,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card_selected",
+          "visibility": [
+            {
+              "papi": "{ah_s8_selected}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s9_sel",
+          "type": "image",
+          "name": "Selected 9",
+          "x": 164,
+          "y": 118,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card_selected",
+          "visibility": [
+            {
+              "papi": "{ah_s9_selected}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s10_sel",
+          "type": "image",
+          "name": "Selected 10",
+          "x": 211,
+          "y": 118,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card_selected",
+          "visibility": [
+            {
+              "papi": "{ah_s10_selected}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s11_sel",
+          "type": "image",
+          "name": "Selected 11",
+          "x": 23,
+          "y": 158,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card_selected",
+          "visibility": [
+            {
+              "papi": "{ah_s11_selected}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s12_sel",
+          "type": "image",
+          "name": "Selected 12",
+          "x": 70,
+          "y": 158,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card_selected",
+          "visibility": [
+            {
+              "papi": "{ah_s12_selected}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s13_sel",
+          "type": "image",
+          "name": "Selected 13",
+          "x": 117,
+          "y": 158,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card_selected",
+          "visibility": [
+            {
+              "papi": "{ah_s13_selected}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s14_sel",
+          "type": "image",
+          "name": "Selected 14",
+          "x": 164,
+          "y": 158,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card_selected",
+          "visibility": [
+            {
+              "papi": "{ah_s14_selected}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s15_sel",
+          "type": "image",
+          "name": "Selected 15",
+          "x": 211,
+          "y": 158,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card_selected",
+          "visibility": [
+            {
+              "papi": "{ah_s15_selected}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s16_sel",
+          "type": "image",
+          "name": "Selected 16",
+          "x": 23,
+          "y": 198,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card_selected",
+          "visibility": [
+            {
+              "papi": "{ah_s16_selected}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s17_sel",
+          "type": "image",
+          "name": "Selected 17",
+          "x": 70,
+          "y": 198,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card_selected",
+          "visibility": [
+            {
+              "papi": "{ah_s17_selected}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s18_sel",
+          "type": "image",
+          "name": "Selected 18",
+          "x": 117,
+          "y": 198,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card_selected",
+          "visibility": [
+            {
+              "papi": "{ah_s18_selected}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s19_sel",
+          "type": "image",
+          "name": "Selected 19",
+          "x": 164,
+          "y": 198,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card_selected",
+          "visibility": [
+            {
+              "papi": "{ah_s19_selected}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s20_sel",
+          "type": "image",
+          "name": "Selected 20",
+          "x": 211,
+          "y": 198,
+          "w": 45,
+          "h": 38,
+          "image": "mk_card_selected",
+          "visibility": [
+            {
+              "papi": "{ah_s20_selected}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s1_ico",
+          "type": "item",
+          "name": "Item 1",
+          "x": 36,
+          "y": 85,
+          "w": 18,
+          "h": 18,
+          "item": "ah:slot:1",
+          "visibility": [
+            {
+              "papi": "{ah_s1_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s1_time",
+          "type": "text",
+          "name": "Time 1",
+          "x": 41,
+          "y": 80,
+          "w": 25,
+          "h": 7,
+          "text": "{ah_s1_time}",
+          "color": "#94a3b8",
+          "scale": 0.58,
+          "align": "right",
+          "shadow": false,
+          "visibility": [
+            {
+              "papi": "{ah_s1_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s1_qty",
+          "type": "text",
+          "name": "Qty 1",
+          "x": 43,
+          "y": 96,
+          "w": 22,
+          "h": 8,
+          "text": "{ah_s1_qty}",
+          "color": "#ffffff",
+          "scale": 0.62,
+          "align": "right",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s1_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s1_price",
+          "type": "text",
+          "name": "Price 1",
+          "x": 33,
+          "y": 106,
+          "w": 33,
+          "h": 8,
+          "text": "{ah_s1_price}",
+          "color": "#f5c542",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s1_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s2_ico",
+          "type": "item",
+          "name": "Item 2",
+          "x": 83,
+          "y": 85,
+          "w": 18,
+          "h": 18,
+          "item": "ah:slot:2",
+          "visibility": [
+            {
+              "papi": "{ah_s2_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s2_time",
+          "type": "text",
+          "name": "Time 2",
+          "x": 88,
+          "y": 80,
+          "w": 25,
+          "h": 7,
+          "text": "{ah_s2_time}",
+          "color": "#94a3b8",
+          "scale": 0.58,
+          "align": "right",
+          "shadow": false,
+          "visibility": [
+            {
+              "papi": "{ah_s2_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s2_qty",
+          "type": "text",
+          "name": "Qty 2",
+          "x": 90,
+          "y": 96,
+          "w": 22,
+          "h": 8,
+          "text": "{ah_s2_qty}",
+          "color": "#ffffff",
+          "scale": 0.62,
+          "align": "right",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s2_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s2_price",
+          "type": "text",
+          "name": "Price 2",
+          "x": 80,
+          "y": 106,
+          "w": 33,
+          "h": 8,
+          "text": "{ah_s2_price}",
+          "color": "#f5c542",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s2_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s3_ico",
+          "type": "item",
+          "name": "Item 3",
+          "x": 130,
+          "y": 85,
+          "w": 18,
+          "h": 18,
+          "item": "ah:slot:3",
+          "visibility": [
+            {
+              "papi": "{ah_s3_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s3_time",
+          "type": "text",
+          "name": "Time 3",
+          "x": 135,
+          "y": 80,
+          "w": 25,
+          "h": 7,
+          "text": "{ah_s3_time}",
+          "color": "#94a3b8",
+          "scale": 0.58,
+          "align": "right",
+          "shadow": false,
+          "visibility": [
+            {
+              "papi": "{ah_s3_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s3_qty",
+          "type": "text",
+          "name": "Qty 3",
+          "x": 137,
+          "y": 96,
+          "w": 22,
+          "h": 8,
+          "text": "{ah_s3_qty}",
+          "color": "#ffffff",
+          "scale": 0.62,
+          "align": "right",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s3_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s3_price",
+          "type": "text",
+          "name": "Price 3",
+          "x": 127,
+          "y": 106,
+          "w": 33,
+          "h": 8,
+          "text": "{ah_s3_price}",
+          "color": "#f5c542",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s3_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s4_ico",
+          "type": "item",
+          "name": "Item 4",
+          "x": 177,
+          "y": 85,
+          "w": 18,
+          "h": 18,
+          "item": "ah:slot:4",
+          "visibility": [
+            {
+              "papi": "{ah_s4_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s4_time",
+          "type": "text",
+          "name": "Time 4",
+          "x": 182,
+          "y": 80,
+          "w": 25,
+          "h": 7,
+          "text": "{ah_s4_time}",
+          "color": "#94a3b8",
+          "scale": 0.58,
+          "align": "right",
+          "shadow": false,
+          "visibility": [
+            {
+              "papi": "{ah_s4_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s4_qty",
+          "type": "text",
+          "name": "Qty 4",
+          "x": 184,
+          "y": 96,
+          "w": 22,
+          "h": 8,
+          "text": "{ah_s4_qty}",
+          "color": "#ffffff",
+          "scale": 0.62,
+          "align": "right",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s4_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s4_price",
+          "type": "text",
+          "name": "Price 4",
+          "x": 174,
+          "y": 106,
+          "w": 33,
+          "h": 8,
+          "text": "{ah_s4_price}",
+          "color": "#f5c542",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s4_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s5_ico",
+          "type": "item",
+          "name": "Item 5",
+          "x": 224,
+          "y": 85,
+          "w": 18,
+          "h": 18,
+          "item": "ah:slot:5",
+          "visibility": [
+            {
+              "papi": "{ah_s5_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s5_time",
+          "type": "text",
+          "name": "Time 5",
+          "x": 229,
+          "y": 80,
+          "w": 25,
+          "h": 7,
+          "text": "{ah_s5_time}",
+          "color": "#94a3b8",
+          "scale": 0.58,
+          "align": "right",
+          "shadow": false,
+          "visibility": [
+            {
+              "papi": "{ah_s5_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s5_qty",
+          "type": "text",
+          "name": "Qty 5",
+          "x": 231,
+          "y": 96,
+          "w": 22,
+          "h": 8,
+          "text": "{ah_s5_qty}",
+          "color": "#ffffff",
+          "scale": 0.62,
+          "align": "right",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s5_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s5_price",
+          "type": "text",
+          "name": "Price 5",
+          "x": 221,
+          "y": 106,
+          "w": 33,
+          "h": 8,
+          "text": "{ah_s5_price}",
+          "color": "#f5c542",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s5_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s6_ico",
+          "type": "item",
+          "name": "Item 6",
+          "x": 36,
+          "y": 125,
+          "w": 18,
+          "h": 18,
+          "item": "ah:slot:6",
+          "visibility": [
+            {
+              "papi": "{ah_s6_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s6_time",
+          "type": "text",
+          "name": "Time 6",
+          "x": 41,
+          "y": 120,
+          "w": 25,
+          "h": 7,
+          "text": "{ah_s6_time}",
+          "color": "#94a3b8",
+          "scale": 0.58,
+          "align": "right",
+          "shadow": false,
+          "visibility": [
+            {
+              "papi": "{ah_s6_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s6_qty",
+          "type": "text",
+          "name": "Qty 6",
+          "x": 43,
+          "y": 136,
+          "w": 22,
+          "h": 8,
+          "text": "{ah_s6_qty}",
+          "color": "#ffffff",
+          "scale": 0.62,
+          "align": "right",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s6_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s6_price",
+          "type": "text",
+          "name": "Price 6",
+          "x": 33,
+          "y": 146,
+          "w": 33,
+          "h": 8,
+          "text": "{ah_s6_price}",
+          "color": "#f5c542",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s6_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s7_ico",
+          "type": "item",
+          "name": "Item 7",
+          "x": 83,
+          "y": 125,
+          "w": 18,
+          "h": 18,
+          "item": "ah:slot:7",
+          "visibility": [
+            {
+              "papi": "{ah_s7_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s7_time",
+          "type": "text",
+          "name": "Time 7",
+          "x": 88,
+          "y": 120,
+          "w": 25,
+          "h": 7,
+          "text": "{ah_s7_time}",
+          "color": "#94a3b8",
+          "scale": 0.58,
+          "align": "right",
+          "shadow": false,
+          "visibility": [
+            {
+              "papi": "{ah_s7_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s7_qty",
+          "type": "text",
+          "name": "Qty 7",
+          "x": 90,
+          "y": 136,
+          "w": 22,
+          "h": 8,
+          "text": "{ah_s7_qty}",
+          "color": "#ffffff",
+          "scale": 0.62,
+          "align": "right",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s7_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s7_price",
+          "type": "text",
+          "name": "Price 7",
+          "x": 80,
+          "y": 146,
+          "w": 33,
+          "h": 8,
+          "text": "{ah_s7_price}",
+          "color": "#f5c542",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s7_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s8_ico",
+          "type": "item",
+          "name": "Item 8",
+          "x": 130,
+          "y": 125,
+          "w": 18,
+          "h": 18,
+          "item": "ah:slot:8",
+          "visibility": [
+            {
+              "papi": "{ah_s8_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s8_time",
+          "type": "text",
+          "name": "Time 8",
+          "x": 135,
+          "y": 120,
+          "w": 25,
+          "h": 7,
+          "text": "{ah_s8_time}",
+          "color": "#94a3b8",
+          "scale": 0.58,
+          "align": "right",
+          "shadow": false,
+          "visibility": [
+            {
+              "papi": "{ah_s8_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s8_qty",
+          "type": "text",
+          "name": "Qty 8",
+          "x": 137,
+          "y": 136,
+          "w": 22,
+          "h": 8,
+          "text": "{ah_s8_qty}",
+          "color": "#ffffff",
+          "scale": 0.62,
+          "align": "right",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s8_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s8_price",
+          "type": "text",
+          "name": "Price 8",
+          "x": 127,
+          "y": 146,
+          "w": 33,
+          "h": 8,
+          "text": "{ah_s8_price}",
+          "color": "#f5c542",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s8_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s9_ico",
+          "type": "item",
+          "name": "Item 9",
+          "x": 177,
+          "y": 125,
+          "w": 18,
+          "h": 18,
+          "item": "ah:slot:9",
+          "visibility": [
+            {
+              "papi": "{ah_s9_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s9_time",
+          "type": "text",
+          "name": "Time 9",
+          "x": 182,
+          "y": 120,
+          "w": 25,
+          "h": 7,
+          "text": "{ah_s9_time}",
+          "color": "#94a3b8",
+          "scale": 0.58,
+          "align": "right",
+          "shadow": false,
+          "visibility": [
+            {
+              "papi": "{ah_s9_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s9_qty",
+          "type": "text",
+          "name": "Qty 9",
+          "x": 184,
+          "y": 136,
+          "w": 22,
+          "h": 8,
+          "text": "{ah_s9_qty}",
+          "color": "#ffffff",
+          "scale": 0.62,
+          "align": "right",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s9_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s9_price",
+          "type": "text",
+          "name": "Price 9",
+          "x": 174,
+          "y": 146,
+          "w": 33,
+          "h": 8,
+          "text": "{ah_s9_price}",
+          "color": "#f5c542",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s9_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s10_ico",
+          "type": "item",
+          "name": "Item 10",
+          "x": 224,
+          "y": 125,
+          "w": 18,
+          "h": 18,
+          "item": "ah:slot:10",
+          "visibility": [
+            {
+              "papi": "{ah_s10_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s10_time",
+          "type": "text",
+          "name": "Time 10",
+          "x": 229,
+          "y": 120,
+          "w": 25,
+          "h": 7,
+          "text": "{ah_s10_time}",
+          "color": "#94a3b8",
+          "scale": 0.58,
+          "align": "right",
+          "shadow": false,
+          "visibility": [
+            {
+              "papi": "{ah_s10_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s10_qty",
+          "type": "text",
+          "name": "Qty 10",
+          "x": 231,
+          "y": 136,
+          "w": 22,
+          "h": 8,
+          "text": "{ah_s10_qty}",
+          "color": "#ffffff",
+          "scale": 0.62,
+          "align": "right",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s10_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s10_price",
+          "type": "text",
+          "name": "Price 10",
+          "x": 221,
+          "y": 146,
+          "w": 33,
+          "h": 8,
+          "text": "{ah_s10_price}",
+          "color": "#f5c542",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s10_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s11_ico",
+          "type": "item",
+          "name": "Item 11",
+          "x": 36,
+          "y": 165,
+          "w": 18,
+          "h": 18,
+          "item": "ah:slot:11",
+          "visibility": [
+            {
+              "papi": "{ah_s11_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s11_time",
+          "type": "text",
+          "name": "Time 11",
+          "x": 41,
+          "y": 160,
+          "w": 25,
+          "h": 7,
+          "text": "{ah_s11_time}",
+          "color": "#94a3b8",
+          "scale": 0.58,
+          "align": "right",
+          "shadow": false,
+          "visibility": [
+            {
+              "papi": "{ah_s11_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s11_qty",
+          "type": "text",
+          "name": "Qty 11",
+          "x": 43,
+          "y": 176,
+          "w": 22,
+          "h": 8,
+          "text": "{ah_s11_qty}",
+          "color": "#ffffff",
+          "scale": 0.62,
+          "align": "right",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s11_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s11_price",
+          "type": "text",
+          "name": "Price 11",
+          "x": 33,
+          "y": 186,
+          "w": 33,
+          "h": 8,
+          "text": "{ah_s11_price}",
+          "color": "#f5c542",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s11_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s12_ico",
+          "type": "item",
+          "name": "Item 12",
+          "x": 83,
+          "y": 165,
+          "w": 18,
+          "h": 18,
+          "item": "ah:slot:12",
+          "visibility": [
+            {
+              "papi": "{ah_s12_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s12_time",
+          "type": "text",
+          "name": "Time 12",
+          "x": 88,
+          "y": 160,
+          "w": 25,
+          "h": 7,
+          "text": "{ah_s12_time}",
+          "color": "#94a3b8",
+          "scale": 0.58,
+          "align": "right",
+          "shadow": false,
+          "visibility": [
+            {
+              "papi": "{ah_s12_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s12_qty",
+          "type": "text",
+          "name": "Qty 12",
+          "x": 90,
+          "y": 176,
+          "w": 22,
+          "h": 8,
+          "text": "{ah_s12_qty}",
+          "color": "#ffffff",
+          "scale": 0.62,
+          "align": "right",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s12_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s12_price",
+          "type": "text",
+          "name": "Price 12",
+          "x": 80,
+          "y": 186,
+          "w": 33,
+          "h": 8,
+          "text": "{ah_s12_price}",
+          "color": "#f5c542",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s12_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s13_ico",
+          "type": "item",
+          "name": "Item 13",
+          "x": 130,
+          "y": 165,
+          "w": 18,
+          "h": 18,
+          "item": "ah:slot:13",
+          "visibility": [
+            {
+              "papi": "{ah_s13_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s13_time",
+          "type": "text",
+          "name": "Time 13",
+          "x": 135,
+          "y": 160,
+          "w": 25,
+          "h": 7,
+          "text": "{ah_s13_time}",
+          "color": "#94a3b8",
+          "scale": 0.58,
+          "align": "right",
+          "shadow": false,
+          "visibility": [
+            {
+              "papi": "{ah_s13_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s13_qty",
+          "type": "text",
+          "name": "Qty 13",
+          "x": 137,
+          "y": 176,
+          "w": 22,
+          "h": 8,
+          "text": "{ah_s13_qty}",
+          "color": "#ffffff",
+          "scale": 0.62,
+          "align": "right",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s13_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s13_price",
+          "type": "text",
+          "name": "Price 13",
+          "x": 127,
+          "y": 186,
+          "w": 33,
+          "h": 8,
+          "text": "{ah_s13_price}",
+          "color": "#f5c542",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s13_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s14_ico",
+          "type": "item",
+          "name": "Item 14",
+          "x": 177,
+          "y": 165,
+          "w": 18,
+          "h": 18,
+          "item": "ah:slot:14",
+          "visibility": [
+            {
+              "papi": "{ah_s14_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s14_time",
+          "type": "text",
+          "name": "Time 14",
+          "x": 182,
+          "y": 160,
+          "w": 25,
+          "h": 7,
+          "text": "{ah_s14_time}",
+          "color": "#94a3b8",
+          "scale": 0.58,
+          "align": "right",
+          "shadow": false,
+          "visibility": [
+            {
+              "papi": "{ah_s14_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s14_qty",
+          "type": "text",
+          "name": "Qty 14",
+          "x": 184,
+          "y": 176,
+          "w": 22,
+          "h": 8,
+          "text": "{ah_s14_qty}",
+          "color": "#ffffff",
+          "scale": 0.62,
+          "align": "right",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s14_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s14_price",
+          "type": "text",
+          "name": "Price 14",
+          "x": 174,
+          "y": 186,
+          "w": 33,
+          "h": 8,
+          "text": "{ah_s14_price}",
+          "color": "#f5c542",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s14_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s15_ico",
+          "type": "item",
+          "name": "Item 15",
+          "x": 224,
+          "y": 165,
+          "w": 18,
+          "h": 18,
+          "item": "ah:slot:15",
+          "visibility": [
+            {
+              "papi": "{ah_s15_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s15_time",
+          "type": "text",
+          "name": "Time 15",
+          "x": 229,
+          "y": 160,
+          "w": 25,
+          "h": 7,
+          "text": "{ah_s15_time}",
+          "color": "#94a3b8",
+          "scale": 0.58,
+          "align": "right",
+          "shadow": false,
+          "visibility": [
+            {
+              "papi": "{ah_s15_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s15_qty",
+          "type": "text",
+          "name": "Qty 15",
+          "x": 231,
+          "y": 176,
+          "w": 22,
+          "h": 8,
+          "text": "{ah_s15_qty}",
+          "color": "#ffffff",
+          "scale": 0.62,
+          "align": "right",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s15_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s15_price",
+          "type": "text",
+          "name": "Price 15",
+          "x": 221,
+          "y": 186,
+          "w": 33,
+          "h": 8,
+          "text": "{ah_s15_price}",
+          "color": "#f5c542",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s15_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s16_ico",
+          "type": "item",
+          "name": "Item 16",
+          "x": 36,
+          "y": 205,
+          "w": 18,
+          "h": 18,
+          "item": "ah:slot:16",
+          "visibility": [
+            {
+              "papi": "{ah_s16_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s16_time",
+          "type": "text",
+          "name": "Time 16",
+          "x": 41,
+          "y": 200,
+          "w": 25,
+          "h": 7,
+          "text": "{ah_s16_time}",
+          "color": "#94a3b8",
+          "scale": 0.58,
+          "align": "right",
+          "shadow": false,
+          "visibility": [
+            {
+              "papi": "{ah_s16_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s16_qty",
+          "type": "text",
+          "name": "Qty 16",
+          "x": 43,
+          "y": 216,
+          "w": 22,
+          "h": 8,
+          "text": "{ah_s16_qty}",
+          "color": "#ffffff",
+          "scale": 0.62,
+          "align": "right",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s16_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s16_price",
+          "type": "text",
+          "name": "Price 16",
+          "x": 33,
+          "y": 226,
+          "w": 33,
+          "h": 8,
+          "text": "{ah_s16_price}",
+          "color": "#f5c542",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s16_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s17_ico",
+          "type": "item",
+          "name": "Item 17",
+          "x": 83,
+          "y": 205,
+          "w": 18,
+          "h": 18,
+          "item": "ah:slot:17",
+          "visibility": [
+            {
+              "papi": "{ah_s17_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s17_time",
+          "type": "text",
+          "name": "Time 17",
+          "x": 88,
+          "y": 200,
+          "w": 25,
+          "h": 7,
+          "text": "{ah_s17_time}",
+          "color": "#94a3b8",
+          "scale": 0.58,
+          "align": "right",
+          "shadow": false,
+          "visibility": [
+            {
+              "papi": "{ah_s17_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s17_qty",
+          "type": "text",
+          "name": "Qty 17",
+          "x": 90,
+          "y": 216,
+          "w": 22,
+          "h": 8,
+          "text": "{ah_s17_qty}",
+          "color": "#ffffff",
+          "scale": 0.62,
+          "align": "right",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s17_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s17_price",
+          "type": "text",
+          "name": "Price 17",
+          "x": 80,
+          "y": 226,
+          "w": 33,
+          "h": 8,
+          "text": "{ah_s17_price}",
+          "color": "#f5c542",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s17_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s18_ico",
+          "type": "item",
+          "name": "Item 18",
+          "x": 130,
+          "y": 205,
+          "w": 18,
+          "h": 18,
+          "item": "ah:slot:18",
+          "visibility": [
+            {
+              "papi": "{ah_s18_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s18_time",
+          "type": "text",
+          "name": "Time 18",
+          "x": 135,
+          "y": 200,
+          "w": 25,
+          "h": 7,
+          "text": "{ah_s18_time}",
+          "color": "#94a3b8",
+          "scale": 0.58,
+          "align": "right",
+          "shadow": false,
+          "visibility": [
+            {
+              "papi": "{ah_s18_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s18_qty",
+          "type": "text",
+          "name": "Qty 18",
+          "x": 137,
+          "y": 216,
+          "w": 22,
+          "h": 8,
+          "text": "{ah_s18_qty}",
+          "color": "#ffffff",
+          "scale": 0.62,
+          "align": "right",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s18_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s18_price",
+          "type": "text",
+          "name": "Price 18",
+          "x": 127,
+          "y": 226,
+          "w": 33,
+          "h": 8,
+          "text": "{ah_s18_price}",
+          "color": "#f5c542",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s18_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s19_ico",
+          "type": "item",
+          "name": "Item 19",
+          "x": 177,
+          "y": 205,
+          "w": 18,
+          "h": 18,
+          "item": "ah:slot:19",
+          "visibility": [
+            {
+              "papi": "{ah_s19_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s19_time",
+          "type": "text",
+          "name": "Time 19",
+          "x": 182,
+          "y": 200,
+          "w": 25,
+          "h": 7,
+          "text": "{ah_s19_time}",
+          "color": "#94a3b8",
+          "scale": 0.58,
+          "align": "right",
+          "shadow": false,
+          "visibility": [
+            {
+              "papi": "{ah_s19_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s19_qty",
+          "type": "text",
+          "name": "Qty 19",
+          "x": 184,
+          "y": 216,
+          "w": 22,
+          "h": 8,
+          "text": "{ah_s19_qty}",
+          "color": "#ffffff",
+          "scale": 0.62,
+          "align": "right",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s19_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s19_price",
+          "type": "text",
+          "name": "Price 19",
+          "x": 174,
+          "y": 226,
+          "w": 33,
+          "h": 8,
+          "text": "{ah_s19_price}",
+          "color": "#f5c542",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s19_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s20_ico",
+          "type": "item",
+          "name": "Item 20",
+          "x": 224,
+          "y": 205,
+          "w": 18,
+          "h": 18,
+          "item": "ah:slot:20",
+          "visibility": [
+            {
+              "papi": "{ah_s20_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s20_time",
+          "type": "text",
+          "name": "Time 20",
+          "x": 229,
+          "y": 200,
+          "w": 25,
+          "h": 7,
+          "text": "{ah_s20_time}",
+          "color": "#94a3b8",
+          "scale": 0.58,
+          "align": "right",
+          "shadow": false,
+          "visibility": [
+            {
+              "papi": "{ah_s20_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s20_qty",
+          "type": "text",
+          "name": "Qty 20",
+          "x": 231,
+          "y": 216,
+          "w": 22,
+          "h": 8,
+          "text": "{ah_s20_qty}",
+          "color": "#ffffff",
+          "scale": 0.62,
+          "align": "right",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s20_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_s20_price",
+          "type": "text",
+          "name": "Price 20",
+          "x": 221,
+          "y": 226,
+          "w": 33,
+          "h": 8,
+          "text": "{ah_s20_price}",
+          "color": "#f5c542",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": true,
+          "visibility": [
+            {
+              "papi": "{ah_s20_present}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_det_hdr",
+          "type": "image",
+          "name": "Details header",
+          "x": 262,
+          "y": 61,
+          "w": 124,
+          "h": 24,
+          "image": "mk_panel_2"
+        },
+        {
+          "id": "km_det_name",
+          "type": "text",
+          "name": "Details name",
+          "x": 267,
+          "y": 64,
+          "w": 84,
+          "h": 10,
+          "text": "&l{ah_sel_name}",
+          "color": "#ffffff",
+          "scale": 0.72,
+          "align": "left",
+          "shadow": true
+        },
+        {
+          "id": "km_det_qty",
+          "type": "text",
+          "name": "Details qty",
+          "x": 267,
+          "y": 74,
+          "w": 60,
+          "h": 9,
+          "text": "{ah_sel_qty}",
+          "color": "#94a3b8",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": false
+        },
+        {
+          "id": "km_det_tag_bg",
+          "type": "image",
+          "name": "Type tag bg",
+          "x": 351,
+          "y": 64,
+          "w": 31,
+          "h": 10,
+          "image": "mk_tag_market"
+        },
+        {
+          "id": "km_det_tag",
+          "type": "text",
+          "name": "Type tag",
+          "x": 351,
+          "y": 65,
+          "w": 31,
+          "h": 8,
+          "text": "{ah_sel_tag}",
+          "color": "#ffffff",
+          "scale": 0.56,
+          "align": "center",
+          "shadow": false
+        },
+        {
+          "id": "km_det_pic",
+          "type": "image",
+          "name": "Preview box",
+          "x": 262,
+          "y": 88,
+          "w": 124,
+          "h": 63,
+          "image": "mk_panel_inset_3"
+        },
+        {
+          "id": "km_det_item",
+          "type": "item",
+          "name": "Selected item",
+          "x": 304,
+          "y": 96,
+          "w": 40,
+          "h": 40,
+          "item": "ah:selected",
+          "visibility": [
+            {
+              "papi": "{ah_sel_has}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "km_det_hint",
+          "type": "text",
+          "name": "Preview hint",
+          "x": 262,
+          "y": 140,
+          "w": 124,
+          "h": 9,
+          "text": "Click an item to view details",
+          "color": "#94a3b8",
+          "scale": 0.58,
+          "align": "center",
+          "shadow": false
+        },
+        {
+          "id": "km_det_info",
+          "type": "image",
+          "name": "Info box",
+          "x": 262,
+          "y": 154,
+          "w": 124,
+          "h": 60,
+          "image": "mk_panel_3"
+        },
+        {
+          "id": "km_i1_l",
+          "type": "text",
+          "name": "Seller label",
+          "x": 268,
+          "y": 158,
+          "w": 48,
+          "h": 9,
+          "text": "Seller",
+          "color": "#94a3b8",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": false
+        },
+        {
+          "id": "km_i1_h",
+          "type": "player_head",
+          "name": "Seller head",
+          "x": 318,
+          "y": 158,
+          "w": 8,
+          "h": 8,
+          "player": "{ah_sel_seller}",
+          "hat": true
+        },
+        {
+          "id": "km_i1_v",
+          "type": "text",
+          "name": "Seller value",
+          "x": 329,
+          "y": 158,
+          "w": 53,
+          "h": 9,
+          "text": "{ah_sel_seller}",
+          "color": "#ffffff",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": true
+        },
+        {
+          "id": "km_i2_l",
+          "type": "text",
+          "name": "Price label",
+          "x": 268,
+          "y": 169,
+          "w": 48,
+          "h": 9,
+          "text": "Price",
+          "color": "#94a3b8",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": false
+        },
+        {
+          "id": "km_i2_c",
+          "type": "image",
+          "name": "Price coin",
+          "x": 318,
+          "y": 171,
+          "w": 6,
+          "h": 6,
+          "image": "mk_coin"
+        },
+        {
+          "id": "km_i2_v",
+          "type": "text",
+          "name": "Price value",
+          "x": 327,
+          "y": 169,
+          "w": 55,
+          "h": 9,
+          "text": "{ah_sel_price}",
+          "color": "#f5c542",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": true
+        },
+        {
+          "id": "km_i3_l",
+          "type": "text",
+          "name": "Unit label",
+          "x": 268,
+          "y": 180,
+          "w": 48,
+          "h": 9,
+          "text": "Unit Price",
+          "color": "#94a3b8",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": false
+        },
+        {
+          "id": "km_i3_c",
+          "type": "image",
+          "name": "Unit coin",
+          "x": 318,
+          "y": 182,
+          "w": 6,
+          "h": 6,
+          "image": "mk_coin"
+        },
+        {
+          "id": "km_i3_v",
+          "type": "text",
+          "name": "Unit value",
+          "x": 327,
+          "y": 180,
+          "w": 55,
+          "h": 9,
+          "text": "{ah_sel_unit_price}",
+          "color": "#f5c542",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": true
+        },
+        {
+          "id": "km_i4_l",
+          "type": "text",
+          "name": "Time label",
+          "x": 268,
+          "y": 191,
+          "w": 48,
+          "h": 9,
+          "text": "Expires In",
+          "color": "#94a3b8",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": false
+        },
+        {
+          "id": "km_i4_v",
+          "type": "text",
+          "name": "Time value",
+          "x": 318,
+          "y": 191,
+          "w": 64,
+          "h": 9,
+          "text": "{ah_sel_time}",
+          "color": "#f87171",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": false
+        },
+        {
+          "id": "km_i5_l",
+          "type": "text",
+          "name": "Listed label",
+          "x": 268,
+          "y": 202,
+          "w": 48,
+          "h": 9,
+          "text": "Listed",
+          "color": "#94a3b8",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": false
+        },
+        {
+          "id": "km_i5_v",
+          "type": "text",
+          "name": "Listed value",
+          "x": 318,
+          "y": 202,
+          "w": 64,
+          "h": 9,
+          "text": "{ah_sel_listed}",
+          "color": "#cbd5e1",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": false
+        },
+        {
+          "id": "km_buy_btn",
+          "type": "button",
+          "name": "Action Button",
+          "x": 262,
+          "y": 217,
+          "w": 124,
+          "h": 20,
+          "image": "mk_button_6",
+          "hoverImage": "mk_button_hover_6",
+          "label": "{ah_sel_btn}",
+          "labelColor": "#ffffff",
+          "labelScale": 0.8,
+          "labelShadow": true,
+          "tooltip": "ah:selected",
+          "actions": [
+            "ah:action"
+          ]
+        }
+      ],
+      "vars": {
+        "ah_tab_label": "MARKET",
+        "ah_sort_label": "Newest",
+        "ah_page_text": "1 / 1",
+        "ah_sel_name": "Netherite Sword",
+        "ah_sel_qty": "x1",
+        "ah_sel_tag": "MARKET",
+        "ah_sel_seller": "Steve",
+        "ah_sel_price": "125,000",
+        "ah_sel_unit_price": "125,000",
+        "ah_sel_time": "23h 59m",
+        "ah_sel_listed": "Just now",
+        "ah_sel_btn": "BUY 125K"
+      }
+    },
+    {
+      "id": "market_confirm",
+      "title": "Confirm Purchase",
+      "command": "",
+      "width": 244,
+      "height": 198,
+      "refreshTicks": 20,
+      "javaMode": "mouse",
+      "mouseCloseLabel": "Cancel",
+      "mouseShowTitle": false,
+      "openSound": "minecraft:ui.button.click;0.6;1.3",
+      "backdrop": "#000000",
+      "backdropAlpha": 0.62,
+      "vars": {
+        "ah_sel_name": "Netherite Sword",
+        "ah_sel_qty": "x1",
+        "ah_sel_tag": "MARKET",
+        "ah_sel_seller": "Steve",
+        "ah_sel_price": "125,000",
+        "ah_sel_unit_price": "125,000"
+      },
+      "elements": [
+        {
+          "id": "kmc_logo",
+          "type": "image",
+          "name": "Logo",
+          "x": 65,
+          "y": 0,
+          "w": 114,
+          "h": 38,
+          "image": "mk_logo",
+          "detail": 2
+        },
+        {
+          "id": "kmc_bg",
+          "type": "image",
+          "name": "Main card",
+          "x": 8,
+          "y": 40,
+          "w": 228,
+          "h": 150,
+          "image": "mk_panel_3"
+        },
+        {
+          "id": "kmc_hdr",
+          "type": "image",
+          "name": "Header bar",
+          "x": 14,
+          "y": 46,
+          "w": 216,
+          "h": 20,
+          "image": "mk_panel_2"
+        },
+        {
+          "id": "kmc_hdr_t",
+          "type": "text",
+          "name": "Header title",
+          "x": 22,
+          "y": 51,
+          "w": 170,
+          "h": 10,
+          "text": "Confirm Purchase",
+          "color": "#f5c542",
+          "scale": 0.8,
+          "align": "left",
+          "shadow": true
+        },
+        {
+          "id": "kmc_close",
+          "type": "button",
+          "name": "Close confirm",
+          "x": 210,
+          "y": 48,
+          "w": 16,
+          "h": 16,
+          "image": "mk_button_close",
+          "hoverImage": "mk_button_close_hover",
+          "label": "",
+          "tooltip": "Cancel and return to market",
+          "actions": [
+            "open:market"
+          ]
+        },
+        {
+          "id": "kmc_pic_bg",
+          "type": "image",
+          "name": "Item showcase",
+          "x": 14,
+          "y": 71,
+          "w": 74,
+          "h": 74,
+          "image": "mk_panel_inset_3"
+        },
+        {
+          "id": "kmc_item",
+          "type": "item",
+          "name": "Item preview",
+          "x": 31,
+          "y": 81,
+          "w": 40,
+          "h": 40,
+          "item": "ah:selected",
+          "visibility": [
+            {
+              "papi": "{ah_sel_has}",
+              "op": "==",
+              "value": "true"
+            }
+          ]
+        },
+        {
+          "id": "kmc_qty",
+          "type": "text",
+          "name": "Item qty",
+          "x": 18,
+          "y": 129,
+          "w": 66,
+          "h": 9,
+          "text": "{ah_sel_qty}",
+          "color": "#94a3b8",
+          "scale": 0.7,
+          "align": "center",
+          "shadow": false
+        },
+        {
+          "id": "kmc_item_tip",
+          "type": "button",
+          "name": "Inspect item",
+          "x": 14,
+          "y": 71,
+          "w": 74,
+          "h": 74,
+          "image": "",
+          "label": "",
+          "tooltip": "ah:selected",
+          "actions": []
+        },
+        {
+          "id": "kmc_info_bg",
+          "type": "image",
+          "name": "Summary panel",
+          "x": 94,
+          "y": 71,
+          "w": 136,
+          "h": 74,
+          "image": "mk_panel_inset_3"
+        },
+        {
+          "id": "kmc_name",
+          "type": "text",
+          "name": "Item name",
+          "x": 100,
+          "y": 75,
+          "w": 124,
+          "h": 11,
+          "text": "&l{ah_sel_name}",
+          "color": "#ffffff",
+          "scale": 0.78,
+          "align": "left",
+          "shadow": true
+        },
+        {
+          "id": "kmc_s_l",
+          "type": "text",
+          "name": "Seller label",
+          "x": 100,
+          "y": 90,
+          "w": 44,
+          "h": 9,
+          "text": "Seller",
+          "color": "#94a3b8",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": false
+        },
+        {
+          "id": "kmc_s_h",
+          "type": "player_head",
+          "name": "Seller head",
+          "x": 146,
+          "y": 90,
+          "w": 8,
+          "h": 8,
+          "player": "{ah_sel_seller}",
+          "hat": true
+        },
+        {
+          "id": "kmc_s_v",
+          "type": "text",
+          "name": "Seller value",
+          "x": 157,
+          "y": 90,
+          "w": 69,
+          "h": 9,
+          "text": "{ah_sel_seller}",
+          "color": "#ffffff",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": true
+        },
+        {
+          "id": "kmc_p_l",
+          "type": "text",
+          "name": "Price label",
+          "x": 100,
+          "y": 103,
+          "w": 44,
+          "h": 9,
+          "text": "Total Price",
+          "color": "#94a3b8",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": false
+        },
+        {
+          "id": "kmc_p_c",
+          "type": "image",
+          "name": "Price coin",
+          "x": 146,
+          "y": 105,
+          "w": 6,
+          "h": 6,
+          "image": "mk_coin"
+        },
+        {
+          "id": "kmc_p_v",
+          "type": "text",
+          "name": "Price value",
+          "x": 155,
+          "y": 103,
+          "w": 71,
+          "h": 9,
+          "text": "{ah_sel_price}",
+          "color": "#f5c542",
+          "scale": 0.72,
+          "align": "left",
+          "shadow": true
+        },
+        {
+          "id": "kmc_u_l",
+          "type": "text",
+          "name": "Unit label",
+          "x": 100,
+          "y": 116,
+          "w": 44,
+          "h": 9,
+          "text": "Unit Price",
+          "color": "#94a3b8",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": false
+        },
+        {
+          "id": "kmc_u_c",
+          "type": "image",
+          "name": "Unit coin",
+          "x": 146,
+          "y": 118,
+          "w": 6,
+          "h": 6,
+          "image": "mk_coin"
+        },
+        {
+          "id": "kmc_u_v",
+          "type": "text",
+          "name": "Unit value",
+          "x": 155,
+          "y": 116,
+          "w": 71,
+          "h": 9,
+          "text": "{ah_sel_unit_price}",
+          "color": "#cbd5e1",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": false
+        },
+        {
+          "id": "kmc_b_l",
+          "type": "text",
+          "name": "Balance label",
+          "x": 100,
+          "y": 129,
+          "w": 44,
+          "h": 9,
+          "text": "Your Balance",
+          "color": "#94a3b8",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": false
+        },
+        {
+          "id": "kmc_b_c",
+          "type": "image",
+          "name": "Balance coin",
+          "x": 146,
+          "y": 131,
+          "w": 6,
+          "h": 6,
+          "image": "mk_coin"
+        },
+        {
+          "id": "kmc_b_v",
+          "type": "text",
+          "name": "Balance value",
+          "x": 155,
+          "y": 129,
+          "w": 71,
+          "h": 9,
+          "text": "%vault_eco_balance_formatted%",
+          "color": "#4ade80",
+          "scale": 0.65,
+          "align": "left",
+          "shadow": false
+        },
+        {
+          "id": "kmc_cancel",
+          "type": "button",
+          "name": "Cancel Button",
+          "x": 14,
+          "y": 153,
+          "w": 102,
+          "h": 26,
+          "image": "mk_button_2",
+          "hoverImage": "mk_button_hover_2",
+          "label": "Cancel",
+          "labelColor": "#f87171",
+          "labelScale": 0.85,
+          "labelShadow": true,
+          "tooltip": "Return to market",
+          "actions": [
+            "open:market"
+          ]
+        },
+        {
+          "id": "kmc_confirm",
+          "type": "button",
+          "name": "Confirm Buy Button",
+          "x": 124,
+          "y": 153,
+          "w": 106,
+          "h": 26,
+          "image": "mk_button_6",
+          "hoverImage": "mk_button_hover_6",
+          "label": "Confirm Buy",
+          "labelColor": "#ffffff",
+          "labelScale": 0.85,
+          "labelShadow": true,
+          "tooltip": "ah:selected",
+          "actions": [
+            "ah:confirm_buy"
+          ]
+        }
+      ]
+    }
+  ]
+}

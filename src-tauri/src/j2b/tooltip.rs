@@ -45,6 +45,10 @@ const OWNED_KEYS: &[&str] = &[
     "kz_tt_text",
     "kz_tt_bg",
     "kz_tt_clip",
+    "kz_tt_root_g",
+    "kz_tt_row_g",
+    "kz_tt_text_g",
+    "kz_tt_bg_g",
 ];
 
 // Java 1.20+ tooltip colours (`TooltipRenderUtil`): background 0xF0100010, frame gradient 0x505000FF -> 0x5028007F.
@@ -826,6 +830,25 @@ fn src_binding(condition: &str) -> Value {
     })
 }
 
+/// Global-scope binding for Bedrock Mobile touch (`selected_item_details` has no `$item_collection_name`).
+fn src_binding_global(condition: &str) -> Value {
+    json!({
+        "binding_type": "global",
+        "binding_name": "#selected_hover_text",
+        "binding_name_override": "#kz_raw",
+        "binding_condition": condition
+    })
+}
+
+fn row_chain_bindings_global(rows: u32, code_expr: &str, final_expr: &str, target: &str, condition: &str) -> Vec<Value> {
+    vec![
+        src_binding_global(condition),
+        json!({ "binding_type": "view", "source_property_name": clean_prefix_expr(rows), "target_property_name": "#kz_cln", "binding_condition": condition }),
+        json!({ "binding_type": "view", "source_property_name": code_expr, "target_property_name": "#kz_code", "binding_condition": condition }),
+        json!({ "binding_type": "view", "source_property_name": final_expr, "target_property_name": target, "binding_condition": condition }),
+    ]
+}
+
 /// All `ui/ui_common.json` (`namespace: common`) elements for the tooltip.
 pub fn build_ui_common(cfg: &TooltipConfig, r: &Resolved) -> Map<String, Value> {
     let mut ui = Map::new();
@@ -1015,6 +1038,7 @@ pub fn build_ui_common(cfg: &TooltipConfig, r: &Resolved) -> Map<String, Value> 
         "type": "panel",
         "size": [1, 1],
         "layer": 60,
+        "visible": false,
         "allow_clipping": false,
         "anchor_from": "top_left",
         "anchor_to": "top_left",
@@ -1084,6 +1108,100 @@ pub fn build_ui_common(cfg: &TooltipConfig, r: &Resolved) -> Map<String, Value> 
     }));
 
     if cfg.touch {
+        // Dedicated global-scope touch tooltip controls (no binding_collection_name: Bedrock ignores global bindings that carry an unresolved $item_collection_name, which caused kz_tt_root to stay visible on non-custom items on mobile!)
+        ui.insert("kz_tt_row_g".into(), json!({
+            "type": "image",
+            "texture": "#texture",
+            "size": [r.canvas.width, r.canvas.height],
+            "anchor_from": "top_left",
+            "anchor_to": "top_left",
+            "layer": 2,
+            "allow_clipping": false,
+            "$kz_row_code|default": row_code_expr(0),
+            "bindings": row_chain_bindings_global(r.rows, "$kz_row_code", &row_texture_from_code(), "#texture", "always_when_visible")
+        }));
+        ui.insert("kz_tt_text_g".into(), json!({
+            "type": "label",
+            "text": "#kz_raw",
+            "color": [1.0, 1.0, 1.0],
+            "shadow": true,
+            "localize": false,
+            "line_padding": cfg.line_padding,
+            "size": ["default", "default"],
+            "anchor_from": "top_left",
+            "anchor_to": "top_left",
+            "layer": 1,
+            "allow_clipping": true,
+            "bindings": [src_binding_global("always_when_visible")]
+        }));
+        ui.insert("kz_tt_bg_g".into(), json!({
+            "type": "image",
+            "texture": format!("{}/bg", TEX_DIR),
+            "size": [
+                format!("100%c + {}px", 8 + r.text_x.max(0)),
+                format!("100%c + {}px", 8 + cfg.first_line_gap + hidden_top)
+            ],
+            "offset": [-4, -4],
+            "anchor_from": "top_left",
+            "anchor_to": "top_left",
+            "layer": 1,
+            "allow_clipping": false,
+            "controls": [
+                { "kz_measure_clip": {
+                    "type": "panel",
+                    "clips_children": true,
+                    "allow_clipping": false,
+                    "size": ["100%c", format!("100%c - {}px", hidden_top)],
+                    "offset": [4 + r.text_x.max(0), 4 + cfg.text_y + cfg.first_line_gap + hidden_top],
+                    "anchor_from": "top_left",
+                    "anchor_to": "top_left",
+                    "controls": [
+                        { "kz_measure@common.kz_tt_text_g": { "offset": [0, -hidden_top], "alpha": 0.0 } }
+                    ]
+                } }
+            ]
+        }));
+        let mut g_controls: Vec<Value> = Vec::new();
+        if cfg.java_background {
+            g_controls.push(json!({ "kz_bg@common.kz_tt_bg_g": {} }));
+        }
+        for k in 0..r.rows {
+            let mut m = Map::new();
+            m.insert(format!("kz_r{}@common.kz_tt_row_g", k), json!({
+                "offset": [r.canvas.left, row_top(cfg, k) + r.canvas.top],
+                "$kz_row_code": row_code_expr(k)
+            }));
+            g_controls.push(Value::Object(m));
+        }
+        g_controls.push(json!({
+            "kz_c0@common.kz_tt_clip": {
+                "size": [480, pitch],
+                "offset": [r.text_x, cfg.text_y],
+                "controls": [ { "kz_t0@common.kz_tt_text_g": { "offset": [0, 0] } } ]
+            }
+        }));
+        g_controls.push(json!({
+            "kz_c1@common.kz_tt_clip": {
+                "size": [480, (r.rows as i32) * pitch + 16],
+                "offset": [r.text_x, clip1_top],
+                "controls": [ { "kz_t1@common.kz_tt_text_g": { "offset": [0, -hidden_top] } } ]
+            }
+        }));
+        ui.insert("kz_tt_root_g".into(), json!({
+            "type": "panel",
+            "size": [1, 1],
+            "layer": 60,
+            "visible": false,
+            "allow_clipping": false,
+            "anchor_from": "top_left",
+            "anchor_to": "top_left",
+            "offset": cfg.touch_offset,
+            "bindings": [
+                src_binding_global("always"),
+                { "binding_type": "view", "source_property_name": has_header_expr("#kz_raw"), "target_property_name": "#visible", "binding_condition": "always" }
+            ],
+            "controls": g_controls
+        }));
         ui.insert("selected_item_details".into(), json!({
             "type": "panel",
             "anchor_to": "bottom_middle",
@@ -1095,14 +1213,7 @@ pub fn build_ui_common(cfg: &TooltipConfig, r: &Resolved) -> Map<String, Value> 
             "$alpha_anim|default": "@common.anim_item_details_alpha",
             "controls": [
                 { "item_panel_image@common.item_panel_image": {} },
-                { "kz_tt@common.kz_tt_root": {
-                    "$kz_src_type": "global",
-                    "$kz_src_name": "#selected_hover_text",
-                    "$kz_follow": false,
-                    "anchor_from": "top_left",
-                    "anchor_to": "top_left",
-                    "offset": cfg.touch_offset
-                } }
+                { "kz_tt@common.kz_tt_root_g": {} }
             ],
             "bindings": [ { "binding_name": "#recipe_details_label", "binding_name_override": "#visible" } ]
         }));

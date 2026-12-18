@@ -9,8 +9,14 @@
        It shares only the window theme (shell.css) and desktop.js with the HUD editor. -->
   <link rel="stylesheet" href="css/shell.css" />
   <link rel="stylesheet" href="css/guistudio.css" />
+  <link rel="stylesheet" href="css/tour.css" />
+  <link rel="stylesheet" href="css/pixelstudio.css" />
+  <link rel="stylesheet" href="css/theme_pixel.css" />
+  <script src="js/theme_pixel.js"></script>
   <link rel="shortcut icon" href="img/favicon.png" type="image/x-icon" />
   <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+    <symbol id="g-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 9h18"/></symbol>
+    <symbol id="g-pixel" viewBox="0 0 24 24"><rect x="3" y="3" width="12" height="12"/><path d="M3 9h12M9 3v12"/><path d="M13 21l.8-3.5 5.7-5.7 2.7 2.7-5.7 5.7z"/></symbol>
     <symbol id="g-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-8 9"/></symbol>
     <symbol id="g-button" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" rx="3"/><path d="M13 12l5 5M13 12v6M13 12h6"/></symbol>
     <symbol id="g-text" viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></symbol>
@@ -66,6 +72,8 @@
           <div class="menu-pop">
             <button data-cmd="new"><span>New GUI Project</span><kbd>Ctrl+N</kbd></button>
             <button data-cmd="open"><span>Open GUI Project…</span><kbd>Ctrl+O</kbd></button>
+            <button data-cmd="import-json"><span>Import JSON Project…</span></button>
+            <button data-cmd="export-json"><span>Download JSON Project</span></button>
             <div class="menu-sep"></div>
             <button data-cmd="save"><span>Save</span><kbd>Ctrl+S</kbd></button>
             <button data-cmd="save-as"><span>Save As…</span><kbd>Ctrl+Shift+S</kbd></button>
@@ -102,22 +110,28 @@
         <div class="menu">
           <button class="menu-trigger">Insert</button>
           <div class="menu-pop">
-            <button data-cmd="add-image"><span>Image…</span><kbd>I</kbd></button>
+            <button data-cmd="add-image"><span>Panel</span><kbd>I</kbd></button>
+            <button data-cmd="add-shape"><span>Shape, Icon or Preset…</span><kbd>S</kbd></button>
+            <button data-cmd="add-picture"><span>My own picture…</span><kbd>Shift+I</kbd></button>
+            <button data-cmd="add-pixel"><span>Draw pixel art…</span><kbd>Shift+P</kbd></button>
             <button data-cmd="add-button"><span>Button</span><kbd>B</kbd></button>
             <button data-cmd="add-text"><span>Text</span><kbd>T</kbd></button>
             <button data-cmd="add-head"><span>Player Head</span><kbd>H</kbd></button>
             <button data-cmd="add-model"><span>Player Model</span><kbd>L</kbd></button>
-            <button data-cmd="add-item"><span>Item…</span><kbd>K</kbd></button>
-            <button data-cmd="add-custom-model"><span>3D Model (MEG/BM)…</span><kbd>U</kbd></button>
+            <button data-cmd="add-item"><span>Item / 3D Model…</span><kbd>K</kbd></button>
             <button data-cmd="add-input"><span>Input Box (Shop / Text)</span><kbd>N</kbd></button>
+            <button data-cmd="add-slider"><span>Inline Slider</span></button>
+            <button data-cmd="add-stepper"><span>Inline Stepper (&lt; N &gt;)</span></button>
+            <button data-cmd="add-segmented"><span>Segmented Choices</span></button>
+            <button data-cmd="add-dropdown"><span>Inline Dropdown</span></button>
+            <button data-cmd="add-switch"><span>Inline Switch</span></button>
+            <button data-cmd="add-checkbox"><span>Inline Checkbox</span></button>
             <button data-cmd="add-roulette"><span>Crate Roulette (CS:GO)…</span></button>
             <button data-cmd="add-map"><span>Map (live area map)</span></button>
             <button data-cmd="add-scroll-area"><span>Scroll / 2D Map Area…</span></button>
             <button data-cmd="add-block"><span>Smart Block / Shop Card…</span><kbd>G</kbd></button>
             <button data-cmd="mc-assets"><span>Download Minecraft assets…</span></button>
             <button data-cmd="custom-assets"><span>Import Plugin Packs (IA / Nexo / CE / MEG / BM)…</span></button>
-            <button data-cmd="add-shape"><span>Shape…</span><kbd>S</kbd></button>
-            <button data-cmd="add-icon"><span>Icon…</span><kbd>O</kbd></button>
             <div class="menu-sep"></div>
             <button data-cmd="templates"><span>Menu from Template…</span><kbd>M</kbd></button>
             <div class="menu-sep"></div>
@@ -137,12 +151,15 @@
             <button data-cmd="ui-flow"><span>UI Flow / Connections…</span></button>
             <div class="menu-sep"></div>
             <button data-cmd="fullscreen"><span>Maximize Window</span><kbd>F11</kbd></button>
+            <div class="menu-sep"></div>
+            <button data-theme-pixel><span>Pixel Theme</span></button>
           </div>
         </div>
         <div class="menu">
           <button class="menu-trigger">Help</button>
           <div class="menu-pop">
             <button data-cmd="help"><span>GUI Studio Guide</span><kbd>F1</kbd></button>
+            <button data-tour-start><span>Guided Tour</span></button>
             <button data-cmd="shortcuts"><span>Keyboard Shortcuts</span></button>
             <button data-cmd="mcp-connect"><span>Connect AI (MCP)…</span></button>
             <div class="menu-sep"></div>
@@ -188,6 +205,7 @@
     <div class="ob-sep"></div>
     <div class="ob-group">
       <button class="icon-btn with-label" id="gs-btn-grid" data-cmd="grid" title="Snap to 4px grid (G)"><svg><use href="#g-grid"/></svg><span>Snap</span></button>
+      <button class="icon-btn with-label" id="gs-btn-fold" data-cmd="mouse-fold" style="display:none" title="Show or hide the screen scroll fold line on Real mouse pages"><svg><use href="#g-eye"/></svg><span>Fold</span></button>
       <button class="icon-btn with-label" id="gs-btn-preview" data-cmd="preview" title="Play preview: hover and click like in game (P)"><svg><use href="#g-play"/></svg><span>Preview</span></button>
     </div>
     <div class="ob-spacer"></div>
@@ -202,20 +220,19 @@
   <div class="shell-body">
 
     <aside id="toolstrip">
-      <button class="tool" data-cmd="add-image" data-tip="Image (I)"><svg><use href="#g-image"/></svg></button>
+      <button class="tool" data-cmd="add-image" data-tip="Panel — ready-made frame, shape, icon or your own picture (I)"><svg><use href="#g-panel"/></svg></button>
+      <button class="tool" data-cmd="add-pixel" data-tip="Draw pixel art — Pixel Studio (Shift+P)" aria-label="Draw pixel art"><svg><use href="#g-pixel"/></svg></button>
       <button class="tool" data-cmd="add-button" data-tip="Button (B)"><svg><use href="#g-button"/></svg></button>
       <button class="tool" data-cmd="add-text" data-tip="Text (T)"><svg><use href="#g-text"/></svg></button>
       <button class="tool" data-cmd="add-head" data-tip="Player Head (H)"><svg><use href="#g-head"/></svg></button>
       <button class="tool" data-cmd="add-model" data-tip="Player Model — whole body (L)"><svg><use href="#g-model"/></svg></button>
-      <button class="tool" data-cmd="add-item" data-tip="Item — a real Minecraft / plugin item (K)"><svg><use href="#g-item"/></svg></button>
-      <button class="tool" data-cmd="add-custom-model" data-tip="3D Model — ModelEngine / BetterModel (U)"><svg><use href="#g-cmodel"/></svg></button>
+      <button class="tool" data-cmd="add-item" data-tip="Item / 3D Model — Minecraft, plugin items, ModelEngine, BetterModel (K)"><svg><use href="#g-cmodel"/></svg></button>
       <button class="tool" data-cmd="add-input" data-tip="Input Box — Quantity / Price / Text (N)"><svg><use href="#g-input"/></svg></button>
+      <button class="tool" data-cmd="add-control" data-tip="Inline Control — Slider / Stepper / Segmented / Dropdown / Switch / Checkbox"><svg><use href="#g-sliders"/></svg></button>
       <button class="tool" data-cmd="add-roulette" data-tip="Crate Roulette — CS:GO Spinner"><svg><use href="#g-roulette"/></svg></button>
       <button class="tool" data-cmd="add-map" data-tip="Map — live area map (KaizerCore)"><svg><use href="#g-map"/></svg></button>
       <button class="tool" data-cmd="add-scroll-area" data-tip="Scroll / 2D Map Area — Viewport"><svg><use href="#g-scroll"/></svg></button>
-      <button class="tool" data-cmd="add-block" data-tip="Smart Block — 1-Click Shop Card / Feature / Stepper"><svg><use href="#g-block"/></svg></button>
-      <button class="tool" data-cmd="add-shape" data-tip="Shape — 2D or pixel (S)"><svg><use href="#g-shape"/></svg></button>
-      <button class="tool" data-cmd="add-icon" data-tip="Icon — free icon sets (O)"><svg><use href="#g-icon"/></svg></button>
+      <button class="tool" data-cmd="add-block" data-tip="Smart Block — 1-Click Shop Card / Feature / Confirm"><svg><use href="#g-block"/></svg></button>
       <div class="tool-sep"></div>
       <button class="tool" data-cmd="templates" data-tip="Menu from Template (M)"><svg><use href="#g-template"/></svg></button>
       <button class="tool" data-cmd="cursor-settings" data-tip="Cursor &amp; in-game settings"><svg><use href="#g-cursor"/></svg></button>
@@ -250,6 +267,7 @@
           <button data-platform="java" class="active" title="Java: hologram + cursor">Java</button>
           <button data-platform="bedrock" title="Bedrock: server form">Bedrock</button>
         </div>
+        <button class="gs-sim-btn" id="gs-sim-btn" style="display:none" title="Preview how this Real mouse page fits on different monitors and GUI scales">1080p · Auto ▾</button>
         <span class="doc-meta" id="gs-doc-meta">Cursor GUI</span>
       </div>
       <div class="gs-pasteboard" id="gs-pasteboard">
@@ -308,24 +326,30 @@
   <script src="js/geyser_platforms.js"></script>
   <script src="js/guistudio/gs_motion.js"></script>
   <script src="js/guistudio/gs_model.js"></script>
+  <script src="js/guistudio/gs_mouse.js"></script>
+  <script src="js/guistudio/gs_controls.js"></script>
   <script src="js/guistudio/gs_export.js"></script>
   <script src="js/papi_catalog.js"></script>
   <script src="js/papi_picker.js"></script>
   <script src="js/guistudio/gs_actions.js"></script>
   <script src="js/guistudio/gs_blocks.js"></script>
+  <script src="js/pixelstudio.js"></script>
   <script src="js/guistudio/gs_editor.js"></script>
   <script src="js/guistudio/gs_mcrender.js"></script>
+  <script src="js/j2b/j2b_renderer.js"></script>
   <script src="js/guistudio/gs_bbmodel.js"></script>
   <script src="js/guistudio/gs_custom_assets.js"></script>
   <script src="js/guistudio/gs_items.js"></script>
   <script src="js/guistudio/gs_templates.js"></script>
   <script src="js/guistudio/gs_iconsets.js"></script>
+  <script src="js/guistudio/gs_presets.js"></script>
   <script src="js/guistudio/gs_assets.js"></script>
   <script src="js/guistudio/gs_shell.js"></script>
   <script src="js/guistudio/gs_template_dialog.js"></script>
   <script src="js/guistudio/gs_live_sync.js"></script>
   <script src="js/mcp_live.js"></script>
   <script src="js/updater.js"></script>
+  <script src="js/tour.js"></script>
 </body>
 
 </html>

@@ -71,6 +71,7 @@
 
     function refresh() {
         state.modelCache.clear();
+        state.pendingIcons.clear();   // an item read again may need a new picture
         return ensureLoaded(true).then(s => { notify(); return s; });
     }
 
@@ -108,18 +109,24 @@
         }
     }
 
+    // one model at a time, and one redraw for many: hundreds may be asked for at once after an import
+    let thumbs = Promise.resolve(), notifyTimer = null;
+    function notifySoon() {
+        if (!notifyTimer) notifyTimer = setTimeout(() => { notifyTimer = null; notify(); }, 300);
+    }
     function scheduleThumbnail(it) {
         if (!it || !it.hasModel || !GS.BbModel || !tauri()) return;
         if (state.pendingIcons.has(it.id)) return;
         state.pendingIcons.add(it.id);
-        getModel(it.id).then(async (model) => {
-            if (!model) return;
-            const png = await GS.BbModel.renderThumbnail(model, 96);
+        thumbs = thumbs.then(async () => {
+            if (findItem(it.id) !== it) return;   // read again meanwhile
+            const model = await getModel(it.id);
+            const png = model && await GS.BbModel.renderThumbnail(model, 64);
             if (!png) return;
             it.iconDataUrl = png;
-            try { await tauri().invoke('custom_assets_save_icon', { itemId: it.id, dataUrl: png }); } catch (e) { /* ignore */ }
-            notify();
-        }).catch(() => { /* ignore */ });
+            notifySoon();
+            await tauri().invoke('custom_assets_save_icon', { itemId: it.id, dataUrl: png });
+        }).catch(() => { /* no picture for this one */ });
     }
 
     function iconUrl(id) {
@@ -160,6 +167,22 @@
         return 'Resource Pack';
     }
 
+    /** Pick a server's plugins folder (or one plugin's) and import it; onUpdate tells everyone */
+    async function importFolder(btn) {
+        const T = tauri();
+        if (!T) { GS.toast && GS.toast('Importing needs the desktop app', 'error'); return; }
+        const label = btn && btn.textContent;
+        if (btn) { btn.disabled = true; btn.textContent = 'Scanning…'; }
+        try {
+            const res = await T.invoke('custom_assets_pick_and_import', { folder: true, sourceHint: null });
+            if (!res) return;
+            await refresh();
+            GS.toast && GS.toast(res.count ? `Imported ${res.count} items and models from ${res.label}` : 'No plugin items or 3D models found in that folder', res.count ? 'ok' : 'error');
+        } catch (err) {
+            GS.toast && GS.toast(err.message || String(err), 'error');
+        } finally { if (btn) { btn.disabled = false; btn.textContent = label; } }
+    }
+
     async function openManagerDialog(onChanged) {
         await ensureLoaded(false);
         const bodyHtml = () => {
@@ -177,7 +200,7 @@
                         <button class="ghost-btn small danger" data-remove="${esc(s.id)}">Remove</button>
                       </div>
                     </div>`).join('')
-                : '<div class="gs-hint">No plugin packs imported yet. Import your <code>plugins/ItemsAdder/contents</code>, <code>plugins/Nexo</code>, <code>plugins/CraftEngine/resources</code>, <code>plugins/ModelEngine/blueprints</code>, <code>plugins/BetterModel/models</code> folder, or a <code>.zip</code> / <code>.bbmodel</code> file. Everything stays cached on this computer across projects.</div>';
+                : '<div class="gs-hint">No plugin packs imported yet. Import the whole <code>plugins</code> folder of your server, or just <code>plugins/ItemsAdder/contents</code>, <code>plugins/Nexo</code>, <code>plugins/CraftEngine/resources</code>, <code>plugins/ModelEngine/blueprints</code>, <code>plugins/BetterModel/models</code> folder, or a <code>.zip</code> / <code>.bbmodel</code> file. Everything stays cached on this computer across projects.</div>';
             return `<div class="ca-mgr">
                 <div class="ca-actions">
                   <button class="primary-btn" data-import="folder">Import Plugin Folder…</button>
@@ -186,7 +209,7 @@
                   <button class="ghost-btn" data-rebuild-icons title="Re-render cached 3D icons with the WebGL renderer">Rebuild 3D Icons</button>
                 </div>
                 <div class="ca-path-row">
-                  <input type="text" class="ca-path-in" placeholder="Or paste a folder / .zip / .bbmodel path on disk…" spellcheck="false">
+                  <input type="text" class="ca-path-in" placeholder="Or paste a path: your server's plugins folder, one plugin's folder, a .zip or a .bbmodel…" spellcheck="false">
                   <button class="ghost-btn" data-scan-path>Scan Path</button>
                 </div>
                 <div class="gs-sec-head">Imported Sources (${state.sources.length} · ${state.items.length} custom items &amp; models)</div>
@@ -202,32 +225,44 @@
                     if (wrap) wrap.outerHTML = bodyHtml();
                     wire();
                 };
-                const runImport = async (folder, hint) => {
+                // while a scan runs: say so, and no second one on top of it
+                const busy = (on, btn) => {
+                    root.querySelectorAll('.ca-mgr button, .ca-path-in').forEach(x => { x.disabled = on; });
+                    if (btn && btn.isConnected) {
+                        if (on) { btn.dataset.label = btn.textContent; btn.textContent = 'Scanning…'; }
+                        else if (btn.dataset.label) btn.textContent = btn.dataset.label;
+                    }
+                };
+                const doneText = (res) => `Imported ${res.count} items and models from ${res.label}${res.sources > 1 ? ` (${res.sources} plugins)` : ''}`;
+                const runImport = async (folder, hint, btn) => {
                     const T = tauri();
                     if (!T) { GS.toast && GS.toast('Desktop backend required for scanning disk packs', 'error'); return; }
+                    busy(true, btn);
                     try {
                         const res = await T.invoke('custom_assets_pick_and_import', { folder, sourceHint: hint || null });
                         if (!res) return;
                         await refresh();
-                        GS.toast && GS.toast(`Imported ${res.count} items from ${res.label}`, 'ok');
+                        GS.toast && GS.toast(doneText(res), 'ok');
                         if (typeof onChanged === 'function') onChanged();
                         redrawList();
                     } catch (err) {
                         GS.toast && GS.toast(err.message || String(err), 'error');
-                    }
+                    } finally { busy(false, btn); }
                 };
-                const runPath = async (p, hint) => {
+                const runPath = async (p, hint, btn) => {
                     const T = tauri();
+                    p = String(p || '').trim().replace(/^"|"$/g, '');   // "Copy as path" adds quotes
                     if (!T || !p) return;
+                    busy(true, btn);
                     try {
                         const res = await T.invoke('custom_assets_scan_path', { path: p, sourceHint: hint || null });
                         await refresh();
-                        GS.toast && GS.toast(`Imported ${res.count} items from ${res.label}`, 'ok');
+                        GS.toast && GS.toast(doneText(res), 'ok');
                         if (typeof onChanged === 'function') onChanged();
                         redrawList();
                     } catch (err) {
                         GS.toast && GS.toast(err.message || String(err), 'error');
-                    }
+                    } finally { busy(false, btn); }
                 };
                 const wire = () => {
                     const fBtn = root.querySelector('[data-import="folder"]');
@@ -236,9 +271,9 @@
                     const rBtn = root.querySelector('[data-rebuild-icons]');
                     const sBtn = root.querySelector('[data-scan-path]');
                     const pIn = root.querySelector('.ca-path-in');
-                    if (fBtn) fBtn.onclick = () => runImport(true, null);
-                    if (zBtn) zBtn.onclick = () => runImport(false, null);
-                    if (mBtn) mBtn.onclick = () => runImport(true, 'modelengine');
+                    if (fBtn) fBtn.onclick = () => runImport(true, null, fBtn);
+                    if (zBtn) zBtn.onclick = () => runImport(false, null, zBtn);
+                    if (mBtn) mBtn.onclick = () => runImport(true, 'modelengine', mBtn);
                     if (rBtn) rBtn.onclick = async () => {
                         const T = tauri();
                         if (!T) return;
@@ -252,9 +287,9 @@
                             GS.toast && GS.toast(err.message || String(err), 'error');
                         }
                     };
-                    if (sBtn) sBtn.onclick = () => runPath(pIn && pIn.value.trim(), null);
+                    if (sBtn) sBtn.onclick = () => runPath(pIn && pIn.value, null, sBtn);
                     root.querySelectorAll('[data-rescan]').forEach(b => {
-                        b.onclick = () => runPath(b.dataset.rescan, b.dataset.hint);
+                        b.onclick = () => runPath(b.dataset.rescan, b.dataset.hint, b);
                     });
                     root.querySelectorAll('[data-remove]').forEach(b => {
                         b.onclick = async () => {
@@ -281,6 +316,7 @@
         list,
         isCustomId,
         openManagerDialog,
+        importFolder,
         onUpdate,
         sources: () => state.sources.slice(),
         count: () => state.items.length,

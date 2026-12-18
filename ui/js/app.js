@@ -876,6 +876,9 @@ const App = {
 
             animFrameSize: Array.isArray(data.animFrameSize) ? [...data.animFrameSize] : null,
 
+            // Pixel Studio layers (pixelstudio.js), kept so the picture can be edited again
+            pixelDoc: data.pixelDoc || null,
+
             // Text specific
 
             collection_index: data.collection_index !== undefined ? data.collection_index : (type === 'nameplate' ? this.elements.filter(e => e.type === 'nameplate').length : this.elements.filter(e => e.type === 'text').length),
@@ -2159,7 +2162,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
         btnBar.addEventListener('click', () => {
 
-            document.getElementById('bar-upload').click();
+            // draw one in Pixel Studio, or bring a picture
+            if (!window.KzPixelStudio) { document.getElementById('bar-upload').click(); return; }
+            KzPixelStudio.menuAt(btnBar, [
+                { label: 'Draw a bar', hint: 'Pixel Studio, starts from a ready bar you can repaint', run: () => HudPixel.newBar() },
+                { label: 'Draw a bar track', hint: 'The dark box behind a bar (added as an Image)', run: () => HudPixel.newImage('bar_track') },
+                { label: 'Upload a bar picture…', hint: 'PNG of the full bar', run: () => document.getElementById('bar-upload').click() },
+            ]);
 
         });
 
@@ -2230,6 +2239,129 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         }, 'bar');
     });
+
+    // ── Pixel Studio (js/pixelstudio.js): draw HUD pictures and bars in the app ──
+    const pixelSafeName = (s, fallback) => String(s || '').trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '') || fallback;
+    const pixelFreeName = (base) => {
+        const used = new Set(App.elements.map(el => el.imageName || el.name));
+        let n = 1;
+        while (used.has(`${base}_${n}`)) n++;
+        return `${base}_${n}`;
+    };
+    const pixelOpen = (opts) => {
+        if (!window.KzPixelStudio) return;
+        KzPixelStudio.open(opts).catch((err) => App.showToast(`Could not open Pixel Studio: ${err.message}`, 'error'));
+    };
+    /** one picture from Pixel Studio → a new Image element; `n` staggers several so they do not stack */
+    const pixelAddImage = (r, n) => {
+        const name = pixelSafeName(r.name, pixelFreeName('pixel'));
+        const props = {
+            imageData: r.data, imageName: name, name,
+            texturePath: `textures/${App.getNamespace()}/${name}`,
+            size: [r.w, r.h], pixelDoc: r.doc || null,
+            offset: [8 * (n || 0), 8 * (n || 0)],
+        };
+        if (r.frames.length > 1) Object.assign(props, { animFrames: r.frames, animFrameSize: [r.w, r.h], animFps: r.fps });
+        return App.addElement('image', props);
+    };
+    /** one picture → a new Status Bar (cut into 16 steps) */
+    const pixelAddBar = async (r, n) => {
+        if (r.frames.length > 1) App.showToast('A bar uses the first frame only', 'info');
+        try {
+            const sliced = await sliceBarTexture(r.data, 'left');
+            return App.addElement('bar', {
+                name: pixelSafeName(r.name, 'bar'),
+                barType: 'hp',
+                barTexturePath: 'textures/hotbar/fill_hp/horizontal/16',
+                sliceDirection: 'left',
+                imageData: r.data,
+                slicedImages: sliced.slices,
+                barMaxSize: [sliced.width, sliced.height],
+                barMinSize: [Math.round(sliced.width / 16), sliced.height],
+                size: [sliced.width, sliced.height],
+                offset: [0, 12 * (n || 0)],
+                previewStep: 16,
+                pixelDoc: r.doc || null,
+            });
+        } catch (err) {
+            App.showToast(`Could not make the bar: ${err.message}`, 'error');
+            return null;
+        }
+    };
+    /** the other pictures (tabs) of the same Pixel Studio window */
+    const pixelAddExtra = (r, from) => {
+        (r.extra || []).forEach((x, i) => pixelAddImage(x, (from || 0) + i));
+        if ((r.extra || []).length) App.showToast(`Added ${r.extra.length} more picture${r.extra.length > 1 ? 's' : ''} from Pixel Studio`, 'success');
+    };
+    window.HudPixel = {
+        /** every picture of a Pixel Studio save → new Image elements (MCP live: pixel_studio "open") */
+        addResults(r) {
+            pixelAddImage(r, 0);
+            pixelAddExtra(r, 1);
+        },
+        /** a new Image element; `starter` is a Pixel Studio starter id (optional) */
+        newImage(starter) {
+            pixelOpen({
+                title: 'Pixel Studio · HUD picture', saveLabel: 'Add to HUD', name: pixelFreeName(starter === 'bar_track' ? 'bar_track' : 'pixel'),
+                starter, w: 32, h: 32,
+                onSave: (r) => {
+                    pixelAddImage(r, 0);
+                    if (!(r.extra || []).length) App.showToast(`Added ${pixelSafeName(r.name, 'pixel')} (${r.w}×${r.h})`, 'success');
+                    pixelAddExtra(r, 1);
+                },
+            });
+        },
+        /** a new Status Bar drawn from the bar starter */
+        newBar() {
+            pixelOpen({
+                title: 'Pixel Studio · Status bar', saveLabel: 'Add bar', name: pixelFreeName('bar'), starter: 'bar_fill',
+                onSave: async (r) => {
+                    // every picture of the window becomes a bar (draw HP, mana, stamina... side by side)
+                    const all = [r].concat(r.extra || []);
+                    for (const [n, x] of all.entries()) await pixelAddBar(x, n);
+                },
+            });
+        },
+        /** Properties → Edit pixels on an Image or a Status Bar */
+        async edit(id) {
+            const el = App.elements.find((x) => x.id === id);
+            if (!el || !el.imageData) return;
+            const animated = el.type === 'image' && Array.isArray(el.animFrames) && el.animFrames.length > 1;
+            let natural = animated && el.animFrameSize ? el.animFrameSize : null;
+            if (!natural) { try { const s = await loadImageSize(el.imageData); natural = [s.w, s.h]; } catch (_) { natural = el.size; } }
+            const followsPicture = el.size && el.size[0] === natural[0] && el.size[1] === natural[1];
+            const oldName = el.type === 'image' ? (el.imageName || el.name) : el.name;
+            pixelOpen({
+                title: el.type === 'bar' ? 'Pixel Studio · Status bar' : 'Pixel Studio · HUD picture',
+                saveLabel: 'Apply', name: oldName,
+                image: el.imageData, frames: animated ? el.animFrames : null, fps: el.animFps, doc: el.pixelDoc,
+                onSave: async (r) => {
+                    if (el.type === 'bar') {
+                        try {
+                            const sliced = await sliceBarTexture(r.data, el.sliceDirection || 'left');
+                            App.updateElement(id, {
+                                imageData: r.data, slicedImages: sliced.slices,
+                                barMaxSize: [sliced.width, sliced.height], size: [sliced.width, sliced.height],
+                                pixelDoc: r.doc || null,
+                            });
+                        } catch (err) { App.showToast(`Could not update the bar: ${err.message}`, 'error'); }
+                        for (const [n, x] of (r.extra || []).entries()) await pixelAddBar(x, n + 1);
+                        return;
+                    }
+                    const props = { imageData: r.data, pixelDoc: r.doc || null };
+                    const name = pixelSafeName(r.name, oldName);
+                    if (name !== oldName) Object.assign(props, { imageName: name, texturePath: `textures/${App.getNamespace()}/${name}` });
+                    if (followsPicture) props.size = [r.w, r.h];
+                    if (r.frames.length > 1) Object.assign(props, { animFrames: r.frames, animFrameSize: [r.w, r.h], animFps: r.fps });
+                    else props.animFrames = [];
+                    App.updateElement(id, props);
+                    pixelAddExtra(r, 1);
+                },
+            });
+        },
+    };
+    const btnPixel = document.getElementById('btn-add-pixel');
+    if (btnPixel) btnPixel.addEventListener('click', () => HudPixel.newImage());
 
     // Image upload handler
     document.getElementById('image-upload').addEventListener('change', (e) => {

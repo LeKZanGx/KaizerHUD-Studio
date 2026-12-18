@@ -72,9 +72,14 @@
 
     function isSlot(id) { return /^slot:/i.test(String(id || '').trim()); }
 
+    const STATIC_ITEM_PREFIXES = new Set(['minecraft', 'itemsadder', 'ia', 'nexo', 'oraxen', 'craftengine', 'ce', 'custom', 'model']);
     function isDynamic(id) {
         const s = String(id || '').trim();
-        return isSlot(s) || s.includes('{') || s.includes('%');
+        if (!s) return false;
+        const lo = s.toLowerCase();
+        if (isSlot(s) || lo.startsWith('ah:') || s.includes('{') || s.includes('%')) return true;
+        const col = lo.indexOf(':');
+        return col > 0 && !STATIC_ITEM_PREFIXES.has(lo.slice(0, col));
     }
 
     function vanillaPackPath(id) {
@@ -202,6 +207,7 @@
         const n = await ingest(entries, null, onText);
         state.source = label || (list[0] && list[0].name) || '';
         persist();
+        changed();
         return n;
     }
 
@@ -251,66 +257,131 @@
         return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); });
     }
 
-    /** Downloads a URL into an ArrayBuffer, reporting 0..1 */
-    async function fetchBuffer(url, size, onProgress) {
-        const r = await fetch(url);
-        if (!r.ok) throw new Error(`Download failed (${r.status})`);
-        if (!r.body || !r.body.getReader) return r.arrayBuffer();
-        const total = size || Number(r.headers.get('content-length')) || 0;
-        const reader = r.body.getReader();
-        const parts = []; let got = 0;
-        for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            parts.push(value); got += value.length;
-            if (onProgress && total) onProgress(got / total);
-        }
-        const out = new Uint8Array(got); let o = 0;
-        for (const p of parts) { out.set(p, o); o += p.length; }
-        return out.buffer;
+    /** A network failure as one clear sentence (offline, Mojang not reachable, …) */
+    function netError(err) {
+        if (err && err.kzNet) return err;
+        const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+        const timeout = err && (err.name === 'TimeoutError' || err.name === 'AbortError');
+        const e = new Error(offline ? 'You seem to be offline.'
+            : timeout ? 'Mojang did not answer in time.'
+            : 'Could not reach Mojang (no internet connection, or a firewall / proxy blocks piston-meta.mojang.com).');
+        e.kzNet = true;
+        return e;
     }
 
-    /**
-     * Downloads the game's client .jar from Mojang (the same files the launcher gets, ~30 MB, once)
-     * and keeps the item / block pictures and the default skins on this computer.
-     */
-    async function downloadVanilla(onProgress, version) {
-        const say = onProgress || (() => {});
-        say('Asking Mojang for the newest version…');
-        const man = await (await fetch(MANIFEST)).json();
+    /** Small JSON from Mojang (version list, version info), with a time limit */
+    async function getJson(u) {
+        let r;
+        try { r = await fetch(u, (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? { signal: AbortSignal.timeout(20000) } : undefined); }
+        catch (err) { throw netError(err); }
+        if (!r.ok) throw new Error(`Mojang answered ${r.status} — try again later.`);
+        return r.json();
+    }
+
+    /** Downloads a URL into an ArrayBuffer, reporting 0..1 */
+    async function fetchBuffer(url, size, onProgress) {
+        try {
+            const r = await fetch(url);
+            if (!r.ok) throw new Error(`Download failed (${r.status})`);
+            if (!r.body || !r.body.getReader) return await r.arrayBuffer();
+            const total = size || Number(r.headers.get('content-length')) || 0;
+            const reader = r.body.getReader();
+            const parts = []; let got = 0;
+            for (;;) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                parts.push(value); got += value.length;
+                if (onProgress && total) onProgress(got / total);
+            }
+            const out = new Uint8Array(got); let o = 0;
+            for (const p of parts) { out.set(p, o); o += p.length; }
+            return out.buffer;
+        } catch (err) {
+            throw (err instanceof TypeError || (err && err.name === 'AbortError')) ? netError(err) : err;
+        }
+    }
+
+    /** Newest release (or the given version) and the size of its client .jar: { id, url, size } */
+    let infoCache = null;
+    async function vanillaInfo(version) {
+        if (!version && infoCache) return infoCache;
+        const man = await getJson(MANIFEST);
         const id = version || man.latest.release;
         const v = man.versions.find(x => x.id === id);
         if (!v) throw new Error('Unknown Minecraft version ' + id);
-        const vj = await (await fetch(v.url)).json();
+        const vj = await getJson(v.url);
         const cl = vj.downloads && vj.downloads.client;
         if (!cl) throw new Error('No client download for ' + id);
-        const buf = await fetchBuffer(cl.url, cl.size, (f) => say(`Downloading Minecraft ${id}… ${Math.round(f * 100)}%`));
+        const info = { id, url: cl.url, size: cl.size || 0 };
+        if (!version) infoCache = info;
+        return info;
+    }
+
+    /** Size of the download for the texts ("about 41 MB"); EST_MB until Mojang told us */
+    const EST_MB = 40;
+    const mbText = (bytes) => `about ${bytes ? Math.round(bytes / 1048576) : EST_MB} MB`;
+
+    // one download at a time: the menu item, the picker and the automatic one share it
+    let running = null;
+    const sayers = new Set();
+    const listeners = new Set();
+
+    /** fn() runs after new item pictures were loaded (download, .jar / pack, clear); returns unsubscribe */
+    function onUpdate(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+    function changed() { listeners.forEach(fn => { try { fn(); } catch (e) { /* a closed window */ } }); }
+
+    /**
+     * Downloads the game's client .jar from Mojang (the same files the launcher gets, ~40 MB, once)
+     * and keeps the item / block pictures and the default skins on this computer.
+     * A second call while one runs joins it (its progress is reported to both).
+     */
+    function downloadVanilla(onProgress, version) {
+        if (onProgress) sayers.add(onProgress);
+        if (!running) {
+            const say = (t) => sayers.forEach(f => { try { f(t); } catch (e) { /* closed window */ } });
+            running = doDownload(say, version).finally(() => { running = null; sayers.clear(); });
+        }
+        return running;
+    }
+
+    async function doDownload(say, version) {
+        say('Asking Mojang for the newest version…');
+        const info = await vanillaInfo(version);
+        const id = info.id;
+        const buf = await fetchBuffer(info.url, info.size, (f) => say(`Downloading Minecraft ${id}… ${Math.round(f * 100)}%`));
         say('Reading the pictures…');
         const entries = await zipEntries(buf);
         const n = await ingest(entries, (f) => say(`Reading the pictures… ${Math.round(f * 100)}%`), say);
         state.source = 'Minecraft ' + id;
         persist();
+        changed();
         return { n, version: id };
     }
 
     /** Download with a small progress window; resolves to the number of pictures or null */
     function downloadDialog() {
         return new Promise((resolve) => {
-            GS.modal('Download Minecraft assets', `<div class="gs-hint">Gets the game's own pictures (items, blocks, the default skins) straight from Mojang — about 30 MB, once. They stay on this computer and are only used to show your menus here; nothing of them goes into your export.</div>
+            GS.modal('Download Minecraft assets', `<div class="gs-hint">Gets the game's own pictures (items, blocks, the default skins) straight from Mojang — ${mbText(infoCache && infoCache.size)}, once. They stay on this computer and are only used to show your menus here; nothing of them goes into your export.</div>
                 <div class="gsi-progress"><div class="gsi-bar"><i></i></div><div class="gsi-msg">Starting…</div></div>`, [['close', 'Close']], {
-                onOpen: async (root, done) => {
+                onOpen: (root, done) => {
                     const msg = root.querySelector('.gsi-msg'), bar = root.querySelector('.gsi-bar i');
-                    try {
-                        const r = await downloadVanilla((t) => {
-                            msg.textContent = t;
-                            const m = /(\d+)%/.exec(t); if (m) bar.style.width = m[1] + '%';
-                        });
-                        GS.toast && GS.toast(`Minecraft ${r.version}: ${r.n} item pictures ready`, 'ok');
-                        done({ button: 'ok', n: r.n });
-                    } catch (err) {
-                        msg.textContent = 'Could not download: ' + err.message + ' — check the internet connection, or load a .jar / pack instead.';
-                        bar.style.width = '0';
-                    }
+                    const go = async () => {
+                        msg.textContent = 'Starting…';
+                        try {
+                            const r = await downloadVanilla((t) => {
+                                msg.textContent = t;
+                                const m = /(\d+)%/.exec(t); if (m) bar.style.width = m[1] + '%';
+                            });
+                            if (card) closeCard();
+                            GS.toast && GS.toast(`Minecraft ${r.version}: ${r.n} item pictures ready`, 'ok');
+                            done({ button: 'ok', n: r.n });
+                        } catch (err) {
+                            msg.innerHTML = 'Could not download: ' + esc(err.message) + ' Check the internet connection and <button class="link-btn" data-retry>try again</button>, or load a .jar / pack in Choose item….';
+                            bar.style.width = '0';
+                        }
+                    };
+                    root.addEventListener('click', (e) => { if (e.target.closest('[data-retry]')) go(); });
+                    go();
                 }
             }).then(r => resolve(r && r.n ? r.n : null));
         });
@@ -372,7 +443,96 @@
         return url;
     }
 
-    function clear() { state.items = {}; state.blocks = {}; state.icons = {}; state.kinds = {}; state.texNames = { items: {}, blocks: {} }; state.source = ''; persist(); }
+    function clear() { state.items = {}; state.blocks = {}; state.icons = {}; state.kinds = {}; state.texNames = { items: {}, blocks: {} }; state.source = ''; persist(); changed(); }
+
+    /* ───────────── automatic download (first start / out of date) ─────────────
+       GUI Studio calls autoStart() once it is up. Missing or out-of-date pictures: the first time a
+       small card asks (Download / Not now / Don't ask again) and the answer is kept in localStorage
+       kz_mc_assets_auto ('yes' = later downloads run by themselves, 'no' = never ask; the menu item
+       Insert → Download Minecraft assets… still works). One try per app start (sessionStorage), so
+       a failure never loops: the card says why and has Retry; the next start tries again. */
+    const AUTO_KEY = 'kz_mc_assets_auto';
+    const TRIED_KEY = 'kz_mc_assets_tried';
+
+    function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+    function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } }
+
+    /** Minecraft version the pictures were downloaded from ('' = none, or the user's own .jar / pack) */
+    function vanillaVersion() { restore(); const m = /^Minecraft (.+)$/.exec(state.source || ''); return m ? m[1] : ''; }
+
+    /** Why the pictures should be (re)downloaded: 'missing' | 'flat' | 'stale' | '' (fine, or the user's own files) */
+    function needsAssets() {
+        restore();
+        if (!Object.keys(state.icons).length && !Object.keys(state.items).length && !Object.keys(state.blocks).length) return 'missing';
+        if (!vanillaVersion()) return '';
+        if (!Object.keys(state.icons).length) return 'flat';
+        if (GS.McRender && state.iconVer !== GS.McRender.VERSION) return 'stale';
+        return '';
+    }
+
+    let card = null;
+    function showCard(html, actions) {
+        if (!card || !document.body.contains(card)) {
+            card = document.createElement('div');
+            card.className = 'gsi-auto';
+            card.setAttribute('role', 'status');
+            document.body.appendChild(card);
+        }
+        card.innerHTML = html;
+        card.onclick = (e) => {
+            const b = e.target.closest('[data-a]');
+            if (b && actions && actions[b.dataset.a]) actions[b.dataset.a]();
+        };
+        return card;
+    }
+    function closeCard() { if (card) card.remove(); card = null; }
+
+    function autoStart() {
+        const pref = lsGet(AUTO_KEY);
+        if (pref === 'no') return;
+        try { if (sessionStorage.getItem(TRIED_KEY)) return; sessionStorage.setItem(TRIED_KEY, '1'); } catch (e) { /* ignore */ }
+        const need = needsAssets();
+        if (need) return pref === 'yes' ? autoRun(need) : askFirst(need);
+        // agreed before: a newer Minecraft release replaces the pictures quietly (no message when offline)
+        if (pref === 'yes' && vanillaVersion()) {
+            vanillaInfo().then(info => { if (info.id !== vanillaVersion() && !running) autoRun('update'); }).catch(() => {});
+        }
+    }
+
+    function askFirst(need) {
+        const what = need === 'missing'
+            ? 'Items, blocks and Player Heads are drawn with the game\'s own pictures. Download them from Mojang now?'
+            : 'Your Minecraft item pictures are from an older Studio version' + (need === 'flat' ? ' (blocks are flat)' : '') + '. Download them again to draw them right?';
+        const c = showCard(`<div class="gsi-auto-title">Minecraft assets</div>
+            <div class="gsi-auto-text">${what} <b class="gsi-auto-size">${mbText(infoCache && infoCache.size)}</b>, once — they stay on this computer.</div>
+            <div class="gsi-auto-btns"><button class="primary-btn" data-a="yes">Download</button><button class="ghost-btn" data-a="later">Not now</button><button class="ghost-btn" data-a="never">Don't ask again</button></div>`, {
+            yes: () => { lsSet(AUTO_KEY, 'yes'); autoRun(need); },
+            later: closeCard,
+            never: () => { lsSet(AUTO_KEY, 'no'); closeCard(); GS.toast && GS.toast('OK — get them any time with Insert → Download Minecraft assets…'); }
+        });
+        // the exact size once Mojang answers (offline: the estimate stays, Download then says why it failed)
+        vanillaInfo().then(info => { const s = c.querySelector('.gsi-auto-size'); if (s) s.textContent = mbText(info.size); }).catch(() => {});
+    }
+
+    function autoRun(need) {
+        const c = showCard(`<div class="gsi-auto-title">Getting Minecraft assets <button class="link-btn" data-a="hide" title="Keeps downloading in the background">Hide</button></div>
+            <div class="gsi-bar"><i></i></div><div class="gsi-msg">Starting…</div>`, { hide: closeCard });
+        const say = (t) => {
+            if (!card || card !== c) return;
+            c.querySelector('.gsi-msg').textContent = t;
+            const m = /(\d+)%/.exec(t); if (m) c.querySelector('.gsi-bar i').style.width = m[1] + '%';
+        };
+        downloadVanilla(say).then(r => {
+            if (card === c) closeCard();
+            GS.toast && GS.toast(`Minecraft ${r.version}: ${r.n} item pictures ready`, 'ok');
+        }).catch(err => {
+            showCard(`<div class="gsi-auto-title">Could not download the Minecraft assets</div>
+                <div class="gsi-auto-text">${esc(err.message)} Items show placeholders until then; Retry, or later Insert → Download Minecraft assets….</div>
+                <div class="gsi-auto-btns"><button class="primary-btn" data-a="retry">Retry</button><button class="ghost-btn" data-a="close">Close</button></div>`, {
+                retry: () => autoRun(need), close: closeCard
+            });
+        });
+    }
 
     /* ───────────── picker ───────────── */
 
@@ -424,22 +584,22 @@
         let h = '';
         if (t === 'itemsadder') {
             if (customIa.length) h += `<div class="gsi-head">ItemsAdder <em>${customIa.length}</em></div>` + customIa.map(customCell).join('');
-            else h += '<div class="gs-hint gsi-empty">No ItemsAdder items imported yet. Click <b>Plugin Packs…</b> above and select your <code>ItemsAdder/contents</code> folder or resource pack zip.</div>';
+            else h += '<div class="gs-hint gsi-empty">No ItemsAdder items imported yet. Click <b>Import plugins folder…</b> above and pick the <code>plugins</code> folder of your server.</div>';
             return h;
         }
         if (t === 'nexo') {
             if (customNexo.length) h += `<div class="gsi-head">Nexo / Oraxen <em>${customNexo.length}</em></div>` + customNexo.map(customCell).join('');
-            else h += '<div class="gs-hint gsi-empty">No Nexo / Oraxen items imported yet. Click <b>Plugin Packs…</b> above and select your <code>plugins/Nexo</code> (or Oraxen) folder.</div>';
+            else h += '<div class="gs-hint gsi-empty">No Nexo / Oraxen items imported yet. Click <b>Import plugins folder…</b> above and pick the <code>plugins</code> folder of your server.</div>';
             return h;
         }
         if (t === 'craftengine') {
             if (customCe.length) h += `<div class="gsi-head">CraftEngine <em>${customCe.length}</em></div>` + customCe.map(customCell).join('');
-            else h += '<div class="gs-hint gsi-empty">No CraftEngine items imported yet. Click <b>Plugin Packs…</b> above and select your <code>plugins/CraftEngine/resources</code> folder.</div>';
+            else h += '<div class="gs-hint gsi-empty">No CraftEngine items imported yet. Click <b>Import plugins folder…</b> above and pick the <code>plugins</code> folder of your server.</div>';
             return h;
         }
         if (t === 'models') {
             if (customModels.length) h += `<div class="gsi-head">3D Models (ModelEngine / BetterModel) <em>${customModels.length}</em></div>` + customModels.map(customCell).join('');
-            else h += '<div class="gs-hint gsi-empty">No 3D models imported yet. Click <b>Plugin Packs…</b> above and select a <code>.bbmodel</code> file or your <code>ModelEngine/blueprints</code> / <code>BetterModel/models</code> folder.</div>';
+            else h += '<div class="gs-hint gsi-empty">No 3D models imported yet. Click <b>Import plugins folder…</b> above and pick the <code>plugins</code> folder of your server, or <b>Plugin Packs…</b> for a <code>.bbmodel</code> file.</div>';
             return h;
         }
         if ((t === 'all' || t === 'worn') && slots.length) {
@@ -451,7 +611,7 @@
         if ((t === 'all' || t === 'items') && its.length) h += `<div class="gsi-head">Items <em>${its.length}</em></div>` + its.map(cell).join('');
         if ((t === 'all' || t === 'blocks') && bls.length) h += `<div class="gsi-head">Blocks <em>${bls.length}</em></div>` + bls.map(cell).join('');
         if (!cat.items.length && !cat.blocks.length && !customAll.length) {
-            h += '<div class="gs-hint gsi-empty">No item pictures yet. Press <b>Download Minecraft assets</b> (from Mojang, ~40 MB once), <b>Load from .jar / .zip…</b>, or <b>Plugin Packs…</b> for ItemsAdder / Nexo / ModelEngine / BetterModel. You can still type an id below.</div>';
+            h += '<div class="gs-hint gsi-empty">No item pictures yet. Press <b>Download Minecraft assets</b> (from Mojang, ~40 MB once), <b>Minecraft .jar / .zip…</b>, or <b>Import plugins folder…</b> for ItemsAdder / Nexo / ModelEngine / BetterModel. You can still type an id below.</div>';
         } else if (!h) h = `<div class="gs-hint gsi-empty">Nothing matches "${esc(q)}".</div>`;
         return h;
     }
@@ -483,9 +643,10 @@
                   <button class="${defaultTab === 'craftengine' ? 'active' : ''}" data-tab="craftengine">CraftEngine</button>
                   <button class="${defaultTab === 'models' ? 'active' : ''}" data-tab="models">3D Models</button>
                 </div>
-                <button class="primary-btn" data-load="mojang">Download Minecraft assets</button>
-                <button class="ghost-btn" data-load="file">Load from .jar / .zip…</button>
-                <button class="ghost-btn" data-load="dir">From pack folder…</button>
+                <button class="primary-btn" data-load="plugins" data-for="plugin">Import plugins folder…</button>
+                <button class="primary-btn" data-load="mojang" data-for="vanilla">Download Minecraft assets</button>
+                <button class="ghost-btn" data-load="file" data-for="vanilla">Minecraft .jar / .zip…</button>
+                <button class="ghost-btn" data-load="dir" data-for="vanilla">Minecraft pack folder…</button>
                 <button class="ghost-btn" data-load="custom">Plugin Packs…</button>
               </div>
               <div class="gs-hint gsi-src">${esc(srcText())}</div>
@@ -497,17 +658,27 @@
             onOpen: (root, done) => {
                 const search = root.querySelector('.gsi-search'), grid = root.querySelector('.gsi-grid');
                 let tab = defaultTab;
+                let unsubItems = null;
+                // plugin tabs: import from the server; the other tabs: Minecraft's own pictures
+                const showButtons = () => {
+                    const plugin = ['itemsadder', 'nexo', 'craftengine', 'models'].includes(tab);
+                    root.querySelectorAll('[data-load][data-for]').forEach(b => { b.style.display = (b.dataset.for === 'plugin') === plugin || (tab === 'all' && b.dataset.for === 'plugin') ? '' : 'none'; });
+                };
+                showButtons();
                 const refresh = () => {
-                    if (!document.body.contains(root)) return;
+                    if (!document.body.contains(root)) { if (unsubItems) unsubItems(); return; }
                     grid.innerHTML = gridHtml(search.value, tab);
                     root.querySelector('.gsi-src').textContent = srcText();
                 };
+                // pictures that arrive while the picker is open (automatic download) show at once
+                unsubItems = onUpdate(refresh);
                 const unsub = GS.CustomAssets ? GS.CustomAssets.onUpdate(refresh) : null;
                 if (GS.CustomAssets) GS.CustomAssets.ensureLoaded().then(refresh);
                 root.querySelector('.gsi-tabs').addEventListener('click', (e) => {
                     const b = e.target.closest('[data-tab]');
                     if (!b) return;
                     tab = b.dataset.tab;
+                    showButtons();
                     root.querySelectorAll('.gsi-tabs [data-tab]').forEach(x => x.classList.toggle('active', x === b));
                     refresh();
                     grid.scrollTop = 0;
@@ -524,13 +695,20 @@
                         const n = await loadFiles(input.files, label, (t) => { src.textContent = t; });
                         GS.toast && GS.toast(`Loaded ${n} item pictures`, 'ok');
                         refresh();
-                    } catch (err) { GS.toast && GS.toast(err.message, 'error'); }
+                    } catch (err) {
+                        root.querySelector('.gsi-src').textContent = srcText();
+                        // a plugin's folder was picked here by mistake
+                        const plugin = Array.from(input.files).some(f => /\.(ya?ml|bbmodel)$/i.test(f.name));
+                        GS.toast && GS.toast(plugin ? 'That is a plugin folder. Use "Import plugins folder…" for ItemsAdder, Nexo, CraftEngine and 3D models' : err.message, 'error');
+                        if (plugin) root.querySelector('.gsi-tabs [data-tab="craftengine"]').click();
+                    }
                 };
                 const fi = root.querySelector('.gsi-file'), di = root.querySelector('.gsi-dir');
                 fi.addEventListener('change', () => load(fi, fi.files[0] && fi.files[0].name));
                 di.addEventListener('change', () => load(di, di.files[0] && String(di.files[0].webkitRelativePath).split('/')[0]));
                 root.querySelector('[data-load="file"]').addEventListener('click', () => { fi.value = ''; fi.click(); });
                 root.querySelector('[data-load="dir"]').addEventListener('click', () => { di.value = ''; di.click(); });
+                root.querySelector('[data-load="plugins"]').addEventListener('click', (e) => { if (GS.CustomAssets) GS.CustomAssets.importFolder(e.currentTarget); });
                 root.querySelector('[data-load="custom"]').addEventListener('click', () => {
                     if (GS.CustomAssets) GS.CustomAssets.openManagerDialog(refresh);
                 });
@@ -538,9 +716,10 @@
                     const src = root.querySelector('.gsi-src');
                     try {
                         const r = await downloadVanilla((t) => { src.textContent = t; });
+                        if (card) closeCard();
                         GS.toast && GS.toast(`Minecraft ${r.version}: ${r.n} item pictures ready`, 'ok');
                         refresh();
-                    } catch (err) { src.textContent = 'Could not download: ' + err.message; }
+                    } catch (err) { src.textContent = 'Could not download: ' + err.message + ' Press Download Minecraft assets to try again.'; }
                 });
                 search.focus();
             }
@@ -552,5 +731,5 @@
         });
     }
 
-    GS.Items = { SLOTS, BEDROCK_NAMES, catalog, url, bedrockTexture, customBedrockPath, vanillaPackPath, vanillaName, isSlot, isDynamic, count, loadFiles, clear, pick, zipEntries, downloadVanilla, downloadDialog, skinArt, skinImage, drawPlayer, source: () => (restore(), state.source) };
+    GS.Items = { SLOTS, BEDROCK_NAMES, catalog, url, bedrockTexture, customBedrockPath, vanillaPackPath, vanillaName, isSlot, isDynamic, count, loadFiles, clear, pick, zipEntries, downloadVanilla, downloadDialog, autoStart, needsAssets, onUpdate, skinArt, skinImage, drawPlayer, source: () => (restore(), state.source) };
 })();

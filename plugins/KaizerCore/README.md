@@ -1,6 +1,6 @@
 # KaizerCore
 
-The all-in-one server plugin for **KaizerHUD Studio** (Paper / Purpur / Folia `1.21.x–26.x`, Java 21+): GUI Studio menus, **RPG Dialogues (Dialogue Studio)**, Bedrock HUD, Java & Bedrock Minimap / World Map, **BedrockHex RGB**, **Universal Display & FancyHolograms Bridge (`ITEM_DISPLAY`, `BLOCK_DISPLAY`, `TEXT_DISPLAY`)**, **Native 1-Entity ModelEngine 4**, **Custom 2D/3D Elytra Sync**, **Built-in MoreRows**, and **Thrown Trident Fix**.
+The all-in-one server plugin for **KaizerHUD Studio** (Paper / Purpur / Folia `1.21.x–26.x`, Java 21+): **Real Mouse Java Dialogs (1.21.6+) & Bedrock Dynamic HUD menus**, **Live Kaizer Market (`/market`, zAuctionHouse v4)**, **Custom & Vanilla 3D Icon Fonts (`CustomIconIndex`)**, **RPG Dialogues (Dialogue Studio)**, Bedrock HUD, Java & Bedrock Minimap / World Map, **BedrockHex RGB**, **Universal Display & FancyHolograms Bridge (`ITEM_DISPLAY`, `BLOCK_DISPLAY`, `TEXT_DISPLAY`)**, **Native 1-Entity ModelEngine 4**, **Custom 2D/3D Elytra Sync**, **Built-in MoreRows**, and **Thrown Trident Fix**. *(Upcoming in v1.2.2: Drop-in Addon System + optional Skript bridge — see [ADDONS_AND_SKRIPT.md](../../docs/ADDONS_AND_SKRIPT.md).)*
 
 ## Install
 1. **Required:** Paper / Purpur / Folia `1.21.x–26.x` (Java 21+).
@@ -15,9 +15,11 @@ The all-in-one server plugin for **KaizerHUD Studio** (Paper / Purpur / Folia `1
 | `plugins/KaizerCore/gui/<namespace>/studio.yml` + `menus/*.yml` (one folder per GUI set; older `gui/studio.yml` + `gui/menus/` still read) | GUI Studio |
 | `plugins/KaizerCore/dialogues/<id>.yml` | Dialogue Studio ([guide](../../docs/DIALOGUE_STUDIO.md)) |
 | `plugins/KaizerCore/bedrockhex.json` | J2B Pack Converter (BedrockHex V2 manifest) |
+| `plugins/KaizerCore/addons/*.jar` *(v1.2.2+)* | Third-party / custom KaizerCore Addons ([guide](../../docs/ADDONS_AND_SKRIPT.md)) |
 
 ## Commands
-- `/kcore open <menu> [player]`, `close`, `list`, `reload`, `fov`, `speed`, `link` · `unlink` · `live` (KaizerLive Sync) — `/kui` works too
+- `/kcore open <menu> [player]`, `close`, `list`, `reload`, `fov`, `speed`, `mousetest [small|medium|large]`, `link` · `unlink` · `live` (KaizerLive Sync) — `/kui` works too
+- `/kcore addons <list|info <id>|reload [id]>` *(v1.2.2+)* — manage Addon JARs and check Skript hook status
 - `/kcore hud [toggle|reload|status]` — same as `/kzbos`
 - `/kcore minimap [on|off|status]`
 - `/kcore dlg start <id> [page] [player]` · `stop [player]` · `list` · `reload` — RPG dialogues from Dialogue Studio

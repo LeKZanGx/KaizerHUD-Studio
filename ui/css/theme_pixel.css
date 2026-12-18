@@ -1,0 +1,358 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   Pixel theme — the app dressed like Minecraft Bedrock's OreUI.
+
+   On by default; View > Pixel Theme switches between Pixel and Default (js/theme_pixel.js toggles
+   html.kz-pixel). Every rule starts with html.kz-pixel, so with the class off
+   nothing changes. Deleting this file and the theme_pixel.js tags removes it.
+
+   System
+   - Colour: OreUI slate. Green is kept for the one main action of a bar or
+     window (Export, Create…) and for thin "you are here" marks. A selected
+     option in a switch is a light key, like OreUI toggles.
+   - Type: the pixel font for headings and for the labels of buttons, tabs and
+     switches; normal UI text for everything you read or type (labels, hints,
+     fields, lists). The pixel sizes come from theme_pixel.js so each font pixel
+     is a whole number of screen pixels (sharp, never blurred).
+   - Controls: 28 px buttons with a 3 px bottom edge; 22 px switches and tabs;
+     2 px outlines; square corners.
+   - The design canvases (HUD, menu, dialogue, template previews) are never
+     restyled, so they still show exactly what the game shows.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* KzPixel.ttf is Minecraftia with every glyph moved onto a normal baseline
+   (tools/fonts/shift_pixel_font.mjs): ascent 1em, capitals 0.875em, descent
+   0.125em, the Minecraft 8 px grid. With line-height 1.125 a line is 9 font
+   pixels: 1 above the capitals, 7 of capitals, 1 of descender, so labels sit
+   centred, and symbols the font lacks (− ✕ ▾ ✓ ★…) come from the fallback font
+   on the same baseline. The canvases keep their own "Minecraftia". */
+@font-face {
+    font-family: "KzPixel";
+    src: url("../fonts/KzPixel.ttf") format("truetype");
+}
+
+html.kz-pixel {
+    --ore-deep: #1e1e1f;
+    --ore-bar: #262728;
+    --ore-panel: #313233;
+    --ore-raised: #48494a;
+    --ore-hover: #58595b;
+    --ore-sep: #3c3d3f;
+    --ore-key: #d0d1d4;
+    --ore-key-hi: #e6e8eb;
+    --ore-key-edge: #8c8d90;
+    --ore-green: #3c8527;
+    --ore-green-hi: #4c9e33;
+    --ore-green-edge: #1d4d13;
+    --ore-red: #c33636;
+    --ore-red-edge: #7a1f1f;
+    --ore-text: #ffffff;
+    --ore-dim: #c2c3c6;
+    --ore-faint: #8c8d90;
+
+    --kz-px-sm: 8px;   /* replaced by theme_pixel.js */
+    --kz-px-lg: 16px;
+    --kz-pixel: "KzPixel", "Segoe UI", system-ui, sans-serif;
+
+    /* the app's own variables, mapped onto the palette */
+    --s-0: var(--ore-deep);
+    --s-1: var(--ore-bar);
+    --s-2: #2b2c2d;
+    --s-3: var(--ore-panel);
+    --s-4: var(--ore-raised);
+    --s-5: var(--ore-hover);
+    --line: var(--ore-deep);
+    --line-soft: var(--ore-sep);
+    --ink: var(--ore-text);
+    --ink-dim: var(--ore-dim);
+    --ink-faint: var(--ore-faint);
+    --blue: var(--ore-green);
+    --blue-hi: var(--ore-green-hi);
+    --blue-soft: rgba(76, 158, 51, 0.22);
+    --blue-line: var(--ore-green-hi);
+    --bg-input: var(--ore-deep);
+    --radius-sm: 0;
+    --radius-md: 0;
+    --radius-lg: 0;
+}
+
+/* ───────────── shared recipes ─────────────
+   pixel label: the pixel font at the small crisp size, no smoothing. */
+html.kz-pixel :is(
+    .menu-trigger, .ws-switch button, .view-switch button, .gs-seg button, .dlg-flow-switch button,
+    .gs-prop-tab, .gs-tpl-tabs button, .hf2-seg button,
+    .primary-btn, .ghost-btn, .btn, .j2b-btn, .dlg-play-btn, .kz-tour-btn, .icon-btn.with-label, .tb-mcp-pill,
+    .dlg-rich-btn, .dlg-chip, .hf2-pill, .hf2-q, .hf-chip, .gs-page-pill,
+    .dock-tab, .doc-tab, .kz-doc-tab, .j2b-tabs .doc-tab
+) {
+    font-family: var(--kz-pixel);
+    font-size: var(--kz-px-sm) !important;
+    font-weight: normal !important;
+    letter-spacing: 0 !important;
+    line-height: 1.125;
+    -webkit-font-smoothing: none;
+}
+/* pixel heading */
+html.kz-pixel :is(
+    .kz-window-head, .gs-window-head, .dlg-window-head, .j2b-modal-head h3, .j2b-modal-head,
+    .j2b-empty-title, .kz-tour-title, .gs-prop-title, .dlg-prop-title
+) {
+    font-family: var(--kz-pixel);
+    font-size: var(--kz-px-lg) !important;
+    font-weight: normal !important;
+    letter-spacing: 0 !important;
+    line-height: 1.125;
+    -webkit-font-smoothing: none;
+}
+/* Section headings inside panels: pixel at the small size, light grey. */
+html.kz-pixel :is(.prop-group-title, .gs-sec-head, .dlg-sec-head, .dlg-sub-label, .gs-tpl-left .gs-sec-head) {
+    font-family: var(--kz-pixel);
+    font-size: var(--kz-px-sm) !important;
+    font-weight: normal !important;
+    letter-spacing: 0 !important;
+    text-transform: none !important;
+    line-height: 1.125;
+    color: var(--ore-dim) !important;
+    -webkit-font-smoothing: none;
+}
+
+/* Square corners for the app itself; the design canvases keep theirs. */
+html.kz-pixel *:not(:is(#preview-screen, .gs-screen, .dlg-world, .gs-tpl-stage, .hf2-grid, .gs-el) *),
+html.kz-pixel *:not(:is(#preview-screen, .gs-screen, .dlg-world, .gs-tpl-stage, .hf2-grid, .gs-el) *)::before,
+html.kz-pixel *:not(:is(#preview-screen, .gs-screen, .dlg-world, .gs-tpl-stage, .hf2-grid, .gs-el) *)::after { border-radius: 0 !important; }
+
+/* ───────────── buttons ─────────────
+   Key (secondary): light face, dark label. Main (primary): green. Both have a
+   2 px outline and a 3 px darker bottom edge; pressing drops the face 2 px. */
+html.kz-pixel :is(.ghost-btn, .btn, .j2b-btn, .dlg-play-btn, .kz-tour-btn:not(.primary):not(.link)) {
+    background: var(--ore-key);
+    color: var(--ore-deep);
+    border: 2px solid var(--ore-deep);
+    box-shadow: inset 0 -3px 0 var(--ore-key-edge);
+    padding-bottom: 3px;
+    text-shadow: none;
+}
+html.kz-pixel :is(.ghost-btn, .btn, .j2b-btn, .dlg-play-btn) svg { stroke: currentColor; }
+html.kz-pixel .dlg-play-btn svg { fill: currentColor; stroke: none; }
+html.kz-pixel :is(.ghost-btn, .btn, .j2b-btn, .dlg-play-btn, .kz-tour-btn:not(.primary):not(.link)):hover {
+    background: var(--ore-key-hi);
+    border-color: var(--ore-deep);
+    color: var(--ore-deep);
+}
+
+html.kz-pixel :is(.primary-btn, .kz-tour-btn.primary) {
+    background: var(--ore-green);
+    color: #fff;
+    border: 2px solid var(--ore-deep);
+    box-shadow: inset 0 -3px 0 var(--ore-green-edge);
+    padding-bottom: 3px;
+    text-shadow: none;
+}
+html.kz-pixel :is(.primary-btn, .kz-tour-btn.primary):hover { background: var(--ore-green-hi); }
+
+html.kz-pixel :is(.ghost-btn, .btn, .j2b-btn, .dlg-play-btn, .primary-btn, .kz-tour-btn:not(.link)):active:not(:disabled) {
+    box-shadow: none;
+    padding-bottom: 0;
+    transform: translateY(2px);
+}
+html.kz-pixel :is(.primary-btn, .ghost-btn, .btn, .j2b-btn):disabled {
+    background: var(--ore-raised);
+    color: var(--ore-faint);
+    box-shadow: none;
+    opacity: 1;
+    cursor: default;
+}
+/* Stop / destructive */
+html.kz-pixel :is(.btn-danger, .ghost-btn.danger, .dlg-play-btn.active) {
+    background: var(--ore-red);
+    color: #fff;
+    box-shadow: inset 0 -3px 0 var(--ore-red-edge);
+}
+html.kz-pixel .kz-tour-btn.link { background: none; border-color: transparent; box-shadow: none; color: var(--ore-faint); }
+html.kz-pixel .kz-tour-btn.link:hover { color: #fff; }
+
+/* Short buttons (22-24 px) get a 2 px edge. */
+html.kz-pixel :is(.dlg-sm, .j2b-sm, .ghost-btn.small, .j2b-btn.small, .btn-sm, .dlg-play-btn) {
+    box-shadow: inset 0 -2px 0 var(--ore-key-edge);
+    padding-bottom: 2px;
+}
+html.kz-pixel :is(.primary-btn.dlg-sm, .primary-btn.j2b-sm) { box-shadow: inset 0 -2px 0 var(--ore-green-edge); }
+
+/* Icon buttons stay quiet: no face until hovered. */
+html.kz-pixel .icon-btn { border: 2px solid transparent; color: var(--ore-dim); }
+html.kz-pixel .icon-btn:hover { background: var(--ore-raised); border-color: var(--ore-deep); color: #fff; }
+html.kz-pixel :is(.icon-btn.active, .btn-grid-toggle.active) {
+    background: var(--ore-key) !important;
+    border-color: var(--ore-deep) !important;
+    color: var(--ore-deep) !important;
+}
+
+/* Compact keys inside panels (text formatting): small light keys. */
+html.kz-pixel .dlg-rich-btn {
+    background: var(--ore-key);
+    color: var(--ore-deep);
+    border: 2px solid var(--ore-deep);
+    box-shadow: inset 0 -2px 0 var(--ore-key-edge);
+    padding-bottom: 2px;
+}
+html.kz-pixel .dlg-rich-btn:hover { background: var(--ore-key-hi); color: var(--ore-deep); }
+html.kz-pixel .dlg-rich-btn.active { background: var(--ore-green); color: #fff; box-shadow: inset 0 -2px 0 var(--ore-green-edge); }
+
+/* Chips (filters, quick adds, page pills): dark tiles; the chosen one is a light key. */
+html.kz-pixel :is(.dlg-chip, .hf2-pill, .hf2-q, .hf-chip, .gs-page-pill) {
+    background: var(--ore-raised);
+    color: var(--ore-dim);
+    border: 2px solid var(--ore-deep);
+    box-shadow: inset 0 -2px 0 #2b2c2d;
+}
+html.kz-pixel :is(.dlg-chip, .hf2-pill, .hf2-q, .hf-chip, .gs-page-pill):hover { background: var(--ore-hover); color: #fff; }
+html.kz-pixel :is(.hf2-pill, .hf2-q, .hf-chip, .gs-page-pill):is(.active, .on) {
+    background: var(--ore-key);
+    color: var(--ore-deep);
+    box-shadow: inset 0 -2px 0 var(--ore-key-edge);
+}
+
+/* Option cards (GUI Studio page mode): the chosen card is outlined like a selected slot. */
+html.kz-pixel .gs-mode-card { background: var(--ore-deep); border: 2px solid var(--ore-deep); }
+html.kz-pixel .gs-mode-card:hover { border-color: var(--ore-hover); }
+html.kz-pixel .gs-mode-card.active { background: var(--ore-raised); border-color: var(--ore-key); }
+
+/* Title bar MCP pill */
+html.kz-pixel .tb-mcp-pill { background: var(--ore-raised); border: 2px solid #000; color: #fff; }
+
+/* ───────────── switches (segmented controls) ─────────────
+   One look everywhere: a dark well, options as flat labels, the selected one
+   a light key. */
+html.kz-pixel :is(.ws-switch, .view-switch, .gs-seg, .dlg-flow-switch, .hf2-seg) {
+    background: var(--ore-deep);
+    border: 2px solid var(--ore-deep);
+    padding: 0;
+    gap: 2px;
+    overflow: visible;
+}
+html.kz-pixel :is(.ws-switch, .view-switch, .gs-seg, .dlg-flow-switch, .hf2-seg) button {
+    background: transparent;
+    color: var(--ore-faint);
+    border: 0;
+    box-shadow: none;
+    padding: 0 9px;
+    min-height: 18px;
+}
+html.kz-pixel :is(.ws-switch, .view-switch, .gs-seg, .dlg-flow-switch, .hf2-seg) button + button { border-left: 0; }
+html.kz-pixel :is(.ws-switch, .view-switch, .gs-seg, .dlg-flow-switch, .hf2-seg) button:hover {
+    background: var(--ore-raised);
+    color: #fff;
+}
+html.kz-pixel :is(.ws-switch, .view-switch, .gs-seg, .dlg-flow-switch, .hf2-seg) button.active {
+    background: var(--ore-key);
+    color: var(--ore-deep);
+    box-shadow: inset 0 -2px 0 var(--ore-key-edge);
+}
+html.kz-pixel .dlg-flow-switch button { padding: 4px 6px 6px; }
+
+/* Tab rows (dock tabs, document tabs, property tabs): the active tab lifts to the
+   panel colour and gets a green mark underneath. */
+html.kz-pixel :is(.dock-tab, .doc-tab, .gs-prop-tab) { color: var(--ore-faint); white-space: nowrap; }
+html.kz-pixel :is(.dock-tab, .doc-tab, .gs-prop-tab):hover { color: #fff; }
+html.kz-pixel :is(.dock-tab.active, .doc-tab.active, .gs-prop-tab.active) {
+    background: var(--ore-panel) !important;
+    color: #fff !important;
+    border-bottom-color: transparent !important;
+    box-shadow: inset 0 -2px 0 var(--ore-green-hi);
+}
+html.kz-pixel :is(.dock-tab.active, .doc-tab.active)::after { display: none; }
+html.kz-pixel .gs-prop-tabs { background: var(--ore-bar); border-bottom: 2px solid var(--ore-deep); }
+/* The pixel font is wider than the UI font: tabs give back some padding so rows still fit. */
+html.kz-pixel :is(.dock-tab, .doc-tab) { padding-left: 9px; padding-right: 9px; gap: 6px; }
+html.kz-pixel .j2b-tabs .doc-tab { padding-left: 8px; padding-right: 8px; }
+html.kz-pixel .j2b-doc-tabs { min-width: 0; overflow: hidden; }
+html.kz-pixel .j2b-tabs { flex-shrink: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+html.kz-pixel .j2b-filters { flex-shrink: 0; }
+html.kz-pixel .j2b-filters #j2b-search { width: 170px; }
+html.kz-pixel .j2b-filters select { width: 120px; }
+
+/* ───────────── bars ───────────── */
+html.kz-pixel #titlebar { background: var(--ore-deep); border-bottom: 2px solid #000; }
+html.kz-pixel .menu-trigger { color: var(--ore-dim); }
+html.kz-pixel .menu.open .menu-trigger,
+html.kz-pixel .menu-trigger:hover { background: var(--ore-raised); color: #fff; }
+html.kz-pixel :is(#optionsbar, .doc-tabs) {
+    background: var(--ore-bar);
+    border-bottom: 2px solid var(--ore-deep);
+}
+html.kz-pixel .ob-sep { background: var(--ore-sep); }
+html.kz-pixel #statusbar { background: var(--ore-deep); border-top: 2px solid #000; color: var(--ore-faint); }
+
+html.kz-pixel .menu-pop {
+    background: var(--ore-panel);
+    border: 2px solid var(--ore-deep);
+    box-shadow: 0 4px 0 rgba(0, 0, 0, 0.4);
+}
+html.kz-pixel .menu-pop > :is(button, .menu-link):hover { background: var(--ore-raised); color: #fff; }
+html.kz-pixel .menu-pop > :is(button, .menu-link):hover kbd { color: var(--ore-dim); }
+html.kz-pixel .menu-sep { background: var(--ore-sep); }
+
+/* ───────────── tool strip ───────────── */
+html.kz-pixel #toolstrip { background: var(--ore-bar); border-right: 2px solid var(--ore-deep); }
+html.kz-pixel .tool { border: 2px solid transparent; color: var(--ore-dim); }
+html.kz-pixel .tool:hover { background: var(--ore-raised); border-color: var(--ore-deep); color: #fff; }
+html.kz-pixel :is(.tool.active, .tool:active) { background: var(--ore-key); border-color: var(--ore-deep); color: var(--ore-deep); }
+html.kz-pixel .tool-sep { background: var(--ore-sep); height: 2px; }
+
+/* ───────────── panels ───────────── */
+html.kz-pixel :is(.dock-panel, #dock, .gs-pages, .j2b-left-dock, .dlg-left-dock) { background: var(--ore-panel); }
+html.kz-pixel .dock-head { background: var(--ore-bar); border-bottom: 2px solid var(--ore-deep); }
+html.kz-pixel :is(.dock-splitter, .kz-resizer-v) { background: var(--ore-deep); }
+
+/* Groups are separated by a line and space, not boxed. */
+html.kz-pixel .prop-group { background: transparent; border: 0; border-bottom: 2px solid var(--ore-deep); }
+html.kz-pixel .prop-group-title { background: var(--ore-bar); border-bottom: 2px solid var(--ore-deep); }
+html.kz-pixel .dlg-section { border-bottom: 2px solid var(--ore-deep); }
+
+/* Selected rows: raised with a green mark on the left. */
+html.kz-pixel :is(.element-item.selected, .gs-layer-list > li.active, .gs-page-list > li.active, .dlg-page-item.active, .j2b-source-list > li.active) {
+    background: var(--ore-raised) !important;
+    box-shadow: inset 3px 0 0 var(--ore-green-hi);
+    color: #fff;
+}
+
+/* ───────────── fields ───────────── */
+html.kz-pixel :is(input[type="text"], input[type="number"], input[type="search"], input:not([type]), select, textarea) {
+    background: var(--ore-deep);
+    border: 2px solid var(--ore-raised);
+    color: #fff;
+    box-shadow: none;
+}
+html.kz-pixel :is(input, select, textarea):hover { border-color: var(--ore-hover); }
+html.kz-pixel :is(input, select, textarea):focus { border-color: var(--ore-key); outline: none; }
+html.kz-pixel :is(input[type="checkbox"], input[type="radio"], input[type="range"]) { accent-color: var(--ore-green); }
+html.kz-pixel [contenteditable="true"] { border-color: var(--ore-raised); }
+html.kz-pixel [contenteditable="true"]:focus { border-color: var(--ore-key) !important; outline: none; }
+
+/* ───────────── windows and dialogs ───────────── */
+html.kz-pixel :is(.kz-window, .gs-window, .dlg-window, .j2b-modal, .kz-tour-card) {
+    background: var(--ore-panel);
+    border: 2px solid var(--ore-deep);
+    box-shadow: 0 6px 0 rgba(0, 0, 0, 0.45);
+}
+html.kz-pixel :is(.kz-window-head, .gs-window-head, .dlg-window-head) {
+    background: var(--ore-raised);
+    border-bottom: 2px solid var(--ore-deep);
+    color: #fff;
+}
+html.kz-pixel :is(.kz-window-foot, .gs-window-foot, .dlg-window-foot) { background: var(--ore-bar); border-top: 2px solid var(--ore-deep); }
+html.kz-pixel :is(.kz-modal, .gs-modal, .dlg-wmodal, .j2b-modal-backdrop) { background: rgba(14, 14, 15, 0.72); }
+html.kz-pixel :is(.kz-fieldset, .gs-fieldset, .dlg-fieldset) { border: 2px solid var(--ore-deep); }
+
+/* ───────────── canvas area ───────────── */
+html.kz-pixel :is(#pasteboard, .gs-pasteboard, .dlg-pasteboard, .j2b-pasteboard) { background: var(--ore-deep); }
+
+/* ───────────── scrollbars ───────────── */
+html.kz-pixel ::-webkit-scrollbar { width: 10px; height: 10px; }
+html.kz-pixel ::-webkit-scrollbar-track { background: transparent; }
+html.kz-pixel ::-webkit-scrollbar-thumb { background: var(--ore-raised); border: 2px solid var(--ore-panel); }
+html.kz-pixel ::-webkit-scrollbar-thumb:hover { background: var(--ore-hover); }
+
+/* ───────────── guided tour ───────────── */
+html.kz-pixel .kz-tour-spot { border-color: var(--ore-key); }
+html.kz-pixel .kz-tour-do { border-left-color: var(--ore-green-hi); background: rgba(76, 158, 51, 0.16); }
+html.kz-pixel .kz-tour-progress span { background: var(--ore-green-hi); }

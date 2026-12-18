@@ -52,8 +52,9 @@ use crate::j2b::geometry::{
 use crate::j2b::mappings::{build_item_mappings, build_report_text, MappingEntryInput};
 use crate::j2b::model::{parse_animation_meta, resolve_item_model};
 use crate::j2b::pack::{
-    build_manifest, build_server_bundle_zip, inject_kaizer_display_entity_assets,
-    merge_bedrock_packs_to_file, merge_existing_bedrock_pack, shorten_pack_paths, zip_entries,
+    build_manifest, build_server_bundle_zip, deduplicate_icon_textures,
+    inject_kaizer_display_entity_assets, merge_bedrock_packs_to_file, merge_existing_bedrock_pack,
+    shorten_pack_paths, zip_entries,
 };
 use crate::j2b::parsers::{discover_all, DiscoveryOutput};
 use crate::j2b::types::{
@@ -199,6 +200,28 @@ fn is_entity_bone_item(base_item: &str, model_ref: &str, item_model: Option<&str
     base_item == "minecraft:leather_horse_armor" && (m_low.contains("modelengine") || m_low.contains("bettermodel"))
 }
 
+/// Dedicated 2D inventory icon taken from a `select(display_context)` `gui` case (see
+/// `DiscoveredItem::gui_model_ref`). Returns `(texture_ref, frame0_png)` only when that model is flat 2D.
+fn gui_icon_png(
+    vfs: &PackVfs,
+    item: &DiscoveredItem,
+    sprite_aliases: &HashMap<String, String>,
+) -> Option<(String, Vec<u8>)> {
+    let gref = item.gui_model_ref.as_deref()?;
+    let mut probe = item.clone();
+    probe.model_ref = gref.to_string();
+    probe.inline_textures.clear();
+    probe.inline_parent = None;
+    let m = resolve_item_model(vfs, &probe, sprite_aliases)?;
+    if !m.is_2d {
+        return None;
+    }
+    let ptex = m.primary_texture.clone()?;
+    let (_, bytes) = vfs.get_texture(&ptex)?;
+    let png = slice_frame0_png(bytes, vfs, &ptex).unwrap_or_else(|| bytes.to_vec());
+    Some((ptex, png))
+}
+
 fn run_scan(
     mut vfs: PackVfs,
     source_paths: Vec<String>,
@@ -250,8 +273,15 @@ fn run_scan(
         }
 
         let icon_key = item.bedrock_id.clone();
+        let gui_icon = gui_icon_png(&vfs, &item, &discovery.sprite_aliases);
+        let has_gui_icon = gui_icon.is_some();
         // Fast path for 2D thumbnails: only decode PNG if it has `.mcmeta`, otherwise base64 raw bytes directly!
-        let icon_data_url = if !is_3d {
+        let icon_data_url = if let Some((_, png)) = gui_icon {
+            Some(format!(
+                "data:image/png;base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(png)
+            ))
+        } else if !is_3d {
             primary_tex
                 .as_deref()
                 .and_then(|t| vfs.get_texture(t).map(|(_, b)| (t, b)))
@@ -303,7 +333,7 @@ fn run_scan(
             has_animation: has_anim,
             has_armor_layer,
             is_entity_bone,
-            needs_webgl_icon: is_3d && !is_entity_bone,
+            needs_webgl_icon: is_3d && !is_entity_bone && !has_gui_icon,
             icon_data_url,
             icon_key,
             predicate_count: item.predicates.len(),
@@ -555,7 +585,24 @@ fn run_conversion(
         let mut icon_data_url: Option<String> = None;
 
         // Register item icon in `item_texture.json`
-        if let Some(rendered_png) = session.rendered_icons.get(&icon_key) {
+        let gui_icon = gui_icon_png(&session.vfs, item, &session.discovery.sprite_aliases);
+        let has_gui_icon = gui_icon.is_some();
+        if let Some((gtex, gpng)) = gui_icon {
+            // Dedicated 2D inventory icon (`select(display_context=gui)`) wins over the 3D in-hand render.
+            let (tns, tpath) = split_ns(&gtex);
+            let rel = format!(
+                "textures/zitems/{}/{}",
+                sanitize_id(&tns),
+                tpath.strip_suffix(".png").unwrap_or(&tpath)
+            );
+            rp_entries.insert(format!("{}.png", rel), gpng.clone());
+            item_texture_data.insert(icon_key.clone(), json!({ "textures": rel }));
+            icon_targets.insert(icon_key.clone(), rel);
+            icon_data_url = Some(format!(
+                "data:image/png;base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(&gpng)
+            ));
+        } else if let Some(rendered_png) = session.rendered_icons.get(&icon_key) {
             let rel = format!("textures/zicons/{}", icon_key);
             rp_entries.insert(format!("{}.png", rel), rendered_png.clone());
             item_texture_data.insert(icon_key.clone(), json!({ "textures": rel }));
@@ -635,7 +682,7 @@ fn run_conversion(
                                 );
                             } else if let Some(bed_tex) = frame_paths.first() {
                                 let att = build_elytra_attachable(&ns, &item.bedrock_id, bed_tex);
-                                rp_entries.insert(ap.clone(), serde_json::to_vec_pretty(&att).map_err(|e| e.to_string())?);
+                                rp_entries.insert(ap.clone(), serde_json::to_vec(&att).map_err(|e| e.to_string())?);
                             }
                             att_path_opt = Some(ap);
                             attachables_generated += 1;
@@ -712,7 +759,7 @@ fn run_conversion(
                                     layer.dyeable && item.dyeable,
                                 );
                                 let ap = format!("attachables/{}.attachable.json", item.bedrock_id);
-                                rp_entries.insert(ap.clone(), serde_json::to_vec_pretty(&att).map_err(|e| e.to_string())?);
+                                rp_entries.insert(ap.clone(), serde_json::to_vec(&att).map_err(|e| e.to_string())?);
                                 att_path_opt = Some(ap);
                                 attachables_generated += 1;
                                 armor_attachables += 1;
@@ -1146,7 +1193,10 @@ fn run_conversion(
             has_animation,
             has_armor_layer,
             is_entity_bone,
-            needs_webgl_icon: is_3d && !is_entity_bone && !session.rendered_icons.contains_key(&icon_key),
+            needs_webgl_icon: is_3d
+                && !is_entity_bone
+                && !has_gui_icon
+                && !session.rendered_icons.contains_key(&icon_key),
             icon_data_url,
             icon_key,
             predicate_count: item.predicates.len(),
@@ -1214,7 +1264,7 @@ fn run_conversion(
         if let Some(ui_common) = build_elytra_slot_ui_json(&elytra_entries) {
             rp_entries.insert(
                 "ui/ui_common.json".into(),
-                serde_json::to_vec_pretty(&ui_common).map_err(|e| e.to_string())?,
+                serde_json::to_vec(&ui_common).map_err(|e| e.to_string())?,
             );
         }
         let max_id = elytra_entries.iter().map(|e| e.id).max().unwrap_or(0);
@@ -1241,7 +1291,7 @@ fn run_conversion(
         });
         rp_entries.insert(
             "kaizer_elytras.json".into(),
-            serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?,
+            serde_json::to_vec(&manifest).map_err(|e| e.to_string())?,
         );
     }
 
@@ -1267,7 +1317,7 @@ fn run_conversion(
             if !cb.flipbooks.is_empty() {
                 rp_entries.insert(
                     "textures/flipbook_textures.json".into(),
-                    serde_json::to_vec_pretty(&Value::Array(cb.flipbooks)).map_err(|e| e.to_string())?,
+                    serde_json::to_vec(&Value::Array(cb.flipbooks)).map_err(|e| e.to_string())?,
                 );
             }
         }
@@ -1306,7 +1356,7 @@ fn run_conversion(
         let (chest_json, gui_textures) = build_chest_screen_json(&session.chest_guis);
         rp_entries.insert(
             "ui/chest_screen.json".into(),
-            serde_json::to_vec_pretty(&chest_json).map_err(|e| e.to_string())?,
+            serde_json::to_vec(&chest_json).map_err(|e| e.to_string())?,
         );
         for (tpath, tbytes) in gui_textures {
             rp_entries.insert(tpath, tbytes);
@@ -1367,7 +1417,7 @@ fn run_conversion(
         if cs.event_count > 0 {
             rp_entries.insert(
                 "sounds/sound_definitions.json".into(),
-                serde_json::to_vec_pretty(&cs.sound_definitions).map_err(|e| e.to_string())?,
+                serde_json::to_vec(&cs.sound_definitions).map_err(|e| e.to_string())?,
             );
             for (p, b) in cs.ogg_files {
                 rp_entries.insert(p, b);
@@ -1382,11 +1432,11 @@ fn run_conversion(
     // 11. Manifest, item_texture.json, terrain_texture.json, texts/en_US.lang
     rp_entries.insert(
         "manifest.json".into(),
-        serde_json::to_vec_pretty(&build_manifest(&opts.pack_name, &ns)).map_err(|e| e.to_string())?,
+        serde_json::to_vec(&build_manifest(&opts.pack_name, &ns)).map_err(|e| e.to_string())?,
     );
     rp_entries.insert(
         "textures/item_texture.json".into(),
-        serde_json::to_vec_pretty(&json!({
+        serde_json::to_vec(&json!({
             "resource_pack_name": opts.pack_name,
             "texture_name": "atlas.items",
             "texture_data": Value::Object(item_texture_data)
@@ -1396,7 +1446,7 @@ fn run_conversion(
     if !terrain_data.is_empty() {
         rp_entries.insert(
             "textures/terrain_texture.json".into(),
-            serde_json::to_vec_pretty(&json!({
+            serde_json::to_vec(&json!({
                 "resource_pack_name": opts.pack_name,
                 "texture_name": "atlas.terrain",
                 "padding": 8,
@@ -1408,7 +1458,7 @@ fn run_conversion(
     }
     rp_entries.insert(
         "texts/languages.json".into(),
-        serde_json::to_vec_pretty(&json!(["en_US"])).map_err(|e| e.to_string())?,
+        serde_json::to_vec(&json!(["en_US"])).map_err(|e| e.to_string())?,
     );
     rp_entries.insert("texts/en_US.lang".into(), lang_lines.join("\n").into_bytes());
 
@@ -1434,6 +1484,7 @@ fn run_conversion(
             });
         }
     }
+    deduplicate_icon_textures(&mut rp_entries);
     if opts.shorten_paths {
         shorten_pack_paths(&mut rp_entries);
     }
@@ -2075,7 +2126,14 @@ pub fn j2b_submit_icons(
             .split_once(',')
             .map(|(_, b)| b)
             .unwrap_or(&data_url);
-        if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(b64.trim()) {
+        if let Ok(raw_bytes) = base64::engine::general_purpose::STANDARD.decode(b64.trim()) {
+            let bytes = match image::load_from_memory(&raw_bytes)
+                .ok()
+                .and_then(|d| encode_rgba_png(&d.to_rgba8()))
+            {
+                Some(compact) if compact.len() < raw_bytes.len() => compact,
+                _ => raw_bytes,
+            };
             if let Some(ref mut built) = session.built {
                 if let Some(rel) = built.icon_targets.get(&icon_key) {
                     built.rp_entries.insert(format!("{}.png", rel), bytes.clone());
@@ -2239,7 +2297,7 @@ pub fn j2b_tweak_item(
                                 }
                             }
                         }
-                        if let Ok(bytes) = serde_json::to_vec_pretty(&att_val) {
+                        if let Ok(bytes) = serde_json::to_vec(&att_val) {
                             built.rp_entries.insert(att_path, bytes);
                         }
                     }
@@ -2485,7 +2543,7 @@ pub fn j2b_save_chest_guis(
             } else {
                 built.rp_entries.insert(
                     "ui/chest_screen.json".into(),
-                    serde_json::to_vec_pretty(&cj).map_err(|e| e.to_string())?,
+                    serde_json::to_vec(&cj).map_err(|e| e.to_string())?,
                 );
                 for (tp, tb) in gtex {
                     built.rp_entries.insert(tp, tb);
@@ -2530,7 +2588,7 @@ fn add_glyph_remap_to_tooltip_manifest(rp: &mut IndexMap<String, Vec<u8>>, glyph
         .map(|(from, to)| json!({ "from": from, "to": to }))
         .collect();
     manifest["remap"] = Value::Array(remap);
-    if let Ok(b) = serde_json::to_vec_pretty(&manifest) {
+    if let Ok(b) = serde_json::to_vec(&manifest) {
         rp.insert(tooltip::MANIFEST_PATH.into(), b);
     }
 }
@@ -2737,7 +2795,9 @@ pub async fn j2b_export_zip(
         let Some(ref built) = session.built else {
             return Err("Run Convert before exporting".into());
         };
-        let mcpack = zip_entries(&built.rp_entries, true)?;
+        let mut rp_for_zip = built.rp_entries.clone();
+        deduplicate_icon_textures(&mut rp_for_zip);
+        let mcpack = zip_entries(&rp_for_zip, true)?;
         let bundle = build_server_bundle_zip(
             &built.opts,
             &mcpack,
@@ -2999,6 +3059,50 @@ mod tests {
         let cube = &model_bone["cubes"][0];
         assert_eq!(cube["rotation"], json!([0.0, -45.0, 0.0]));
         assert_eq!(cube["uv"]["north"]["uv_rotation"], 90);
+    }
+
+    /// 26.x models (Nexo writes every pack this way) give the element angle per axis
+    /// (`"x": 22.5`) instead of `axis` + `angle`; before this the rotation was dropped and
+    /// rotated parts came out flat ("exploded" bows and staffs).
+    #[test]
+    fn per_axis_element_rotation_is_read_like_axis_angle() {
+        use super::model::parse_element_rotation;
+        let classic = parse_element_rotation(&json!({ "origin": [8, 8, 8], "axis": "z", "angle": -22.5 })).unwrap();
+        let per_axis = parse_element_rotation(&json!({ "origin": [8, 8, 8], "x": 0, "y": 0, "z": -22.5 })).unwrap();
+        assert_eq!((classic.axis, classic.angle), (per_axis.axis, per_axis.angle));
+        assert_eq!(per_axis.origin, [8.0, 8.0, 8.0]);
+        assert!(parse_element_rotation(&json!({ "origin": [8, 8, 8], "x": 0, "y": 0, "z": 0 })).is_none());
+
+        let item_def = json!({ "model": { "type": "minecraft:model", "model": "myns:item/staff" } });
+        let model = json!({
+            "textures": { "0": "myns:item/staff" },
+            "elements": [
+                { "from": [7, 0, 7], "to": [9, 16, 9], "rotation": { "origin": [8, 8, 8], "x": 22.5, "y": 0, "z": 0 },
+                  "faces": { "north": { "uv": [0, 0, 2, 16], "texture": "#0" } } },
+                { "from": [7, 0, 7], "to": [9, 16, 9], "rotation": { "origin": [8, 8, 8], "x": 0, "y": -45, "z": 0 },
+                  "faces": { "north": { "uv": [0, 0, 2, 16], "texture": "#0" } } },
+                { "from": [7, 0, 7], "to": [9, 16, 9], "rotation": { "origin": [8, 8, 8], "x": 0, "y": 0, "z": 45 },
+                  "faces": { "north": { "uv": [0, 0, 2, 16], "texture": "#0" } } }
+            ]
+        });
+        let vfs = PackVfs::from_entries(
+            "PerAxis",
+            vec![
+                ("pack.mcmeta".into(), b"{}".to_vec()),
+                ("assets/myns/items/staff.json".into(), serde_json::to_vec(&item_def).unwrap()),
+                ("assets/myns/models/item/staff.json".into(), serde_json::to_vec(&model).unwrap()),
+                ("assets/myns/textures/item/staff.png".into(), dummy_png(16, 16, [120, 60, 200, 255])),
+            ],
+        );
+        let (mut session, _) = run_scan(vfs, vec!["memory".into()], None);
+        run_conversion(&mut session, ConvertOptions::default(), None).unwrap();
+        let built = session.built.as_ref().unwrap();
+        let geo_bytes = &built.rp_entries.iter().find(|(k, _)| k.ends_with(".geo.json")).unwrap().1;
+        let geo: Value = serde_json::from_slice(geo_bytes).unwrap();
+        let bone = geo["minecraft:geometry"][0]["bones"].as_array().unwrap().iter().find(|b| b["name"] == "kz_z").unwrap().clone();
+        let rots: Vec<Value> = bone["cubes"].as_array().unwrap().iter().map(|c| c["rotation"].clone()).collect();
+        // Same Java -> Bedrock signs as `axis` + `angle`: X and Y flip, Z keeps its sign.
+        assert_eq!(rots, vec![json!([-22.5, 0.0, 0.0]), json!([0.0, 45.0, 0.0]), json!([0.0, 0.0, 45.0])]);
     }
 
     #[test]
@@ -3533,6 +3637,15 @@ size: 54
                 assert_eq!(fp_m["kz_x"]["position"], json!([-2.25, 2.0, 0.25]));
                 assert_eq!(fp_m["kz_x"]["rotation"], json!([5.0, 0.0, 0.0]));
                 assert_eq!(fp_m["kz_x"]["scale"], json!([0.7, 0.7, 0.7]));
+
+                // Inside kaizer:item_display the hand transform is dropped (Java item displays use none)
+                let disp_id = desc["animations"]["thirdperson_display"].as_str().unwrap();
+                let disp = &anims[disp_id]["bones"];
+                assert_eq!(disp["kz_root"]["rotation"], json!([90.0, 0.0, 0.0]));
+                assert!(disp.get("kz_x").map_or(true, |b| b.get("position").is_none()));
+                let scripts = &desc["scripts"];
+                assert!(scripts["pre_animation"].to_string().contains("!v.kz_disp"));
+                assert!(scripts["animate"].to_string().contains("thirdperson_display"));
             }
         }
         assert!(saw_wings && saw_axe);
@@ -3717,6 +3830,38 @@ size: 54
     }
 
     #[test]
+    fn skips_ia_internal_helpers_and_reads_special_base() {
+        let helper = json!({ "model": { "type": "minecraft:model", "model": "_iainternal:item/humanoid_equipment_x" } });
+        let special_item = json!({
+            "model": {
+                "type": "minecraft:special",
+                "base": "myns:item/relic_base",
+                "model": { "type": "minecraft:trident" }
+            }
+        });
+        let base_model = json!({
+            "parent": "minecraft:item/generated",
+            "textures": { "layer0": "myns:item/relic" }
+        });
+        let vfs = PackVfs::from_entries(
+            "IaInternalPack",
+            vec![
+                ("assets/_iainternal/items/player_model_head.json".into(), serde_json::to_vec(&helper).unwrap()),
+                ("assets/_iainternal/items/humanoid_equipment_x.json".into(), serde_json::to_vec(&helper).unwrap()),
+                ("assets/_iainternal/models/item/humanoid_equipment_x.json".into(), serde_json::to_vec(&base_model).unwrap()),
+                ("assets/myns/items/relic.json".into(), serde_json::to_vec(&special_item).unwrap()),
+                ("assets/myns/models/item/relic_base.json".into(), serde_json::to_vec(&base_model).unwrap()),
+                ("assets/myns/textures/item/relic.png".into(), dummy_png(16, 16, [200, 80, 40, 255])),
+            ],
+        );
+        let (_, scan) = run_scan(vfs, vec!["memory".into()], None);
+        assert!(scan.items.iter().all(|it| !it.model_ref.starts_with("_iainternal:")));
+        assert!(scan.items.iter().all(|it| it.item_model.as_deref().map(|m| !m.starts_with("_iainternal:")).unwrap_or(true)));
+        let relic = scan.items.iter().find(|it| it.item_model.as_deref() == Some("myns:relic")).expect("special item");
+        assert_eq!(relic.model_ref, "myns:item/relic_base");
+    }
+
+    #[test]
     fn converts_custom_spear_and_trident_with_vanilla_style_animations() {
         let spear_item = json!({
             "model": {
@@ -3830,6 +3975,10 @@ size: 54
         assert!(trident_row.is_3d);
         assert!(trident_row.is_handheld);
         assert!(trident_row.model_ref.ends_with("coral_trident_in_hand"));
+        // 1b. The dedicated 2D `gui` case becomes the inventory icon (no WebGL render of the 3D model needed)
+        assert!(!trident_row.needs_webgl_icon);
+        assert!(!spear_row.needs_webgl_icon);
+        assert!(built.icon_targets[&trident_row.icon_key].starts_with("textures/zitems/myns/"));
 
         // 2. Geyser V2 mappings emit `minecraft:is_spear` + custom tags for Spear and skip duplicate `throwing` state for Trident
         let spear_maps = built.item_mappings["items"]["minecraft:diamond_spear"].as_array().unwrap();
@@ -4547,9 +4696,20 @@ gui:
             "parent": "minecraft:block/cross",
             "textures": { "cross": "minecraft:block/custom/flame_cane_1" }
         });
+        // ItemsAdder vanilla remap (`block/original/*`) must be skipped; Nexo `minecraft:default/*` kept.
+        let note_bs = json!({
+            "variants": {
+                "instrument=harp": { "model": "block/original/note_block" },
+                "instrument=basedrum,note=1,powered=false": { "model": "default/ruby_block" }
+            }
+        });
+        let original_model = json!({ "parent": "block/cube_all", "textures": { "all": "minecraft:block/custom/hami_melon" } });
         let vfs = PackVfs::from_entries(
             "CraftEngineBlocksPack",
             vec![
+                ("assets/minecraft/blockstates/note_block.json".into(), serde_json::to_vec(&note_bs).unwrap()),
+                ("assets/minecraft/models/block/original/note_block.json".into(), serde_json::to_vec(&original_model).unwrap()),
+                ("assets/minecraft/models/default/ruby_block.json".into(), serde_json::to_vec(&original_model).unwrap()),
                 ("assets/minecraft/blockstates/brown_mushroom_block.json".into(), serde_json::to_vec(&mushroom_bs).unwrap()),
                 ("assets/minecraft/blockstates/sugar_cane.json".into(), serde_json::to_vec(&sugar_cane_bs).unwrap()),
                 ("assets/minecraft/models/block/custom/hami_melon.json".into(), serde_json::to_vec(&hami_model).unwrap()),
@@ -4563,11 +4723,14 @@ gui:
 
         let (mut session, _scan) = run_scan(vfs, vec!["memory".into()], None);
         let summary = run_conversion(&mut session, ConvertOptions::default(), None).unwrap();
-        assert_eq!(summary.blocks_converted, 2);
+        assert_eq!(summary.blocks_converted, 3);
 
         let built = session.built.as_ref().unwrap();
         let bm = built.block_mappings.as_ref().expect("geyser_block_mappings.json emitted");
         assert_eq!(bm["format_version"], 1);
+        let note = &bm["blocks"]["minecraft:note_block"]["state_overrides"];
+        assert!(note.get("instrument=harp").is_none(), "IA block/original remap must stay vanilla");
+        assert!(note.get("instrument=basedrum,note=1,powered=false").is_some());
 
         let mushroom = &bm["blocks"]["minecraft:brown_mushroom_block"];
         assert_eq!(mushroom["only_override_states"], true);

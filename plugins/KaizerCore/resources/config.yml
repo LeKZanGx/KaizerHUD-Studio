@@ -10,6 +10,9 @@ update-check: true
 
 java:
   enabled: true
+  # Allow menus configured as "Real mouse" in GUI Studio to open in Minecraft's native Dialog window
+  # (1.21.6+, real cursor and blurred background). Set false to force every menu back to holograms.
+  real-mouse: true
   # Field of view the menu is sized for, when the player has not set their own with /kcore fov.
   # (The game does not tell the server the player's FOV.) Players are told once how to set theirs.
   default-fov: 70
@@ -53,6 +56,9 @@ java:
 
 bedrock:
   enabled: true
+  # Open eligible Real mouse menus on Bedrock via Dynamic HUD (zero-blink Bossbar visuals + unlimited transparent click layer).
+  # Normal server/plugin bossbars remain visible. Set false to revert all Bedrock menus to SimpleForm (/kcore reload).
+  dynamic-hud: true
   # Geyser on a Velocity proxy (not on this server): install KaizerProxy on the proxy next to Geyser, and
   # Floodgate on the proxy AND on this server (Geyser's standard proxy setup, needed for Bedrock menus/forms).
   # Elytras, displays, models and Live Sync Bedrock packs then go through KaizerProxy.
@@ -68,6 +74,9 @@ bedrock:
   # Auto-yields if CraftEngine Bedrock Extension or GeyserDisplayEntity is already loaded on Geyser.
   display-bridge: true
   display-debug: false
+  # Native 1-entity ModelEngine / BetterModel models for Bedrock (needs a J2B pack with kaizer_meg models).
+  # Set false to rule it out when diagnosing Bedrock disconnects (restart required).
+  model-bridge: true
   # Custom 2D, animated, and 3D Elytra bridge for Bedrock (reads kaizer_elytras.json from J2B packs
   # and syncs `kaizer:elytra` on `minecraft:player` via KaizerExtension 1.0.2+ so custom Elytras render
   # in F5, inventory preview, and other players' views while keeping 100% native Bedrock gliding).

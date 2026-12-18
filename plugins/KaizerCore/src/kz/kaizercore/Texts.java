@@ -18,6 +18,9 @@ public final class Texts {
     private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.builder()
             .character('&').hexColors().useUnusualXRepeatedCharacterHexFormat().build();
     private static final Pattern AMP_COLOR = Pattern.compile("&([0-9a-fk-orA-FK-OR])");
+    private static final Pattern BARE_HEX = Pattern.compile("(?<![&§<#])#([0-9a-fA-F]{6})");
+    private static final Pattern AMP_HEX = Pattern.compile("[&§]#([0-9a-fA-F]{6})");
+    private static final Pattern X_HEX = Pattern.compile("[&§][xX][&§]([0-9a-fA-F])[&§]([0-9a-fA-F])[&§]([0-9a-fA-F])[&§]([0-9a-fA-F])[&§]([0-9a-fA-F])[&§]([0-9a-fA-F])");
     private static final Map<String, TextColor> HEX_CACHE = new ConcurrentHashMap<>();
 
     private static volatile Boolean papi;
@@ -106,10 +109,13 @@ public final class Texts {
         return MiniText.hasTag(s) ? MiniText.toLegacy(s, MiniText.Target.BEDROCK) : s;
     }
 
-    /** &amp;-coded text to a component, with a default colour */
+    /** &amp;-coded text (including &#RRGGBB and bare #RRGGBB) to a component, with a default colour */
     public static Component component(String s, String hexColor) {
         String src = MiniText.hasTag(s) ? MiniText.toLegacy(s, MiniText.Target.JAVA) : s;
         String raw = src == null ? "" : (src.indexOf('§') >= 0 ? src.replace('§', '&') : src);
+        if (raw.indexOf('#') >= 0) {
+            raw = BARE_HEX.matcher(raw).replaceAll("&#$1");
+        }
         Component c = LEGACY.deserialize(raw);
         if (hexColor == null || hexColor.isEmpty()) return c;
         TextColor col = HEX_CACHE.get(hexColor);
@@ -123,11 +129,58 @@ public final class Texts {
 
     public static Component component(String s) { return component(s, null); }
 
-    /** &amp; codes to § codes (Bedrock forms) */
+    /** &amp; / hex codes to § codes (Bedrock forms & Dynamic HUD) */
     public static String section(String s) {
         s = bedrock(s);
-        if (s == null || s.indexOf('&') < 0) return s == null ? "" : s;
+        if (s == null || s.isEmpty()) return "";
+        if (s.indexOf('x') >= 0 || s.indexOf('X') >= 0) {
+            Matcher xm = X_HEX.matcher(s);
+            if (xm.find()) {
+                StringBuilder sb = new StringBuilder(s.length());
+                xm.reset();
+                while (xm.find()) {
+                    String hex = xm.group(1) + xm.group(2) + xm.group(3) + xm.group(4) + xm.group(5) + xm.group(6);
+                    xm.appendReplacement(sb, "§" + nearestLegacyCode(hex));
+                }
+                xm.appendTail(sb);
+                s = sb.toString();
+            }
+        }
+        if (s.indexOf('#') >= 0) {
+            s = BARE_HEX.matcher(s).replaceAll("&#$1");
+            Matcher hm = AMP_HEX.matcher(s);
+            if (hm.find()) {
+                StringBuilder sb = new StringBuilder(s.length());
+                hm.reset();
+                while (hm.find()) {
+                    hm.appendReplacement(sb, "§" + nearestLegacyCode(hm.group(1)));
+                }
+                hm.appendTail(sb);
+                s = sb.toString();
+            }
+        }
+        if (s.indexOf('&') < 0) return s;
         return AMP_COLOR.matcher(s).replaceAll("§$1");
+    }
+
+    static char nearestLegacyCode(String hex6) {
+        if (hex6 == null || hex6.length() != 6) return 'f';
+        int rgb;
+        try { rgb = Integer.parseInt(hex6, 16); }
+        catch (NumberFormatException ex) { return 'f'; }
+        int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
+        final char[] codes = {'0','1','2','3','4','5','6','7','8','9','a','b','c','d','e','f'};
+        final int[][] pal = {
+            {0,0,0},{0,0,170},{0,170,0},{0,170,170},{170,0,0},{170,0,170},{255,170,0},{170,170,170},
+            {85,85,85},{85,85,255},{85,255,85},{85,255,255},{255,85,85},{255,85,255},{255,255,85},{255,255,255}
+        };
+        int bestIdx = 15, bestDist = Integer.MAX_VALUE;
+        for (int i = 0; i < pal.length; i++) {
+            int dr = r - pal[i][0], dg = g - pal[i][1], db = b - pal[i][2];
+            int d = dr * dr + dg * dg + db * db;
+            if (d < bestDist) { bestDist = d; bestIdx = i; }
+        }
+        return codes[bestIdx];
     }
 
     /** Kept in its own class so PlaceholderAPI classes load only when it is installed */

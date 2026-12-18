@@ -393,6 +393,7 @@
         'select-all': selectAllInGroup,
         'deselect': deselect,
         'add-image': () => click('btn-add-image'),
+        'add-pixel': () => click('btn-add-pixel'),
         'add-text': () => click('btn-add-text'),
         'add-head': () => click('btn-add-player-head'),
         'add-bar': () => click('btn-add-bar'),
@@ -489,7 +490,7 @@
             if (isTyping(e) || e.altKey) return;
 
             if (e.key === 'Tab') { e.preventDefault(); run('toggle-panels'); return; }
-            const tools = { i: 'add-image', t: 'add-text', h: 'add-head', b: 'add-bar', x: 'add-xp', m: 'add-minimap', n: 'add-nameplate', g: 'grid', f: 'hud-forge' };
+            const tools = { i: 'add-image', p: 'add-pixel', t: 'add-text', h: 'add-head', b: 'add-bar', x: 'add-xp', m: 'add-minimap', n: 'add-nameplate', g: 'grid', f: 'hud-forge' };
             if (tools[k]) { e.preventDefault(); run(tools[k]); }
         });
 

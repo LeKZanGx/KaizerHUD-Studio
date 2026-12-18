@@ -73,6 +73,12 @@
         return out + (runOpen ? '</span>' : '');
     }
     /* Placeholders shown with example values on the canvas */
+    /** Is this id a ModelEngine / BetterModel 3D model (not an item)? */
+    function isModelId(id) {
+        const meta = GS.CustomAssets && GS.CustomAssets.findItem(id);
+        if (meta) return meta.kind === 'custom_model' || meta.provider === 'modelengine' || meta.provider === 'bettermodel';
+        return /^(meg|modelengine|bm|bettermodel):/i.test(String(id || '').trim());
+    }
     /** "minecraft:diamond_sword" → "Diamond Sword" */
     function itemName(id) {
         const s = String(id || '');
@@ -141,6 +147,9 @@
         previewScroll: {},
         previewSpins: {},
         platform: 'java',
+        simMonitor: '1080p',
+        simScale: 'auto',
+        showMouseFold: (() => { try { return localStorage.getItem('kz_gs_mouse_fold') !== '0'; } catch (err) { return true; } })(),
         clipboard: null,
         onChange: null,          // set by shell: marks the document dirty
 
@@ -280,10 +289,15 @@
             if (!s.includes('{')) return s;
             if (!/\{(?!bar:|countdown:)[^{}]+\}/.test(s)) return M.applyTextTokens(s);
             const vars = Object.create(null);
+            Object.assign(vars, (this.menu() && this.menu().vars) || {});
             (this.project && this.project.menus || []).forEach(mm => {
+                Object.entries(mm.vars || {}).forEach(([k, v]) => { if (!(k in vars)) vars[k] = String(v); });
                 (mm.elements || []).forEach(el => {
                     if (el.type === 'input' && el.varName && !(el.varName in vars)) {
                         vars[el.varName] = el.defaultValue == null ? '1' : String(el.defaultValue);
+                    }
+                    if (el.type === 'control' && el.varName && !(el.varName in vars)) {
+                        vars[el.varName] = GS.Controls ? GS.Controls.resolveValue(el) : String(el.defaultValue || '');
                     }
                     if (el.type === 'button' && el.toggleVar && !(el.toggleVar in vars)) {
                         const on = el.toggleDefault !== false;
@@ -371,6 +385,7 @@
             if (this.project) {
                 M.syncComponents(this.project, this.menu());
                 this.project.menus.forEach(m => M.pruneGroups(m));
+                this.redrawPanels();
             }
             if (this.onChange) this.onChange();
             this.renderAll();
@@ -837,13 +852,16 @@
 
         renderCanvas() {
             const m = this.menu();
+            const isMouse = GS.Mouse && GS.Mouse.isMouse(m);
+            const mouseJava = isMouse && this.platform !== 'bedrock';
             const screen = $('#gs-screen');
             screen.style.width = m.width + 'px';
             screen.style.height = m.height + 'px';
             screen.classList.toggle('preview', this.previewMode);
             screen.classList.toggle('bedrock', this.platform === 'bedrock');
-            screen.classList.toggle('fullscreen', !!m.fullscreen);
-            if (m.fullscreen) {
+            screen.classList.toggle('mouse-mode', mouseJava);
+            screen.classList.toggle('fullscreen', !mouseJava && !!m.fullscreen);
+            if (!mouseJava && m.fullscreen) {
                 const a = M.clamp(M.num(m.backdropAlpha, 0.6), 0, 1);
                 const [r, g, b] = (m.backdrop || '#000000').replace('#', '').match(/../g).map(x => parseInt(x, 16));
                 screen.style.setProperty('--backdrop', `rgba(${r},${g},${b},${a})`);
@@ -904,7 +922,7 @@
                     const url = (tgOn ? this.liveArt(e) : null) || this.imageUrl(normId);
                     if (url) d.style.backgroundImage = `url("${url}")`;
                     else d.classList.add('no-image');
-                    const hov = this.imageUrl(hovId);
+                    const hov = mouseJava ? null : this.imageUrl(hovId);
                     if (hov) d.style.setProperty('--hover', `url("${hov}")`);
                     else d.classList.add('no-hover');
                 }
@@ -996,6 +1014,26 @@
                     d.appendChild(ed);
                     d.title = `Input: {${e.varName || 'qty'}} (${e.inputType || 'number'})`;
                 }
+                if (e.type === 'control' && GS.Controls) {
+                    const curVal = (e.varName && e.varName in this.previewVars)
+                        ? this.previewVars[e.varName]
+                        : GS.Controls.resolveValue(e, (m.vars || {})[e.varName]);
+                    const cv = document.createElement('canvas');
+                    const dpr = 2;
+                    cv.width = Math.max(2, Math.round(e.w * dpr));
+                    cv.height = Math.max(2, Math.round(e.h * dpr));
+                    cv.style.width = '100%';
+                    cv.style.height = '100%';
+                    cv.style.display = 'block';
+                    cv.style.pointerEvents = 'none';
+                    const ctx = cv.getContext('2d');
+                    if (ctx) {
+                        ctx.scale(dpr, dpr);
+                        GS.Controls.drawControl(ctx, e, curVal, e.w, e.h);
+                    }
+                    d.appendChild(cv);
+                    d.title = `${GS.Controls.KIND_LABELS[e.controlKind] || 'Control'}: {${e.varName}} = ${curVal}`;
+                }
                 if (M.isPlayer(e)) {
                     // stand-in picture like the HUD's Player Head; Java draws the real skin,
                     // Bedrock the paper doll of the player looking at the menu (anyone else = Steve)
@@ -1022,8 +1060,50 @@
                     t.innerHTML = mcToHtml(this.resolvePreviewVars(e.text), e.color || '#ffffff');
                     d.appendChild(t);
                 }
+                if (mouseJava) {
+                    const offReason = GS.Mouse.elementOff(e, m);
+                    if (offReason) {
+                        if (this.previewMode) return;
+                        d.classList.add('gs-mouse-off');
+                        d.title = offReason + ' (Bedrock still shows it.)';
+                        const badge = document.createElement('span');
+                        badge.className = 'gs-mouse-off-badge';
+                        badge.textContent = 'Not shown in Real mouse';
+                        d.appendChild(badge);
+                    }
+                }
                 wrap.appendChild(d);
             });
+            if (this.previewMode && this.previewDropdownId && GS.Controls) {
+                const ddEl = m.elements.find(x => x.id === this.previewDropdownId && x.type === 'control' && x.controlKind === 'dropdown' && !x.hidden);
+                if (ddEl) {
+                    const lay = GS.Controls.popupLayoutOf(ddEl, m);
+                    const curVal = (ddEl.varName && ddEl.varName in this.previewVars) ? this.previewVars[ddEl.varName] : GS.Controls.resolveValue(ddEl);
+                    const pop = document.createElement('canvas');
+                    const dpr = 2;
+                    pop.width = Math.max(2, Math.round(lay.w * dpr));
+                    pop.height = Math.max(2, Math.round(lay.h * dpr));
+                    Object.assign(pop.style, {
+                        position: 'absolute', left: lay.x + 'px', top: lay.y + 'px',
+                        width: lay.w + 'px', height: lay.h + 'px', zIndex: 90, pointerEvents: 'none'
+                    });
+                    const pctx = pop.getContext('2d');
+                    if (pctx) {
+                        pctx.scale(dpr, dpr);
+                        GS.Controls.drawDropdownPopupBg(pctx, ddEl, lay);
+                        const activeIdx = lay.items.findIndex(it => it.value === curVal);
+                        if (activeIdx >= 0) {
+                            pctx.save();
+                            pctx.translate(0, activeIdx * lay.itemH);
+                            GS.Controls.drawDropdownPopupSel(pctx, ddEl, lay.items[activeIdx].value, lay.w, lay.itemH);
+                            pctx.restore();
+                        }
+                    }
+                    wrap.appendChild(pop);
+                } else {
+                    this.previewDropdownId = null;
+                }
+            }
             // selection frame + handles: a separate layer above everything, so selecting a
             // picture does not bring it in front of the other elements
             const sel = this.element();
@@ -1063,17 +1143,157 @@
                 }
                 wrap.appendChild(f);
             }
+            if (mouseJava && !this.previewMode) {
+                if (sel && (sel.type === 'button' || sel.type === 'text' || sel.type === 'input' || sel.type === 'control')) {
+                    const rows = document.createElement('div');
+                    rows.className = 'gs-mouse-rows';
+                    wrap.appendChild(rows);
+                }
+                if (sel && !sel.hidden && sel.type === 'control' && GS.Controls) {
+                    const ROW = GS.Mouse.ROW;
+                    const lines = Math.ceil(m.height / ROW);
+                    GS.Controls.zonesOf(sel).forEach(z => {
+                        let minL = lines, maxL = -1, bestL = -1, bestO = 0;
+                        for (let l = 0; l < lines; l++) {
+                            const over = Math.min(z.y + z.h, (l + 1) * ROW) - Math.max(z.y, l * ROW);
+                            if (over > bestO) { bestO = over; bestL = l; }
+                            if (over >= 5) { minL = Math.min(minL, l); maxL = Math.max(maxL, l); }
+                        }
+                        if (maxL < minL && bestL >= 0) { minL = maxL = bestL; }
+                        if (maxL >= minL) {
+                            const hit = document.createElement('div');
+                            hit.className = 'gs-mouse-hit';
+                            const hx = Math.max(0, z.x);
+                            const hw = Math.max(1, Math.min(m.width, z.x + z.w) - hx);
+                            Object.assign(hit.style, { left: hx + 'px', top: (minL * ROW) + 'px', width: hw + 'px', height: ((maxL - minL + 1) * ROW) + 'px' });
+                            hit.title = `Click zone: ${z.op}${z.val ? '=' + z.val : ''}`;
+                            wrap.appendChild(hit);
+                        }
+                    });
+                } else if (sel && !sel.hidden && (sel.type === 'button' || sel.type === 'input')) {
+                    const ROW = GS.Mouse.ROW;
+                    const lines = Math.ceil(m.height / ROW);
+                    let minL = lines, maxL = -1, bestL = -1, bestO = 0;
+                    for (let l = 0; l < lines; l++) {
+                        const over = Math.min(sel.y + sel.h, (l + 1) * ROW) - Math.max(sel.y, l * ROW);
+                        if (over > bestO) { bestO = over; bestL = l; }
+                        if (over >= 5) { minL = Math.min(minL, l); maxL = Math.max(maxL, l); }
+                    }
+                    if (maxL < minL && bestL >= 0) { minL = maxL = bestL; }
+                    if (maxL >= minL) {
+                        const hit = document.createElement('div');
+                        hit.className = 'gs-mouse-hit';
+                        const hx = Math.max(0, sel.x);
+                        const hw = Math.max(1, Math.min(m.width, sel.x + sel.w) - hx);
+                        Object.assign(hit.style, { left: hx + 'px', top: (minL * ROW) + 'px', width: hw + 'px', height: ((maxL - minL + 1) * ROW) + 'px' });
+                        hit.title = `Real click zone (rows ${minL + 1}-${maxL + 1})`;
+                        wrap.appendChild(hit);
+                    }
+                }
+                const sim = GS.Mouse.screenMetrics(this.simMonitor, this.simScale);
+                if (this.showMouseFold && m.height > sim.visibleH) {
+                    const fold = document.createElement('div');
+                    fold.className = 'gs-sim-fold';
+                    fold.style.top = sim.visibleH + 'px';
+                    fold.style.height = (m.height - sim.visibleH) + 'px';
+                    fold.innerHTML = '<span>players scroll to see this</span>';
+                    wrap.appendChild(fold);
+                }
+            }
+            const foldBtn = $('#gs-btn-fold');
+            if (foldBtn) {
+                foldBtn.style.display = mouseJava ? '' : 'none';
+                foldBtn.classList.toggle('active', !!this.showMouseFold);
+            }
+            const simBtn = $('#gs-sim-btn');
+            if (simBtn) {
+                simBtn.style.display = mouseJava ? '' : 'none';
+                if (mouseJava) {
+                    const sim = GS.Mouse.screenMetrics(this.simMonitor, this.simScale);
+                    simBtn.textContent = `${sim.monitor.label} · ${sim.auto ? `Auto (${sim.scale})` : `GUI ${sim.scale}`} ▾`;
+                }
+            }
             this.renderCursorPreview();
             this.applyZoom();
-            if (this.previewMode) this.motionAttach(); else this.motionStop();
+            if (this.previewMode && !mouseJava) this.motionAttach(); else this.motionStop();
             this.dollsSpin();
             const meta = $('#gs-doc-meta');
             const kB = GS.Export.bedrockScale(m);
             if (meta) meta.textContent = this.platform === 'bedrock'
                 ? `Bedrock form · ${kB < 1 ? `shown at ${Math.round(kB * 100)}% (${Math.round(m.width * kB)} × ${Math.round(m.height * kB)})` : `${m.width} × ${m.height}`}`
-                : `Java hologram · ${m.width} × ${m.height}`;
+                : mouseJava
+                    ? `Java real mouse · ${m.width} × ${m.height}`
+                    : `Java hologram · ${m.width} × ${m.height}`;
             const sz = $('#gs-sb-size');
             if (sz) sz.textContent = `${m.width} × ${m.height} GUI px`;
+            this.syncTools();
+        },
+
+        /** Greys out tools and Insert menu items that do not work on a Real mouse page. */
+        syncTools() {
+            const m = this.menu();
+            $$('.tool[data-cmd], .menu-pop [data-cmd]').forEach(el => {
+                const cmd = el.dataset.cmd;
+                const why = GS.Mouse ? GS.Mouse.toolOff(cmd, m) : '';
+                el.classList.toggle('is-off', !!why);
+                if (why) {
+                    el.setAttribute('aria-disabled', 'true');
+                    if (el.hasAttribute('data-tip')) {
+                        if (!el.hasAttribute('data-tip-was')) el.setAttribute('data-tip-was', el.getAttribute('data-tip') || '');
+                        el.setAttribute('data-tip', why);
+                    } else {
+                        if (!el.hasAttribute('data-title-was')) el.setAttribute('data-title-was', el.getAttribute('title') || '');
+                        el.setAttribute('title', why);
+                    }
+                } else {
+                    el.removeAttribute('aria-disabled');
+                    if (el.hasAttribute('data-tip-was')) {
+                        el.setAttribute('data-tip', el.getAttribute('data-tip-was'));
+                        el.removeAttribute('data-tip-was');
+                    }
+                    if (el.hasAttribute('data-title-was')) {
+                        const orig = el.getAttribute('data-title-was');
+                        if (orig) el.setAttribute('title', orig); else el.removeAttribute('title');
+                        el.removeAttribute('data-title-was');
+                    }
+                }
+            });
+        },
+
+        openSimPopover(anchor) {
+            const old = $('.gs-sim-pop');
+            if (old) { old.remove(); return; }
+            const pop = document.createElement('div');
+            pop.className = 'gs-sim-pop';
+            const draw = () => {
+                const sim = GS.Mouse.screenMetrics(this.simMonitor, this.simScale);
+                pop.innerHTML = `
+                    <div class="gs-sim-row"><span>Monitor</span><div class="gs-sim-seg">
+                        ${GS.Mouse.MONITORS.map(x => `<button type="button" data-sim-mon="${x.id}" class="${this.simMonitor === x.id ? 'active' : ''}">${x.label}</button>`).join('')}
+                    </div></div>
+                    <div class="gs-sim-row"><span>GUI Scale</span><div class="gs-sim-seg">
+                        ${[['auto', 'Auto'], ['2', '2'], ['3', '3'], ['4', '4']].map(([v, l]) => `<button type="button" data-sim-scale="${v}" class="${String(this.simScale) === v ? 'active' : ''}">${l}</button>`).join('')}
+                    </div></div>
+                    <div class="gs-hint">Screen: ${sim.guiW} × ${sim.guiH} GUI px · fits ${sim.visibleW} × ${sim.visibleH} without scroll</div>`;
+            };
+            draw();
+            const rc = anchor.getBoundingClientRect();
+            pop.style.top = (rc.bottom + 4) + 'px';
+            pop.style.left = Math.max(8, rc.right - 256) + 'px';
+            document.body.appendChild(pop);
+            pop.addEventListener('click', (ev) => {
+                const bm = ev.target.closest('[data-sim-mon]');
+                const bs = ev.target.closest('[data-sim-scale]');
+                if (bm) { this.simMonitor = bm.dataset.simMon; draw(); this.renderCanvas(); }
+                if (bs) { this.simScale = bs.dataset.simScale; draw(); this.renderCanvas(); }
+            });
+            const close = (ev) => {
+                if (!pop.contains(ev.target) && ev.target !== anchor) {
+                    pop.remove();
+                    document.removeEventListener('mousedown', close);
+                }
+            };
+            setTimeout(() => document.addEventListener('mousedown', close), 0);
         },
 
         /**
@@ -1083,6 +1303,9 @@
          */
         liveArt(e) {
             const g = e.gen;
+            if (this.needsRedraw(e)) {
+                try { return GS.Presets.render(Object.assign({}, g.opts, { w: e.w, h: e.h }, e.type === 'button' ? { state: 'normal', on: true } : {})).data; } catch (err) { return null; }
+            }
             if (!g || !GS.Assets || !g.opts || g.opts.look === 'pixel') return null;
             const k = Math.min(16, Math.max(1, Math.ceil(this.zoom * (window.devicePixelRatio || 1))));
             const key = `${e.id}|${k}|${JSON.stringify(g)}`;
@@ -1168,15 +1391,19 @@
         renderLayers() {
             const m = this.menu();
             const ul = $('#gs-layer-list');
-            const icon = { image: '#g-image', button: '#g-button', text: '#g-text', player_head: '#g-head', player_model: '#g-model', item: '#g-item', custom_model: '#g-cmodel', input: '#g-input', roulette: '#g-roulette', scroll_area: '#g-scroll' };
-            const row = (e, inGroup) => `
+            const icon = { image: '#g-image', button: '#g-button', text: '#g-text', player_head: '#g-head', player_model: '#g-model', item: '#g-item', custom_model: '#g-cmodel', input: '#g-input', control: '#g-sliders', roulette: '#g-roulette', scroll_area: '#g-scroll' };
+            const row = (e, inGroup) => {
+                const offWhy = GS.Mouse ? GS.Mouse.elementOff(e, m) : '';
+                return `
                 <li class="${this.isSel(e.id) ? 'active' : ''} ${e.id === this.selected && this.isMulti() ? 'main' : ''} ${e.hidden ? 'is-hidden' : ''} ${inGroup ? 'in-group' : ''}" data-id="${esc(e.id)}">
-                  <svg class="gs-layer-ico"><use href="${icon[e.type]}"/></svg>
+                  <svg class="gs-layer-ico"><use href="${icon[e.type] || '#g-map'}"/></svg>
                   <span class="gs-layer-name">${esc(e.name || e.id)}</span>
+                  ${offWhy ? `<span class="gs-layer-warn" title="${esc(offWhy)}">⚠</span>` : ''}
                   ${e.visibility && e.visibility.length ? `<span class="gs-layer-badge" title="${e.visibility.length} PAPI condition(s)">if</span>` : ''}
                   <button class="icon-btn small gs-lock ${e.locked ? 'active' : ''}" data-lock="${esc(e.id)}" title="${e.locked ? 'Unlock layer' : 'Lock layer'}"><svg><use href="#g-${e.locked ? 'lock' : 'unlock'}"/></svg></button>
                   <button class="icon-btn small gs-eye" data-eye="${esc(e.id)}" title="Show / hide"><svg><use href="#g-eye"/></svg></button>
                 </li>`;
+            };
             // a group is listed where its top member is, with all its members under it
             const groups = new Map((m.groups || []).map(g => [g.id, g]));
             const done = new Set();
@@ -1221,6 +1448,8 @@
             if (sbNs) sbNs.textContent = this.project.namespace || 'kaizerui';
             $('#gs-zoom').textContent = Math.round(this.zoom * 100) + '%';
             $('#gs-btn-grid').classList.toggle('active', this.snap);
+            const fb = $('#gs-btn-fold');
+            if (fb) fb.classList.toggle('active', !!this.showMouseFold);
             $('#gs-btn-preview').classList.toggle('active', this.previewMode);
             $$('#gs-platform [data-platform]').forEach(b => b.classList.toggle('active', b.dataset.platform === this.platform));
         },
@@ -1292,33 +1521,40 @@
             opts = opts || {};
             const type = opts.type || 'text';
             const id = 'gsf-' + key.replace(/[^a-z0-9]/gi, '_');
+            const off = opts.off ? String(opts.off) : '';
+            const offCls = off ? ' is-off' : '';
+            const offTitle = off ? ` title="${esc(off)}"` : '';
+            const dis = off ? ' disabled' : '';
+            const tag = opts.tag ? `<span class="gs-tag">${esc(opts.tag)}</span>` : '';
             if (type === 'checkbox') {
-                return `<label class="gs-check"><input type="checkbox" data-k="${key}" ${value ? 'checked' : ''}/> <span>${label}</span></label>`;
+                return `<label class="gs-check${offCls}"${offTitle}><input type="checkbox" data-k="${key}" ${value ? 'checked' : ''}${dis}/> <span>${label}${tag}</span></label>`;
             }
             if (type === 'select') {
-                return `<div class="gs-field"><label for="${id}">${label}</label><select id="${id}" data-k="${key}">${opts.options.map(o => `<option value="${esc(o[0])}" ${String(value) === String(o[0]) ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select></div>`;
+                return `<div class="gs-field${offCls}"${offTitle}><label for="${id}">${label}${tag}</label><select id="${id}" data-k="${key}"${dis}>${opts.options.map(o => `<option value="${esc(o[0])}" ${String(value) === String(o[0]) ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select></div>`;
             }
             if (type === 'textarea') {
-                const body = `<textarea id="${id}" data-k="${key}" rows="${opts.rows || 4}" spellcheck="false">${esc(value)}</textarea>`;
-                const ctrl = opts.varBtn ? `<div class="gs-varwrap">${body}<button type="button" class="ghost-btn small" data-var-field="${key}" title="Insert Variable">{ }</button></div>` : body;
-                return `<div class="gs-field wide"><label for="${id}">${label}</label>${ctrl}${opts.hint ? `<div class="gs-hint">${opts.hint}</div>` : ''}</div>`;
+                const body = `<textarea id="${id}" data-k="${key}" rows="${opts.rows || 4}" spellcheck="false"${dis}>${esc(value)}</textarea>`;
+                const ctrl = opts.varBtn ? `<div class="gs-varwrap">${body}<button type="button" class="ghost-btn small" data-var-field="${key}" title="Insert Variable"${dis}>{ }</button></div>` : body;
+                return `<div class="gs-field wide${offCls}"${offTitle}><label for="${id}">${label}${tag}</label>${ctrl}${opts.hint ? `<div class="gs-hint">${opts.hint}</div>` : ''}</div>`;
             }
             const attrs = type === 'number' ? `step="${opts.step || 1}" ${opts.min != null ? `min="${opts.min}"` : ''} ${opts.max != null ? `max="${opts.max}"` : ''}` : 'spellcheck="false"';
             const ph = opts.placeholder != null ? ` placeholder="${esc(opts.placeholder)}"` : '';
-            const inp = `<input id="${id}" type="${type === 'color' ? 'color' : type}" data-k="${key}" value="${esc(value)}" ${attrs}${ph}/>`;
-            const ctrl = opts.varBtn ? `<div class="gs-varwrap">${inp}<button type="button" class="ghost-btn small" data-var-field="${key}" title="Insert Variable">{ }</button></div>` : inp;
-            return `<div class="gs-field ${opts.wide ? 'wide' : ''}"><label for="${id}">${label}</label>${ctrl}${opts.hint ? `<div class="gs-hint">${opts.hint}</div>` : ''}</div>`;
+            const inp = `<input id="${id}" type="${type === 'color' ? 'color' : type}" data-k="${key}" value="${esc(value)}" ${attrs}${ph}${dis}/>`;
+            const ctrl = opts.varBtn ? `<div class="gs-varwrap">${inp}<button type="button" class="ghost-btn small" data-var-field="${key}" title="Insert Variable"${dis}>{ }</button></div>` : inp;
+            return `<div class="gs-field ${opts.wide ? 'wide' : ''}${offCls}"${offTitle}><label for="${id}">${label}${tag}</label>${ctrl}${opts.hint ? `<div class="gs-hint">${opts.hint}</div>` : ''}</div>`;
         },
 
-        imagePicker(label, key, imageId) {
+        imagePicker(label, key, imageId, opts) {
+            opts = opts || {};
             const url = this.imageUrl(imageId);
             const im = imageId && this.project.images[imageId];
-            return `<div class="gs-field wide"><label>${label}</label>
+            const tag = opts.tag ? `<span class="gs-tag">${esc(opts.tag)}</span>` : '';
+            return `<div class="gs-field wide"><label>${label}${tag}</label>
                 <div class="gs-imgpick">
                   <div class="gs-imgthumb" style="${url ? `background-image:url('${url}')` : ''}">${url ? '' : 'none'}</div>
                   <div class="gs-imgmeta">${im ? `${esc(im.name)}<br><em>${im.w} × ${im.h}</em>` : '<em>No picture</em>'}</div>
                   <button class="ghost-btn" data-pick="${key}">Choose…</button>
-                  ${(key === 'image' || key === 'hoverImage') && this.element() && this.element().type === 'button' ? `<button class="ghost-btn" data-gen-pick="${key}" title="Draw this picture as a shape (2D or pixel)">Shape…</button>` : ''}
+                  ${/^(image|hoverImage|offImage|offHoverImage)$/.test(key) && this.element() && this.element().type === 'button' && GS.Presets ? `<button class="ghost-btn" data-gen-pick="${key}" data-gen-tab="presets" title="Ready-made look, shape or icon for this picture">Preset…</button>` : ''}
                   ${url ? `<button class="icon-btn small danger" data-clear="${key}" title="Remove"><svg><use href="#g-close"/></svg></button>` : ''}
                 </div></div>`;
         },
@@ -1582,9 +1818,14 @@
             const ag = this.activeGroupDef();
             if (ag) { box.innerHTML = this.groupPropsHtml(ag) + (this.isMulti() ? this.multiPropsHtml() : ''); return; }
             if (this.isMulti()) { box.innerHTML = this.multiPropsHtml(); return; }
-            const hasAct = e.type === 'button' || e.type === 'input';
+            const m = this.menu();
+            const isMouse = GS.Mouse && GS.Mouse.isMouse(m);
+            const offWhy = isMouse ? GS.Mouse.elementOff(e, m) : '';
+            const hasAct = e.type === 'button' || e.type === 'input' || e.type === 'control';
             const tab = (!['general', 'actions', 'effects'].includes(this.propTab) || (this.propTab === 'actions' && !hasAct)) ? 'general' : this.propTab;
             let h = `<div class="gs-prop-title"><svg><use href="${{ image: '#g-image', button: '#g-button', text: '#g-text', player_head: '#g-head', player_model: '#g-model', item: '#g-item', custom_model: '#g-cmodel', input: '#g-input', roulette: '#g-roulette', scroll_area: '#g-scroll', map: '#g-map' }[e.type]}"/></svg>${{ image: 'Image', button: 'Button', text: 'Text', player_head: 'Player Head', player_model: 'Player Model', item: 'Item', custom_model: '3D Model', input: 'Input Box', roulette: 'Crate Roulette', scroll_area: 'Scroll / Map Area', map: 'Map' }[e.type]}</div>`;
+            if (this.isPanel(e)) h = '<div class="gs-prop-title"><svg><use href="#g-panel"/></svg>Panel</div>';
+            if (offWhy) h += `<div class="gs-mouse-warn"><b>Not shown in Real mouse (Java)</b><span>${esc(offWhy)} It stays on Bedrock.</span></div>`;
             h += `<div class="gs-prop-tabs">
                 <button type="button" class="gs-prop-tab ${tab === 'general' ? 'active' : ''}" data-prop-tab="general">General</button>
                 ${hasAct ? `<button type="button" class="gs-prop-tab ${tab === 'actions' ? 'active' : ''}" data-prop-tab="actions">Actions</button>` : ''}
@@ -1597,36 +1838,33 @@
                 h += `<div class="gs-grid4">${this.field('X', 'x', e.x, { type: 'number' })}${this.field('Y', 'y', e.y, { type: 'number' })}${this.field('W', 'w', e.w, { type: 'number', min: 1 })}${this.field('H', 'h', e.h, { type: 'number', min: 1 })}</div>`;
                 h += this.field('Lock on canvas (prevent accidental drag)', 'locked', !!e.locked, { type: 'checkbox' });
                 h += `</div>`;
-                if (e.type === 'image') {
-                    h += `<div class="gs-section">${this.imagePicker('Picture', 'image', e.image)}
-                          <button class="ghost-btn block" data-action="fit-image">Size to picture</button></div>`;
-                }
+                if (e.type === 'image' || e.type === 'button') h += this.panelPropsHtml(e);
                 if (e.type === 'button') {
-                    h += `<div class="gs-section"><div class="gs-sec-head">Look</div>
-                          ${this.imagePicker('Picture', 'image', e.image)}
-                          ${this.imagePicker('Hover picture', 'hoverImage', e.hoverImage)}
-                          <button class="ghost-btn block" data-action="fit-image">Size to picture</button></div>`;
                     h += `<div class="gs-section"><div class="gs-sec-head">Toggle Switch (ON / OFF)</div>
                           ${this.field('Toggle variable (blank = disabled)', 'toggleVar', e.toggleVar || '', { wide: true, placeholder: 'e.g. setting_tpa' })}
                           ${this.field('Sync state from PAPI (optional)', 'togglePapi', e.togglePapi || '', { wide: true, varBtn: true, placeholder: 'e.g. %essentials_tptoggle%' })}
                           ${(e.toggleVar || e.togglePapi) ? `
                           ${e.togglePapi ? this.field('ON match value (blank = true/yes/on/1)', 'toggleOnValue', e.toggleOnValue || '', { wide: true, placeholder: 'true' }) : ''}
                           ${this.field('Default ON', 'toggleDefault', e.toggleDefault !== false, { type: 'checkbox' })}
-                          ${this.imagePicker('OFF picture', 'offImage', e.offImage)}
-                          ${this.imagePicker('OFF hover picture', 'offHoverImage', e.offHoverImage)}
+                          ${this.isStyled(e) && e.gen.offPic === e.offImage ? '<div class="gs-hint">The OFF look is made for you from the style above.</div>'
+                            : this.imagePicker('OFF picture', 'offImage', e.offImage) + this.imagePicker('OFF hover picture', 'offHoverImage', e.offHoverImage, isMouse ? { tag: 'Bedrock only' } : null)}
                           ${this.field('Actions when turned ON (one per line)', 'onActions', (e.onActions || []).join('\n'), { type: 'textarea', rows: 2 })}
                           ${this.field('Actions when turned OFF (one per line)', 'offActions', (e.offActions || []).join('\n'), { type: 'textarea', rows: 2 })}` : ''}</div>`;
+                    const liveBtn = isMouse && GS.Mouse.isLiveText(e);
                     h += `<div class="gs-section"><div class="gs-sec-head">Label</div>
                           ${this.field('Text', 'label', e.label, { wide: true, varBtn: true, hint: '&amp; colour codes and {variables} work' })}
-                          <div class="gs-grid2">${this.field('Colour', 'labelColor', e.labelColor || '#ffffff', { type: 'color' })}${this.field('Size', 'labelScale', e.labelScale, { type: 'number', step: 0.25, min: 0.25 })}</div>
-                          ${this.field('Shadow', 'labelShadow', e.labelShadow !== false, { type: 'checkbox' })}</div>`;
+                          <div class="gs-grid2">${this.field('Colour', 'labelColor', e.labelColor || '#ffffff', { type: 'color' })}${this.field('Size', 'labelScale', liveBtn ? 1 : e.labelScale, { type: 'number', step: 0.25, min: 0.25, off: liveBtn ? 'Live text on Real mouse pages is always size 1.0.' : '' })}</div>
+                          ${this.field('Shadow', 'labelShadow', e.labelShadow !== false, { type: 'checkbox' })}
+                          ${isMouse ? this.field('Changes in game (set by a plugin)', 'live', !!e.live, { type: 'checkbox' }) : ''}</div>`;
                 }
                 if (e.type === 'text') {
+                    const liveTxt = isMouse && GS.Mouse.isLiveText(e);
                     h += `<div class="gs-section"><div class="gs-sec-head">Text</div>
                           ${this.field('Text', 'text', e.text, { type: 'textarea', rows: 2, varBtn: true, hint: '&amp; colour codes, {variables}, and {qty*price} math work.' })}
-                          <div class="gs-grid2">${this.field('Colour', 'color', e.color || '#ffffff', { type: 'color' })}${this.field('Size', 'scale', e.scale, { type: 'number', step: 0.25, min: 0.25 })}</div>
+                          <div class="gs-grid2">${this.field('Colour', 'color', e.color || '#ffffff', { type: 'color' })}${this.field('Size', 'scale', liveTxt ? 1 : e.scale, { type: 'number', step: 0.25, min: 0.25, off: liveTxt ? 'Live text on Real mouse pages is always size 1.0.' : '' })}</div>
                           ${this.field('Align', 'align', e.align, { type: 'select', options: [['left', 'Left'], ['center', 'Center'], ['right', 'Right']] })}
-                          ${this.field('Shadow', 'shadow', !!e.shadow, { type: 'checkbox' })}</div>`;
+                          ${this.field('Shadow', 'shadow', !!e.shadow, { type: 'checkbox' })}
+                          ${isMouse ? this.field('Changes in game (set by a plugin)', 'live', !!e.live, { type: 'checkbox' }) : ''}</div>`;
                 }
                 if (M.isPlayer(e)) {
                     h += `<div class="gs-section"><div class="gs-sec-head">Player</div>
@@ -1642,14 +1880,15 @@
                     }
                 }
                 if (e.type === 'item') {
+                    const itemOff = isMouse ? 'Items on Real mouse pages are drawn as still flat icons.' : '';
                     h += `<div class="gs-section"><div class="gs-sec-head">Item</div>
                           ${this.field('Item id (supports {var} & worn slot:)', 'item', e.item, { wide: true, hint: '<code>minecraft:diamond_sword</code> · <code>itemsadder:ns:id</code> · <code>nexo:id</code> · <code>slot:head..feet</code> · <code>{item_id}</code>' })}
                           <div class="gs-row-actions">
                             <button class="ghost-btn" data-action="pick-item"><svg><use href="#g-item"/></svg><span>Choose item…</span></button>
                             <button class="ghost-btn" data-action="open-custom-assets"><span>Plugin Packs…</span></button>
                           </div>
-                          <div class="gs-grid2">${this.field('Look (Java)', 'look', e.look || 'flat', { type: 'select', options: [['flat', 'Like inventory'], ['3d', '3D held item']] })}${this.field('Enchant glint', 'glint', !!e.glint, { type: 'checkbox' })}</div>
-                          ${this.field('Spin (Java)', 'spin', !!e.spin, { type: 'checkbox' })}</div>`;
+                          <div class="gs-grid2">${this.field('Look (Java)', 'look', e.look || 'flat', { type: 'select', options: [['flat', 'Like inventory'], ['3d', '3D held item']], off: itemOff })}${this.field('Enchant glint', 'glint', !!e.glint, { type: 'checkbox', off: itemOff })}</div>
+                          ${this.field('Spin (Java)', 'spin', !!e.spin, { type: 'checkbox', off: itemOff })}</div>`;
                 }
                 if (e.type === 'custom_model') {
                     h += `<div class="gs-section"><div class="gs-sec-head">3D Model (ModelEngine / BetterModel)</div>
@@ -1672,6 +1911,36 @@
                           ${this.field('Prompt title', 'promptTitle', e.promptTitle || '', { wide: true })}
                           <div class="gs-grid3">${this.field('Text', 'textColor', e.textColor || '#ffffff', { type: 'color' })}${this.field('Background', 'bgColor', e.bgColor || '#161b26', { type: 'color' })}${this.field('Border', 'borderColor', e.borderColor || '#52a0f0', { type: 'color' })}</div>
                           <div class="gs-grid2">${this.field('Text size', 'scale', e.scale || 1, { type: 'number', step: 0.25, min: 0.25 })}${this.field('Align', 'align', e.align || 'center', { type: 'select', options: [['left', 'Left'], ['center', 'Center'], ['right', 'Right']] })}</div></div>`;
+                }
+                if (e.type === 'control' && GS.Controls) {
+                    const ck = e.controlKind || 'slider';
+                    const stCount = GS.Controls.valuesOf(e).length;
+                    const isNum = ck === 'slider' || ck === 'stepper';
+                    const isChoice = ck === 'segmented' || ck === 'dropdown' || ck === 'picture';
+                    const isBool = ck === 'switch' || ck === 'checkbox';
+                    h += `<div class="gs-section"><div class="gs-sec-head">Inline Control (Updates in place)</div>
+                          <div class="gs-grid2">${this.field('Control type', 'controlKind', ck, { type: 'select', options: [
+                              ['slider', 'Slider (bar + arrows)'],
+                              ['stepper', 'Stepper (< N >)'],
+                              ['segmented', 'Segmented choices'],
+                              ['dropdown', 'Dropdown list'],
+                              ['switch', 'Switch (On / Off)'],
+                              ['checkbox', 'Checkbox'],
+                              ['picture', 'Item picture (follows a variable)']
+                          ] })}${this.field('Variable name', 'varName', e.varName || 'setting', { placeholder: 'setting' })}</div>
+                          ${this.field('Default value', 'defaultValue', e.defaultValue == null ? '' : e.defaultValue, { wide: true, placeholder: isBool ? 'on or off' : '' })}
+                          ${isNum ? `<div class="gs-grid3">${this.field('Min', 'min', e.min, { type: 'number', step: 1 })}${this.field('Max', 'max', e.max, { type: 'number', step: 1 })}${this.field('Step', 'step', e.step || 1, { type: 'number', step: 1, min: 0.01 })}</div>
+                          <div class="gs-grid2">${this.field('Unit (suffix)', 'unit', e.unit || '', { placeholder: '% or px' })}${ck === 'slider' ? this.field('Show arrows', 'showArrows', e.showArrows !== false, { type: 'checkbox' }) : '<div></div>'}</div>
+                          ${ck === 'slider' ? this.field('Show value beside bar', 'showValue', e.showValue !== false, { type: 'checkbox' }) : ''}` : ''}
+                          ${isChoice ? this.field(ck === 'picture' ? 'Item ids (one per line)' : 'Choices (one per line)', 'choices', (e.choices || []).join('\n'), { type: 'textarea', rows: 4, hint: ck === 'picture' ? 'Shows the item whose id is in the variable.' : 'Words and value can differ: <code>Night=midnight</code>' }) : ''}
+                          ${ck !== 'picture' ? this.field('Look', 'skin', e.skin === 'pixel' ? 'pixel' : 'smooth', { type: 'select', options: [['pixel', 'Pixel (like the game)'], ['smooth', 'Smooth (rounded)']] }) : ''}
+                          ${ck !== 'picture' ? this.field('Remember the player\'s choice', 'remember', !!e.remember, { type: 'checkbox' }) : ''}
+                          ${ck !== 'picture' && e.remember ? this.field('Do it again when they join or respawn', 'applyOnJoin', !!e.applyOnJoin, { type: 'checkbox' }) : ''}
+                          ${isBool ? `${this.field('Actions when turned ON (one per line)', 'onActions', (e.onActions || []).join('\n'), { type: 'textarea', rows: 2 })}${this.field('Actions when turned OFF (one per line)', 'offActions', (e.offActions || []).join('\n'), { type: 'textarea', rows: 2 })}` : ''}
+                          ${isBool ? `<div class="gs-grid2">${this.field('On label', 'onLabel', e.onLabel != null ? e.onLabel : 'On')}${this.field('Off label', 'offLabel', e.offLabel != null ? e.offLabel : 'Off')}</div>` : ''}
+                          <div class="gs-grid2">${this.field('Accent', 'accentColor', e.accentColor || '#58a6ff', { type: 'color' })}${this.field('Background', 'bgColor', e.bgColor || '#1b2434', { type: 'color' })}</div>
+                          <div class="gs-grid2">${this.field('Border', 'borderColor', e.borderColor || '#3b4f73', { type: 'color' })}${this.field('Text', 'textColor', e.textColor || '#eef4ff', { type: 'color' })}</div>
+                          <div class="gs-hint">${stCount} state${stCount === 1 ? '' : 's'} · Use <code>{${esc(e.varName || 'setting')}}</code> in text, tooltips or actions.</div></div>`;
                 }
                 if (e.type === 'roulette') {
                     const rws = Array.isArray(e.rewards) ? e.rewards : [];
@@ -1726,19 +1995,23 @@
                         <button class="ghost-btn small" data-action="create-link"><span>+ New page</span></button>
                         <button class="ghost-btn small" data-action="link-confirm"><span>+ Ask Confirm</span></button>
                       </div></div>`;
+                const badActs = isMouse ? GS.Mouse.badActions(e) : [];
+                if (badActs.length) {
+                    h += `<div class="gs-mouse-warn"><b>Action has no effect in Real mouse</b><span><code>${esc(badActs.join(', '))}</code> only works on Hologram pages.</span></div>`;
+                }
                 h += `<div class="gs-section"><div class="gs-sec-head">Click / Submit Actions</div>
                       ${GS.ActionBuilder ? GS.ActionBuilder.renderHtml(e, this) : this.field('Actions', 'actions', (e.actions || []).join('\n'), { type: 'textarea', rows: 4 })}
                       ${e.type === 'button' ? this.field('Close the menu after clicking', 'closeOnClick', !!e.closeOnClick, { type: 'checkbox' }) : ''}</div>`;
             } else if (tab === 'effects') {
                 const scrollAreas = e.type !== 'scroll_area' ? this.menu().elements.filter(x => x.type === 'scroll_area') : [];
                 if (scrollAreas.length) {
-                    h += `<div class="gs-section">${this.field('Inside Scroll / Map Area', 'scrollGroup', e.scrollGroup || '', { type: 'select', options: [['', '(Fixed on screen)']].concat(scrollAreas.map(a => [a.id, `${a.name || a.id} (${a.scrollMode})`])) })}</div>`;
+                    h += `<div class="gs-section">${this.field('Inside Scroll / Map Area', 'scrollGroup', e.scrollGroup || '', { type: 'select', options: [['', '(Fixed on screen)']].concat(scrollAreas.map(a => [a.id, `${a.name || a.id} (${a.scrollMode})`])), off: isMouse ? 'Scroll areas need a Hologram page.' : '' })}</div>`;
                 }
                 if (e.type === 'image' || e.type === 'button') {
                     h += `<div class="gs-section">${this.detailField(e)}</div>`;
                     if (e.type === 'image' && e.gen) {
-                        const g = e.gen, what = g.kind === 'icon' ? 'icon' : 'shape';
-                        h += `<div class="gs-section"><button class="ghost-btn" data-action="edit-gen"><svg><use href="#g-${what}"/></svg><span>Edit ${what}…</span></button></div>`;
+                        const g = e.gen, what = g.kind === 'icon' ? 'icon' : g.kind === 'preset' ? 'preset' : 'shape';
+                        h += `<div class="gs-section"><button class="ghost-btn" data-action="edit-gen"><svg><use href="#g-${what === 'preset' ? 'button' : what}"/></svg><span>Edit ${what}…</span></button></div>`;
                     }
                     h += this.framesHtml(e);
                 }
@@ -1759,7 +2032,7 @@
                           ${e.type === 'custom_model' ? `<div class="gs-grid2">${this.field('Hitbox W', 'hitboxW', e.hitboxW || 1, { type: 'number', step: 0.25, min: 0.2, max: 8 })}${this.field('Hitbox H', 'hitboxH', e.hitboxH || 2, { type: 'number', step: 0.25, min: 0.2, max: 8 })}</div>` : ''}</div>`;
                 }
                 if (e.type === 'button') {
-                    h += `<div class="gs-section">${this.field('Hover sound (optional)', 'hoverSound', e.hoverSound || '', { wide: true })}</div>`;
+                    h += `<div class="gs-section">${this.field('Hover sound (optional)', 'hoverSound', e.hoverSound || '', { wide: true, off: isMouse ? 'Real mouse windows have no hover sound.' : '' })}</div>`;
                 }
                 if (['button', 'item', 'player_head', 'player_model', 'custom_model', 'input', 'roulette', 'scroll_area'].includes(e.type)) {
                     h += `<div class="gs-section">${this.field('Tooltip (hover popup, Java)', 'tooltip', e.tooltip || '', { type: 'textarea', rows: 2 })}</div>`;
@@ -1799,14 +2072,15 @@
 
         /** Animation frames of a picture (image / button face) */
         framesHtml(e) {
+            const isMouse = GS.Mouse && GS.Mouse.isMouse(this.menu());
             const list = [e.image].concat(e.frames || []).filter(Boolean);
             const thumbs = list.map((id, i) => {
                 const url = this.imageUrl(id);
                 return `<div class="gs-frame" title="Frame ${i + 1}" style="${url ? `background-image:url('${url}')` : ''}">
                     <span>${i + 1}</span>${i > 0 ? `<button class="gs-frame-del" data-frame-del="${i - 1}" title="Remove this frame">×</button>` : ''}</div>`;
             }).join('');
-            return `<div class="gs-section"><div class="gs-sec-head">Animated picture</div>
-                ${list.length > 1 ? `<div class="gs-frames">${thumbs}</div>` : '<div class="gs-hint">Add more pictures (or one GIF) and they play as an animation — a spinning coin, a glowing banner…</div>'}
+            return `<div class="gs-section"><div class="gs-sec-head">Animated picture${isMouse ? '<span class="gs-tag">Bedrock only</span>' : ''}</div>
+                ${list.length > 1 ? `<div class="gs-frames">${thumbs}</div>` : '<div class="gs-hint">Add more pictures (or one GIF) and they play as an animation — a spinning coin, a glowing banner…' + (isMouse ? ' (Java Real mouse uses the first frame.)' : '') + '</div>'}
                 <div class="gs-row-actions">
                   <button class="ghost-btn" data-action="add-frames"><svg><use href="#g-image"/></svg><span>Add frames / GIF…</span></button>
                   ${list.length > 1 ? '<button class="ghost-btn danger" data-action="clear-frames"><span>Clear</span></button>' : ''}
@@ -1818,10 +2092,11 @@
         /** Motion of one element */
         motionHtml(e) {
             const Mo = GS.Motion;
+            const isMouse = GS.Mouse && GS.Mouse.isMouse(this.menu());
             const em = Object.assign(Mo.elementDefaults(e.type), e.motion || {});
             const menuCascade = (this.menu().motion || {}).cascade;
             const autoLabel = menuCascade && menuCascade !== 'none' ? `Follow the menu (${(Mo.INTRO[menuCascade] || ['?'])[0]})` : 'Follow the menu (no cascade)';
-            let h = `<div class="gs-section"><div class="gs-sec-head gs-head-row"><span>Motion</span><button class="ghost-btn small" data-action="play-motion" title="Play in preview (P)"><svg><use href="#g-play"/></svg><span>Play</span></button></div>`;
+            let h = `<div class="gs-section"><div class="gs-sec-head gs-head-row"><span>Motion${isMouse ? '<span class="gs-tag">Bedrock only</span>' : ''}</span><button class="ghost-btn small" data-action="play-motion" title="Play in preview (P)"><svg><use href="#g-play"/></svg><span>Play</span></button></div>`;
             h += this.field('Appear', 'motion.intro', em.intro, { type: 'select', options: Mo.options(Mo.INTRO, [['auto', autoLabel], ['none', 'None — no entrance']]) });
             const cascadeOn = menuCascade && menuCascade !== 'none';
             if (em.intro !== 'none' && (em.intro !== 'auto' || cascadeOn)) {
@@ -1841,18 +2116,32 @@
 
         menuPropsHtml() {
             const m = this.menu();
+            const isMouse = GS.Mouse && GS.Mouse.isMouse(m);
             const mo = Object.assign(GS.Motion.defaults(), m.motion || {});
             const pageOpts = [['', '(None)']].concat(this.project.menus.filter(x => x !== m).map(x => [x.id, `${x.title || x.id} (${x.id})`]));
+            const presetOpts = isMouse
+                ? [[`${m.width}x${m.height}`, `${m.width} × ${m.height} (now)`]].concat(GS.Mouse.PRESETS.map(pr => [`${pr.w}x${pr.h}`, pr.label]))
+                : [[`${m.width}x${m.height}`, `${m.width} × ${m.height} (now)`], ['320x180', '320 × 180 — big pixels'], ['400x225', '400 × 225'], ['480x270', '480 × 270'], ['640x360', '640 × 360 — default']];
+            const bdOff = isMouse && !m.bedrockBackdrop ? 'Real mouse uses the game window blur. Tick "Dim the screen on Bedrock too" to edit this for Bedrock.' : '';
+            const bdTag = isMouse && m.bedrockBackdrop ? 'Bedrock only' : '';
             return `<div class="gs-prop-title">Menu page</div>
+                <div class="gs-section"><div class="gs-sec-head">Java players see</div>
+                  <div class="gs-mode-cards">
+                    <button type="button" class="gs-mode-card ${!isMouse ? 'active' : ''}" data-java-mode="hologram"><b>Hologram</b><span>Floats in the world. Animations, 3D models, roulette, maps.</span></button>
+                    <button type="button" class="gs-mode-card ${isMouse ? 'active' : ''}" data-java-mode="mouse"><b>Real mouse</b><span>A game window with a real cursor and blur. Best for shops and settings. 1.21.6+</span></button>
+                  </div>
+                  ${isMouse ? `${this.field('Close button text', 'menu.mouseClose', m.mouseClose || 'Close', { wide: true })}
+                  ${this.field('Show the title bar', 'menu.mouseTitle', !!m.mouseTitle, { type: 'checkbox' })}` : ''}
+                </div>
                 <div class="gs-section">
                   ${this.field('Id', 'menu.id', m.id, { wide: true, hint: 'a-z 0-9 _ · used by <code>/kcore open ' + esc(m.id) + '</code> and <code>open:' + esc(m.id) + '</code>' })}
                   ${this.field('Title', 'menu.title', m.title, { wide: true })}
                   ${this.field('Command (optional)', 'menu.command', m.command, { wide: true, hint: 'e.g. <code>shop</code> → players type /shop' })}
-                  <div class="gs-grid2">${this.field('Width', 'menu.width', m.width, { type: 'number', min: 16, max: M.MAX_SIDE })}${this.field('Height', 'menu.height', m.height, { type: 'number', min: 16, max: M.MAX_SIDE })}</div>
-                  ${this.field('Size preset', 'menu.sizePreset', `${m.width}x${m.height}`, { type: 'select', options: [
-                      [`${m.width}x${m.height}`, `${m.width} × ${m.height} (now)`], ['320x180', '320 × 180 — big pixels'], ['400x225', '400 × 225'],
-                      ['480x270', '480 × 270'], ['640x360', '640 × 360 — default']] })}
-                  <div class="gs-grid2">${this.field('Text refresh (ticks)', 'menu.refreshTicks', m.refreshTicks, { type: 'number', min: 0 })}${this.field('Open sound', 'menu.openSound', m.openSound)}</div>
+                  <div class="gs-grid2">${this.field('Width', 'menu.width', m.width, { type: 'number', min: 16, max: M.MAX_SIDE })}${this.field('Height', 'menu.height', m.height, { type: 'number', min: isMouse ? 9 : 16, max: M.MAX_SIDE, step: isMouse ? 9 : 1 })}</div>
+                  ${this.field('Starting values (one per line: name = value)', 'menu.vars', Object.entries(m.vars || {}).map(([k, v]) => k + ' = ' + v).join('\n'), { type: 'textarea', rows: 2, hint: 'What the page\'s own <code>{name}</code> shows before anything is picked.' })}
+                  ${isMouse && m.width > GS.Mouse.SAFE_W ? `<div class="gs-mouse-warn"><b>Wider than 388 px</b><span>May overflow on small screens or Auto GUI Scale.</span><div><button type="button" class="ghost-btn small" data-action="fit-388">Fit to 388 wide</button></div></div>` : ''}
+                  ${this.field('Size preset', 'menu.sizePreset', `${m.width}x${m.height}`, { type: 'select', options: presetOpts })}
+                  <div class="gs-grid2">${this.field('Text refresh (ticks)', 'menu.refreshTicks', m.refreshTicks, { type: 'number', min: 0, off: isMouse ? 'Updates when opened and after each click.' : '' })}${this.field('Open sound', 'menu.openSound', m.openSound)}</div>
                 </div>
                 <div class="gs-section"><div class="gs-sec-head">Navigation &amp; Pagination</div>
                   <div class="gs-grid2">
@@ -1863,16 +2152,16 @@
                     <button class="ghost-btn small" data-action="add-next-page"><span>+ Add Next Page (Paginate)</span></button>
                     <button class="ghost-btn small" data-action="open-flow"><span>UI Flow…</span></button>
                   </div>
-                  <div class="gs-hint">Java players can scroll the mouse wheel to turn pages, or use buttons with <code>next</code> / <code>prev</code> / <code>open:&lt;id&gt;</code>.</div>
+                  <div class="gs-hint">${isMouse ? 'On Real mouse pages the mouse wheel scrolls the window itself — use buttons with <code>next</code> / <code>prev</code> / <code>open:&lt;id&gt;</code>.' : 'Java players can scroll the mouse wheel to turn pages, or use buttons with <code>next</code> / <code>prev</code> / <code>open:&lt;id&gt;</code>.'}</div>
                 </div>
                 <div class="gs-section"><div class="gs-sec-head">Full screen</div>
-                  ${this.fullscreenNotice(m)}
-                  ${this.field('Full screen on Java (as big as the screen allows)', 'menu.fullscreen', !!m.fullscreen, { type: 'checkbox' })}
+                  ${isMouse ? '' : this.fullscreenNotice(m)}
+                  ${this.field('Full screen on Java (as big as the screen allows)', 'menu.fullscreen', !!m.fullscreen, { type: 'checkbox', off: isMouse ? 'Real mouse pages always open in a game window.' : '' })}
                   <div class="gs-hint">Java: the menu fills about 94% of the screen height (16:9 menus fill the width too) and everything around it is dimmed. Bedrock is sized on its own: pages bigger than 480 × 270 are shrunk to fit Bedrock screens.</div>
-                  <div class="gs-grid2">${this.field('Backdrop colour', 'menu.backdrop', m.backdrop || '#000000', { type: 'color' })}${this.field('Backdrop opacity', 'menu.backdropAlpha', m.backdropAlpha, { type: 'number', step: 0.05, min: 0, max: 1 })}</div>
+                  <div class="gs-grid2">${this.field('Backdrop colour', 'menu.backdrop', m.backdrop || '#000000', { type: 'color', off: bdOff, tag: bdTag })}${this.field('Backdrop opacity', 'menu.backdropAlpha', m.backdropAlpha, { type: 'number', step: 0.05, min: 0, max: 1, off: bdOff, tag: bdTag })}</div>
                   ${this.field('Dim the screen on Bedrock too', 'menu.bedrockBackdrop', !!m.bedrockBackdrop, { type: 'checkbox' })}
                 </div>
-                <div class="gs-section"><div class="gs-sec-head gs-head-row"><span>Opening</span><button class="ghost-btn small" data-action="play-motion" title="Play in preview (P)"><svg><use href="#g-play"/></svg><span>Play</span></button></div>
+                <div class="gs-section"><div class="gs-sec-head gs-head-row"><span>Opening${isMouse ? '<span class="gs-tag">Bedrock only</span>' : ''}</span><button class="ghost-btn small" data-action="play-motion" title="Play in preview (P)"><svg><use href="#g-play"/></svg><span>Play</span></button></div>
                   ${this.field('Whole menu', 'menu.motion.open', mo.open, { type: 'select', options: GS.Motion.options(GS.Motion.OPEN) })}
                   ${mo.open !== 'none' ? this.field('Length (ms, empty = its own)', 'menu.motion.openMs', mo.openMs || '', { type: 'number', step: 10, min: 0 }) : ''}
                   ${this.field('Cascade (elements appear one after another)', 'menu.motion.cascade', mo.cascade, { type: 'select', options: GS.Motion.options(GS.Motion.INTRO, [['none', 'None']]) })}
@@ -1881,17 +2170,39 @@
                 </div>
                 <div class="gs-section gs-note">
                   <b>Tips</b><br>
-                  • 1 px here = 1 GUI pixel in game. 480 × 270 + Full screen = the whole screen on Java (like GUI scale 4 at 1080p).<br>
-                  • Java: the menu floats in front of the player; the mouse moves the cursor.<br>
+                  • 1 px here = 1 GUI pixel in game. ${isMouse ? '388 × 162 fits every screen without a scrollbar.' : '480 × 270 + Full screen = the whole screen on Java (like GUI scale 4 at 1080p).'}<br>
+                  • Java: ${isMouse ? 'Real mouse opens in a native 1.21.6+ window (older players fall back to Hologram).' : 'the menu floats in front of the player; the mouse moves the cursor.'}<br>
                   • Bedrock: the same layout is shown as a form, with the real mouse / touch — automatically shrunk to fit Bedrock (at most 480 × 270).<br>
                   • Switch <b>Show as</b> in the top bar to check both looks.
                 </div>`;
+        },
+
+        async switchJavaMode(nextMode) {
+            const m = this.menu();
+            const want = nextMode === 'mouse' ? 'mouse' : 'hologram';
+            if ((m.javaMode || 'hologram') === want) return;
+            if (want === 'mouse' && GS.Mouse) {
+                const bad = GS.Mouse.incompatibleSummary(m);
+                if (bad.length && GS.modal) {
+                    const r = await GS.modal('Switch to Real mouse?',
+                        `<p>These will not show for Java players in Real mouse: <b>${esc(bad.join(', '))}</b>. They stay on Bedrock.</p>`,
+                        [['cancel', 'Cancel'], ['ok', 'Switch anyway', 'primary']]);
+                    if (!r || r.button !== 'ok') return;
+                }
+            }
+            this.checkpoint();
+            m.javaMode = want;
+            if (want === 'mouse' && GS.Mouse) {
+                m.height = GS.Mouse.snapHeight(m.height);
+            }
+            this.changed();
         },
 
         cursorPropsHtml() {
             const p = this.project, s = p.settings;
             return `<div class="gs-prop-title"><svg><use href="#g-cursor"/></svg>Cursor &amp; in-game settings</div>
                 <div class="gs-section"><div class="gs-sec-head">Java cursor</div>
+                  <div class="gs-hint">Real mouse pages use the game's own cursor.</div>
                   ${this.imagePicker('Cursor picture (empty = built-in arrow)', 'cursor.image', p.cursor.image)}
                   <div class="gs-grid3">${this.field('Height', 'cursor.height', p.cursor.height, { type: 'number', min: 4, max: 64 })}${this.field('Hot X', 'cursor.hotX', p.cursor.hotX, { type: 'number' })}${this.field('Hot Y', 'cursor.hotY', p.cursor.hotY, { type: 'number' })}</div>
                   <div class="gs-hint">Hot X / Y: the pixel of the picture that clicks (0, 0 = top-left tip).</div>
@@ -1914,6 +2225,13 @@
         applyField(key, raw, isCheckbox) {
             const p = this.project;
             const val = isCheckbox ? !!raw : raw;
+            if (key.startsWith('panel.')) {
+                const k = key.slice(6);
+                const patch = {};
+                patch[k] = k === 'alpha' ? M.clamp(M.int(val, 100), 0, 100) : k === 'title' ? M.clamp(M.int(val, 16), 8, 64) : val;
+                if (k === 'custom') patch.color = 'custom';
+                return this.setPanelStyle(patch);
+            }
             if (key.startsWith('menu.motion.')) {
                 const m = this.menu(), k = key.slice(12);
                 this.checkpoint();
@@ -1939,7 +2257,18 @@
                     });
                     m.id = nid;
                 } else if (k === 'prevPage' || k === 'nextPage') m[k] = String(val || '').trim();
-                else if (k === 'width' || k === 'height') m[k] = M.clamp(M.int(val, m[k]), 16, M.MAX_SIDE);
+                else if (k === 'width') m.width = M.clamp(M.int(val, m.width), 16, M.MAX_SIDE);
+                else if (k === 'height') m.height = (GS.Mouse && GS.Mouse.isMouse(m)) ? GS.Mouse.snapHeight(val) : M.clamp(M.int(val, m.height), 16, M.MAX_SIDE);
+                else if (k === 'mouseClose') m.mouseClose = String(val || 'Close');
+                else if (k === 'mouseTitle') m.mouseTitle = !!val;
+                else if (k === 'vars') {
+                    m.vars = {};
+                    String(val || '').split(/\r?\n/).forEach(line => {
+                        const eq = line.indexOf('=');
+                        const name = eq > 0 ? line.slice(0, eq).trim() : '';
+                        if (/^[A-Za-z0-9_.-]{1,48}$/.test(name)) m.vars[name] = line.slice(eq + 1).trim();
+                    });
+                }
                 else if (k === 'sizePreset') {
                     const [w, h] = String(val).split('x').map(Number);
                     if (w && h) {
@@ -2115,6 +2444,26 @@
                 }
             }
             if (key === 'varName') { e.varName = String(val || 'qty').trim(); return this.changed(); }
+            if (e.type === 'control') {
+                if (key === 'controlKind' && GS.Controls) {
+                    const nextK = String(val || 'slider');
+                    const defs = GS.Controls.defaultsFor(nextK);
+                    e.controlKind = defs.controlKind;
+                    e.w = defs.w;
+                    e.h = defs.h;
+                    if (!GS.Controls.valuesOf(e).includes(e.defaultValue)) e.defaultValue = defs.defaultValue;
+                    this.changed();
+                    this.renderProps();
+                    return;
+                }
+                if (key === 'choices') {
+                    const list = String(val || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+                    e.choices = list.length ? list : ['Option 1', 'Option 2'];
+                    return this.changed();
+                }
+                if (['showArrows', 'showValue', 'remember', 'applyOnJoin'].includes(key)) { e[key] = !!val; this.changed(); if (key === 'remember') this.renderProps(); return; }
+                if (key === 'skin') { e.skin = val === 'pixel' ? 'pixel' : 'smooth'; return this.changed(); }
+            }
             if (key === 'spinStyle') {
                 e.spinStyle = val;
                 if (val === 'slot_v' && M.int(e.reels, 3) >= 2 && (e.winChance == null || e.winChance >= 100)) {
@@ -2162,18 +2511,43 @@
         /* ───────────── element operations ───────────── */
 
         add(type) {
-            if (type === 'image') { this.pickImage(id => this.addElement('image', id)); return; }
-            if (type === 'item' && GS.Items) {
-                GS.Items.pick('').then(id => { if (id) { this.addElement('item'); const e = this.element(); e.item = id; e.name = itemName(id); this.changed(); } });
-                return;
-            }
-            if (type === 'custom_model' && GS.Items) {
-                GS.Items.pick('', { tab: 'models', title: 'Choose a 3D Model (ModelEngine / BetterModel)' }).then(id => {
-                    if (id) { this.addElement('custom_model'); const e = this.element(); e.modelId = id; e.name = itemName(id); this.changed(); }
+            if (type === 'image') return this.addPanel();
+            if (type === 'button' && GS.Presets) return this.addButton();
+            if (type === 'picture') { this.pickImage(id => this.addElement('image', id)); return; }
+            if ((type === 'item' || type === 'custom_model') && GS.Items) {
+                GS.Items.pick('', { tab: type === 'custom_model' ? 'models' : 'all', title: 'Choose an item or a 3D model' }).then(id => {
+                    if (!id) return;
+                    const model = isModelId(id);
+                    this.addElement(model ? 'custom_model' : 'item');
+                    const e = this.element();
+                    e[model ? 'modelId' : 'item'] = id;
+                    e.name = itemName(id);
+                    this.changed();
                 });
                 return;
             }
             this.addElement(type);
+        },
+
+        addControl(kind) {
+            this.addElement('control');
+            const e = this.element();
+            if (!e || !GS.Controls) return;
+            const defs = GS.Controls.defaultsFor(kind || 'slider');
+            Object.assign(e, defs);
+            const m = this.menu();
+            e.x = Math.max(0, Math.round((m.width - e.w) / 2));
+            e.y = Math.max(0, Math.round((m.height - e.h) / 2));
+            if (GS.Mouse && GS.Mouse.isMouse(m)) {
+                e.y = Math.round(e.y / GS.Mouse.ROW) * GS.Mouse.ROW;
+            }
+            const baseLabel = GS.Controls.KIND_LABELS[e.controlKind] || 'Control';
+            const names = new Set(m.elements.filter(x => x !== e).map(x => x.name));
+            let n = 1;
+            while (names.has(`${baseLabel} ${n}`)) n++;
+            e.name = `${baseLabel} ${n}`;
+            this.changed();
+            this.renderProps();
         },
 
         addElement(type, imageId) {
@@ -2195,11 +2569,232 @@
             this.changed();
         },
 
+        /* ───────────── panels: ready-made frames (GS.Presets), no picture file needed ───────────── */
+
+        isPanel(e) { return !!(e && e.type === 'image' && this.isStyled(e)); },
+        /** Does this panel / button show a ready-made look (not a picture put over it since)? */
+        isStyled(e) { return !!(e && (e.type === 'image' || e.type === 'button') && e.gen && e.gen.kind === 'preset' && e.gen.opts && e.gen.pic === e.image); },
+
+        /** Is this panel's picture missing (undo after a save) or another size than the element? */
+        needsRedraw(e) {
+            if (!GS.Presets || !this.isStyled(e) || (e.frames || []).length || !GS.Presets.canDraw(e.gen.opts)) return false;
+            const g = e.gen;
+            if (e.type === 'button') {
+                // switched on or off as a toggle since, or a picture lost
+                if (GS.Presets.KINDS[g.opts.kind] && this.isSwitch(e) ? !e.offImage : g.offPic) return true;
+                if ([['hoverImage', 'hoverPic'], ['offImage', 'offPic'], ['offHoverImage', 'offHoverPic']].some(([k, p]) => g[p] && e[k] === g[p] && !this.project.images[e[k]])) return true;
+            }
+            const im = this.project.images[e.image];
+            return !im || im.w !== Math.min(960, e.w) || im.h !== Math.min(960, e.h);
+        },
+
+        isSwitch(e) { return !!(e.toggleVar || e.togglePapi); },
+
+        /** Draws a panel's or button's pictures at the element's size (a button: also hover, and off for a switch) */
+        drawPanel(e) {
+            const g = e.gen;
+            g.opts.w = e.w; g.opts.h = e.h;
+            const make = (extra) => {
+                const o = Object.assign({}, g.opts, extra);
+                const pic = GS.Presets.render(o);
+                pic.name = `${GS.Presets.labelOf(o)}.png`;
+                return M.addImage(this.project, pic);
+            };
+            e.detail = 1;
+            if (e.type !== 'button') { e.image = g.pic = make({}); return; }
+            const K = GS.Presets.KINDS[g.opts.kind];
+            const on = { state: 'normal', on: true };
+            const off = K && this.isSwitch(e) ? (K.onoff ? { on: false } : { color: g.opts.color === 'stone' ? 'dark' : 'stone' }) : null;
+            e.image = g.pic = make(on);
+            // a picture the user chose themselves stays
+            const set = (key, mine, extra) => { if (!e[key] || e[key] === g[mine]) e[key] = g[mine] = extra ? make(Object.assign({}, on, extra)) : null; };
+            set('hoverImage', 'hoverPic', K && K.states ? { state: 'hover' } : null);
+            set('offImage', 'offPic', off);
+            set('offHoverImage', 'offHoverPic', off && K.states ? Object.assign({ state: 'hover' }, off) : null);
+        },
+        /** Takes the ready-made look off (its extra pictures go; the user's own stay) */
+        dropStyle(e) {
+            const g = e.gen;
+            if (g) [['hoverImage', 'hoverPic'], ['offImage', 'offPic'], ['offHoverImage', 'offHoverPic']].forEach(([k, p]) => { if (g[p] && e[k] === g[p]) e[k] = null; });
+            delete e.gen;
+        },
+        redrawPanels() {
+            this.project.menus.forEach(m => m.elements.forEach(e => { if (this.needsRedraw(e)) this.drawPanel(e); }));
+        },
+
+        panelDefaults() { return Object.assign({ look: 'pixel', cat: 'panels', kind: 'panel', color: 'stone', custom: '#3c8527', state: 'normal', tone: 'full', alpha: 100, round: false, title: 16, body: 'dark' }, this._panelStyle || {}); },
+
+        buttonDefaults() { return Object.assign({ look: 'pixel', cat: 'buttons', kind: 'button', color: 'green', custom: '#3c8527', state: 'normal', on: true, glyph: 'close', round: false, depth: 0 }, this._buttonStyle || {}); },
+
+        /** B: a button with a ready-made look, in the style used last */
+        addButton() {
+            const m = this.menu();
+            const e = M.newElement('button', m);
+            while (m.elements.some(x => x.x === e.x && x.y === e.y) && e.x + e.w + 8 <= m.width && e.y + e.h + 8 <= m.height) { e.x += 8; e.y += 8; }
+            e.gen = { kind: 'preset', opts: this.buttonDefaults() };
+            this.fitStyle(e, 'button');
+            this.styleLabel(e);
+            this.checkpoint();
+            this.drawPanel(e);
+            m.elements.push(e);
+            this.setSel([e.id]);
+            this.propsMode = null;
+            this.changed();
+        },
+        /** Square looks (checkbox, icon button…) and wide ones: give the element the shape of its new look, same height and middle */
+        fitStyle(e, was) {
+            const SQUARE = ['button_icon', 'button_close', 'checkbox', 'radio', 'slot', 'toggle'];
+            const kind = e.gen.opts.kind, K = GS.Presets.KINDS[kind];
+            if (!K || (!SQUARE.includes(kind) && !SQUARE.includes(was))) return;
+            const w = Math.max(1, Math.round(e.h * K.w / K.h));
+            e.x = Math.max(0, Math.round(e.x + (e.w - w) / 2));
+            e.w = w;
+        },
+        /** Label of a button that can be read on its look (a colour the user chose stays) */
+        styleLabel(e, was) {
+            const o = e.gen.opts;
+            if (/^#(ffffff|1e1e1f)$/i.test(e.labelColor || '#ffffff')) {
+                e.labelColor = GS.Presets.inkOf(o);
+                e.labelShadow = e.labelColor === '#ffffff';
+            }
+            // the symbol / box is the label
+            const symbol = (kind) => ['button_icon', 'button_close', 'icon', 'checkbox', 'radio', 'toggle', 'slot'].includes(kind);
+            if (symbol(o.kind) && e.label === 'Button') e.label = '';
+            else if (!symbol(o.kind) && symbol(was) && e.label === '') e.label = 'Button';
+        },
+
+        /** I: a ready-made empty frame, in the style used last */
+        addPanel() {
+            const m = this.menu();
+            const e = M.newElement('image', m);
+            const names = new Set(m.elements.map(x => x.name));
+            let n = 1;
+            while (names.has(`Panel ${n}`)) n++;
+            e.name = `Panel ${n}`;
+            e.w = Math.min(160, m.width); e.h = Math.min(100, m.height);
+            e.x = Math.max(0, Math.round((m.width - e.w) / 2)); e.y = Math.max(0, Math.round((m.height - e.h) / 2));
+            // not exactly on top of the one added before
+            while (m.elements.some(x => x.x === e.x && x.y === e.y) && e.x + e.w + 8 <= m.width && e.y + e.h + 8 <= m.height) { e.x += 8; e.y += 8; }
+            e.gen = { kind: 'preset', opts: this.panelDefaults() };
+            this.checkpoint();
+            this.drawPanel(e);
+            m.elements.push(e);
+            this.setSel([e.id]);
+            this.propsMode = null;
+            this.changed();
+        },
+
+        /** Style, colour, opacity… of the selected panel (a picture of one's own becomes a panel) */
+        setPanelStyle(patch) {
+            const e = this.element();
+            if (!e || (e.type !== 'image' && e.type !== 'button') || !GS.Presets) return;
+            this.checkpoint();
+            const btn = e.type === 'button', old = this.isStyled(e) ? e.gen : null;
+            const opts = Object.assign(old ? JSON.parse(JSON.stringify(old.opts)) : btn ? this.buttonDefaults() : this.panelDefaults(), patch);
+            if (opts.kind !== 'imported') { opts.pack = ''; opts.item = ''; }
+            if (GS.Presets.KINDS[opts.kind]) opts.cat = GS.Presets.KINDS[opts.kind].cat;
+            // a look put over the user's own pictures replaces them
+            if (!old) { this.dropStyle(e); if (btn) e.hoverImage = e.offImage = e.offHoverImage = null; }
+            e.gen = Object.assign({}, old || {}, { kind: 'preset', opts });
+            e.frames = [];
+            if (btn) {
+                if (patch.kind && old && old.opts.kind !== opts.kind) this.fitStyle(e, old.opts.kind);
+                this.styleLabel(e, old && old.opts.kind);
+                const { kind, color, custom, round, depth, glyph, cat } = opts;
+                if (kind !== 'imported') this._buttonStyle = { kind, color, custom, round, depth, glyph, cat };
+            }
+            this.drawPanel(e);
+            if (!btn && opts.cat === 'panels') { const { kind, color, custom, tone, alpha, round, title, body } = opts; this._panelStyle = { kind, color, custom, tone, alpha, round, title, body }; }
+            this.changed();
+        },
+
+        panelPropsHtml(e) {
+            const Pr = GS.Presets;
+            const is = this.lookOf(e);
+            const btn = e.type === 'button';
+            const seg = `<div class="gs-seg gs-lookseg${btn ? ' five' : ''}">${[['panel', btn ? 'Button' : 'Panel'], ['shape', 'Shape'], ['icon', 'Icon'], ['picture', 'Picture']].concat(btn ? [['none', 'None']] : []).map(([v, l]) => `<button type="button" class="${is === v ? 'active' : ''}" data-look="${v}">${l}</button>`).join('')}</div>`;
+            const px = window.KzPixelStudio ? '<button type="button" class="ghost-btn block" data-action="pixel-edit" title="Redraw it pixel by pixel in Pixel Studio">Edit pixels…</button>' : '';
+            if (is === 'shape' || is === 'icon') return `<div class="gs-section"><div class="gs-sec-head">Look</div>${seg}<button type="button" class="ghost-btn block" data-action="edit-gen">Edit ${is}…</button>${px}</div>`;
+            if (is === 'none' && Pr) return `<div class="gs-section"><div class="gs-sec-head">Look</div>${seg}<div class="gs-hint">See-through: only the label shows. Good for a click area over a picture.</div></div>`;
+            if (!Pr || is !== 'panel') return `<div class="gs-section"><div class="gs-sec-head">Look</div>${Pr ? seg : ''}${this.imagePicker('Picture', 'image', e.image)}${btn ? this.imagePicker('Hover picture', 'hoverImage', e.hoverImage, GS.Mouse && GS.Mouse.isMouse(this.menu()) ? { tag: 'Bedrock only' } : null) : ''}
+                  <button class="ghost-btn block" data-action="fit-image">Size to picture</button>${e.image ? px : ''}</div>`;
+            const o = e.gen.opts, K = Pr.KINDS[o.kind];
+            let h = '<div class="gs-section"><div class="gs-sec-head">Look</div>' + seg;
+            if (o.kind !== 'icon') {
+                const list = Object.entries(Pr.KINDS).filter(([id, x]) => (btn ? x.cat === 'buttons' || ['dropdown', 'toggle', 'checkbox', 'radio', 'slot'].includes(id) : x.cat === (K ? K.cat : 'panels')));
+                h += `<div class="gs-panelstyles">${list.map(([id, x]) => `<button type="button" class="gs-panelstyle ${o.kind === id ? 'active' : ''}" data-panel-kind="${id}" title="${esc(x.label)}"><img src="${this.panelThumb(id, o)}" alt=""></button>`).join('')}</div>`;
+            }
+            if (K) {
+                h += `<div class="gsa-swatches">${Pr.COLORS.map(([id, name, hex]) => `<button type="button" class="gsa-swatch ${o.color === id ? 'active' : ''}" data-panel-color="${id}" title="${name}" style="background:${hex}"></button>`).join('')}
+                      <label class="gsa-swatch gsa-swatch-custom ${o.color === 'custom' ? 'active' : ''}" title="Your own colour"><input type="color" data-k="panel.custom" value="${esc(o.custom || '#3c8527')}"></label></div>`;
+                if (K.alpha) h += `<div class="gs-grid2">${this.field('Opacity %', 'panel.alpha', o.alpha == null ? 100 : o.alpha, { type: 'number', min: 0, max: 100, step: 5 })}${this.field('Tint', 'panel.tone', o.tone || 'full', { type: 'select', options: [['full', 'Full colour'], ['dark', 'Dark'], ['soft', 'Soft (light)']] })}</div>`;
+                if (K.title) h += `<div class="gs-grid2">${this.field('Title height', 'panel.title', o.title || 16, { type: 'number', min: 8, max: 64 })}${this.field('Body', 'panel.body', o.body || 'dark', { type: 'select', options: [['dark', 'Dark'], ['light', 'Light']] })}</div>`;
+                else if (o.kind === 'card') h += this.field('Body', 'panel.body', o.body || 'dark', { type: 'select', options: [['dark', 'Dark'], ['light', 'Light']] });
+                if (K.glyph && o.kind !== 'icon') h += this.field('Symbol', 'panel.glyph', o.glyph || 'close', { type: 'select', options: Object.keys(Pr.GLYPHS).map(x => [x, Pr.GLYPH_LABELS[x] || x]) });
+                if (btn && K.onoff && !this.isSwitch(e)) h += '<div class="gs-hint">To make it switch on and off, fill in a Toggle variable below.</div>';
+                if (['panel', 'panel_flat', 'button', 'button_secondary'].includes(o.kind)) h += this.field('Rounded corners', 'panel.round', !!o.round, { type: 'checkbox' });
+            }
+            h += '<button type="button" class="ghost-btn block" data-action="edit-gen">More styles and sizes…</button></div>';
+            return h;
+        },
+        /** What a picture element / button shows: 'panel' (ready-made) | 'shape' | 'icon' | 'picture' | 'none' */
+        lookOf(e) {
+            if (this.isStyled(e)) return 'panel';
+            if (e.type === 'button' && !e.image) return 'none';
+            const k = e.gen && e.gen.kind;
+            return k === 'shape' || k === 'icon' ? k : 'picture';
+        },
+        /** Properties → Panel / Shape / Icon / Picture */
+        setLook(look) {
+            const e = this.element();
+            if (!e || (e.type !== 'image' && e.type !== 'button')) return;
+            const is = this.lookOf(e);
+            if (look === 'none') {
+                if (is === 'none') return;
+                this.checkpoint();
+                this.dropStyle(e);
+                e.image = e.hoverImage = null;
+                return this.changed();
+            }
+            if (look === 'panel') { if (is !== 'panel') this.setPanelStyle({}); return; }
+            if (look === 'picture') return this.setImage('image');
+            if (look === is) return this.editGenerated();
+            GS.Assets.open({ tab: look === 'icon' ? 'icons' : 'shapes', size: { w: e.w, h: e.h }, replace: true, forButton: e.type === 'button' ? 'image' : null, onApply: (pic, g, hover) => this.applyArt(e.id, pic, g, hover), onPicture: () => this.setImage('image') });
+        },
+        /** A picture made in the Shapes, Icons & Presets window → an element */
+        applyArt(id, pic, gen, hover) {
+            const e = this.element(id);
+            if (!e) return;
+            this.checkpoint();
+            const btn = e.type === 'button';
+            if (btn) { this.dropStyle(e); e.hoverImage = null; }
+            e.image = M.addImage(this.project, pic);
+            e.gen = gen;
+            if (btn || gen.kind === 'preset') gen.pic = e.image;
+            if (btn && hover) e.hoverImage = gen.hoverPic = M.addImage(this.project, hover);
+            e.frames = [];
+            e.detail = pic.res || 1; e.w = pic.gw; e.h = pic.gh;
+            if (btn && gen.kind === 'preset') { this.styleLabel(e); this.drawPanel(e); }
+            this.changed();
+        },
+        /** small picture of one panel style in the colours of `o` */
+        panelThumb(kind, o) {
+            const key = [kind, o.color, o.custom, o.tone, o.alpha, o.round, o.body, o.on, o.state, o.glyph].join('|');
+            const cache = this._panelThumbs || (this._panelThumbs = new Map());
+            if (cache.size > 400) cache.clear();
+            if (!cache.has(key)) {
+                const K = GS.Presets.KINDS[kind];
+                cache.set(key, GS.Presets.render(Object.assign({}, o, { kind, w: Math.min(K.w, 48), h: Math.min(K.h, 30), title: 10 })).data);
+            }
+            return cache.get(key);
+        },
+
         pickItem() {
             const e = this.element();
             if (!e || e.type !== 'item' || !GS.Items) return;
-            GS.Items.pick(e.item).then(id => {
+            GS.Items.pick(e.item, { title: 'Choose an item or a 3D model' }).then(id => {
                 if (!id) return;
+                if (isModelId(id)) return this.swapItemModel(e, id);
                 this.checkpoint();
                 const auto = !e.name || /^Item \d+$/.test(e.name) || e.name === itemName(e.item);
                 e.item = id;
@@ -2208,11 +2803,27 @@
             });
         },
 
+        /** An item element given a 3D model becomes a 3D model, and the other way round (same place, group, conditions) */
+        swapItemModel(old, id) {
+            const m = this.menu(), i = m.elements.indexOf(old);
+            if (i < 0) return;
+            const model = isModelId(id);
+            this.checkpoint();
+            const e = M.newElement(model ? 'custom_model' : 'item', m);
+            ['id', 'hidden', 'locked', 'scrollGroup', 'visibility', 'motion', 'group', 'component', 'tooltip', 'spin'].forEach(k => { if (k in old) e[k] = old[k]; });
+            e.x = Math.round(old.x + (old.w - e.w) / 2); e.y = Math.round(old.y + (old.h - e.h) / 2);
+            e.name = itemName(id);
+            e[model ? 'modelId' : 'item'] = id;
+            m.elements[i] = e;
+            this.changed();
+        },
+
         pickModel() {
             const e = this.element();
             if (!e || e.type !== 'custom_model' || !GS.Items) return;
-            GS.Items.pick(e.modelId, { tab: 'models', title: 'Choose a 3D Model (ModelEngine / BetterModel)' }).then(id => {
+            GS.Items.pick(e.modelId, { tab: 'models', title: 'Choose an item or a 3D model' }).then(id => {
                 if (!id) return;
+                if (!isModelId(id) && !String(id).includes('{')) return this.swapItemModel(e, id);
                 this.checkpoint();
                 const auto = !e.name || /^3D Model \d+$/.test(e.name) || e.name === itemName(e.modelId);
                 e.modelId = id;
@@ -2243,18 +2854,77 @@
                 else {
                     const e = this.element();
                     if (!e) return;
-                    const first = !e.image && key === 'image';
+                    const first = (!e.image || this.isStyled(e)) && key === 'image';
+                    if (e.type === 'button' && key === 'image') this.dropStyle(e);
                     e[key] = id;
+                    if (key === 'image' && first) e.detail = Math.max(1, this.project.images[id].res || 1);
+                    if (e.type === 'image' && e.gen) { delete e.gen; e.detail = Math.max(1, this.project.images[id].res || 1); }
                     if (first) { const gs = M.imageGuiSize(this.project.images[id], e.detail); e.w = gs.w; e.h = gs.h; }
                 }
                 this.changed();
             });
         },
 
+        /* ───────────── Pixel Studio (js/pixelstudio.js) ───────────── */
+
+        /** Insert → Draw pixel art: a new picture element */
+        addPixel() {
+            if (!window.KzPixelStudio) return;
+            KzPixelStudio.open({
+                title: 'Pixel Studio · GUI picture', saveLabel: 'Add to menu', w: 32, h: 32,
+                onSave: (r) => {
+                    [r].concat(r.extra || []).forEach((x, n) => this.addPixelElement(x, n));
+                },
+            }).catch(err => GS.toast('Could not open Pixel Studio: ' + err.message, 'error'));
+        },
+        /** one Pixel Studio picture → a new picture element (n staggers several) */
+        addPixelElement(r, n) {
+            const ids = r.frames.map((d, i) => M.addImage(this.project, { name: r.name + (i ? '_' + (i + 1) : '') + '.png', data: d, w: r.w, h: r.h }));
+            this.addElement('image', ids[0]);
+            const e = this.element();
+            if (!e) return;
+            if (n) { const m = this.menu(); e.x = Math.min(Math.max(0, m.width - e.w), e.x + 8 * n); e.y = Math.min(Math.max(0, m.height - e.h), e.y + 8 * n); }
+            if (ids.length > 1) { e.frames = ids.slice(1, 64); e.fps = r.fps; }
+            if (r.doc) e.pixelDoc = r.doc;
+            this.changed();
+        },
+        /** Properties → Edit pixels: redraw the element's picture (a shape or icon becomes a plain picture) */
+        pixelEdit() {
+            const e = this.element();
+            if (!e || !window.KzPixelStudio) return;
+            const im = this.project.images[e.image];
+            if (!im) return this.addPixel();
+            const frames = [im.data].concat((e.frames || []).map(id => this.project.images[id] && this.project.images[id].data).filter(Boolean));
+            const elId = e.id;
+            KzPixelStudio.open({
+                title: 'Pixel Studio · GUI picture', saveLabel: 'Apply',
+                name: String(im.name || 'pixel_art').replace(/\.[a-z0-9]+$/i, ''),
+                image: im.data, frames: frames.length > 1 ? frames : null, fps: e.fps, doc: e.pixelDoc,
+                onSave: (r) => {
+                    const el = this.element(elId);
+                    if (!el) return;
+                    this.checkpoint();
+                    const res = Math.max(1, im.res || 1);
+                    const ids = r.frames.map((d, i) => M.addImage(this.project, { name: r.name + (i ? '_' + (i + 1) : '') + '.png', data: d, w: r.w, h: r.h, res }));
+                    const old = M.imageGuiSize(im, el.detail);
+                    const follows = el.w === old.w && el.h === old.h;
+                    if (el.type === 'button') this.dropStyle(el);
+                    if (el.type === 'image' && el.gen) delete el.gen;
+                    el.image = ids[0];
+                    el.frames = ids.slice(1, 64);
+                    if (ids.length > 1) el.fps = r.fps;
+                    el.pixelDoc = r.doc || null;
+                    if (follows) { const gs = M.imageGuiSize(this.project.images[ids[0]], el.detail); el.w = gs.w; el.h = gs.h; }
+                    this.changed();
+                    (r.extra || []).forEach((x, n) => this.addPixelElement(x, n + 1));
+                },
+            }).catch(err => GS.toast('Could not open Pixel Studio: ' + err.message, 'error'));
+        },
+
         clearImage(key) {
             this.checkpoint();
             if (key === 'cursor.image') this.project.cursor.image = null;
-            else { const e = this.element(); if (e) e[key] = null; }
+            else { const e = this.element(); if (e) { e[key] = null; if (key === 'image') this.dropStyle(e); } }
             this.changed();
         },
 
@@ -2274,11 +2944,12 @@
         openAssets(tab) {
             GS.Assets.open({
                 tab,
+                onPicture: () => this.add('picture'),
                 onApply: (pic, gen) => {
                     const id = M.addImage(this.project, pic);
                     this.addElement('image', id);
                     const e = this.element();
-                    if (e) { e.gen = gen; e.detail = pic.res || 1; e.w = pic.gw; e.h = pic.gh; this.changed(); }
+                    if (e) { e.gen = gen; if (gen.kind === 'preset') gen.pic = id; e.detail = pic.res || 1; e.w = pic.gw; e.h = pic.gh; this.changed(); }
                 }
             });
         },
@@ -2288,27 +2959,26 @@
             if (!e || !e.gen) return;
             const gen = JSON.parse(JSON.stringify(e.gen));
             if (gen.kind === 'shape') { gen.opts.w = e.w; gen.opts.h = e.h; if (gen.opts.look === 'pixel' && gen.opts.shadow) { gen.opts.w--; gen.opts.h--; } }
-            GS.Assets.open({
-                gen,
-                onApply: (pic, g) => {
-                    this.checkpoint();
-                    e.image = M.addImage(this.project, pic);
-                    e.gen = g; e.detail = pic.res || 1; e.w = pic.gw; e.h = pic.gh;
-                    this.changed();
-                }
-            });
+            if (gen.kind === 'preset') { gen.opts.w = e.w; gen.opts.h = e.h; }
+            GS.Assets.open({ gen, forButton: e.type === 'button' && gen.kind === 'shape' ? 'image' : null, onApply: (pic, g, hover) => this.applyArt(e.id, pic, g, hover), onPicture: () => this.setImage('image') });
         },
         /** Shape… on a button picture: draws it at the button's size (+ the hover picture one shade lighter) */
-        shapeForButton(key) {
+        shapeForButton(key, tab) {
             const e = this.element();
             if (!e || e.type !== 'button') return;
             GS.Assets.open({
-                tab: 'shapes', size: { w: e.w, h: e.h }, forButton: key,
+                tab: tab || 'shapes', size: { w: e.w, h: e.h }, forButton: key,
                 onApply: (pic, gen, hover) => {
                     this.checkpoint();
                     e[key] = M.addImage(this.project, pic);
                     if (hover && key === 'image') e.hoverImage = M.addImage(this.project, hover);
-                    if (key === 'image') { e.w = pic.gw; e.h = pic.gh; e.detail = pic.res || 1; }
+                    if (hover && key === 'offImage') e.offHoverImage = M.addImage(this.project, hover);
+                    if (key === 'image') {
+                        this.dropStyle(e);
+                        e.w = pic.gw; e.h = pic.gh; e.detail = pic.res || 1;
+                        e.gen = Object.assign(gen, { pic: e.image }, hover ? { hoverPic: e.hoverImage } : {});
+                        if (gen.kind === 'preset') { this.styleLabel(e); this.drawPanel(e); }
+                    }
                     this.changed();
                 }
             });
@@ -2655,6 +3325,9 @@
             const m = M.newMenu(id, 'New Menu');
             m.width = cur.width; m.height = cur.height;
             m.fullscreen = !!cur.fullscreen;
+            m.javaMode = cur.javaMode === 'mouse' ? 'mouse' : 'hologram';
+            m.mouseClose = cur.mouseClose || 'Close';
+            m.mouseTitle = !!cur.mouseTitle;
             this.project.menus.push(m);
             this.menuIndex = this.project.menus.length - 1;
             this.selected = null;
@@ -2843,7 +3516,9 @@
                     if (!moved) { this.checkpoint(); moved = true; }
                     if (mode === 'move') {
                         // the element under the mouse snaps + magnetizes to smart alignment guides
-                        let ddx = snap(orig.x + dx) - orig.x, ddy = snap(orig.y + dy) - orig.y;
+                        const mouseBtnSnap = !mv.altKey && GS.Mouse && GS.Mouse.isMouse(m) && (e.type === 'button' || e.type === 'input' || e.type === 'control');
+                        let ddx = snap(orig.x + dx) - orig.x;
+                        let ddy = mouseBtnSnap ? (Math.round((orig.y + dy) / GS.Mouse.ROW) * GS.Mouse.ROW - orig.y) : (snap(orig.y + dy) - orig.y);
                         let gx = null, gy = null;
                         if (!mv.altKey) {
                             const candX = orig.x + ddx;
@@ -2854,14 +3529,16 @@
                                 if (Math.abs(diff) < Math.abs(bestDx)) { bestDx = diff; gx = rx; }
                             }
                             if (gx != null) ddx += bestDx;
-                            const candY = orig.y + ddy;
-                            const ptsY = [candY, Math.round(candY + orig.h / 2), candY + orig.h];
-                            let bestDy = 5;
-                            for (const py of ptsY) for (const ry of refYs) {
-                                const diff = ry - py;
-                                if (Math.abs(diff) < Math.abs(bestDy)) { bestDy = diff; gy = ry; }
+                            if (!mouseBtnSnap) {
+                                const candY = orig.y + ddy;
+                                const ptsY = [candY, Math.round(candY + orig.h / 2), candY + orig.h];
+                                let bestDy = 5;
+                                for (const py of ptsY) for (const ry of refYs) {
+                                    const diff = ry - py;
+                                    if (Math.abs(diff) < Math.abs(bestDy)) { bestDy = diff; gy = ry; }
+                                }
+                                if (gy != null) ddy += bestDy;
                             }
-                            if (gy != null) ddy += bestDy;
                         }
                         if (guidesEl) {
                             guidesEl.innerHTML = (gx != null ? `<div class="gs-guide-v" style="left:${gx}px"></div>` : '')
@@ -2874,9 +3551,14 @@
                         if (mode.includes('s')) h = Math.max(1, snap(orig.h + dy));
                         if (mode.includes('w')) { const nx = snap(orig.x + dx); w = Math.max(1, orig.x + orig.w - nx); x = orig.x + orig.w - w; }
                         if (mode.includes('n')) { const ny = snap(orig.y + dy); h = Math.max(1, orig.y + orig.h - ny); y = orig.y + orig.h - h; }
-                        if (mv.shiftKey && (e.image && this.project.images[e.image])) {
-                            const im = this.project.images[e.image];
-                            h = Math.max(1, Math.round(w * im.h / im.w));
+                        // a corner scales in proportion (Shift = freely), a side stretches
+                        if (mode.length === 2 && !mv.shiftKey) {
+                            const sx = w / orig.w, sy = h / orig.h;
+                            const s = Math.abs(sx - 1) >= Math.abs(sy - 1) ? sx : sy;
+                            w = Math.max(1, Math.round(orig.w * s));
+                            h = Math.max(1, Math.round(orig.h * s));
+                            if (mode.includes('w')) x = orig.x + orig.w - w;
+                            if (mode.includes('n')) y = orig.y + orig.h - h;
                         }
                         Object.assign(e, { x, y, w, h });
                     }
@@ -3092,10 +3774,16 @@
                 }
                 const kind = ev.target.closest('[data-map-kind]');
                 if (kind) return this.applyField('mapMode', kind.dataset.mapKind, false);
+                const look = ev.target.closest('[data-look]');
+                if (look) return this.setLook(look.dataset.look);
+                const pkind = ev.target.closest('[data-panel-kind]');
+                if (pkind) return this.setPanelStyle({ kind: pkind.dataset.panelKind });
+                const pcol = ev.target.closest('[data-panel-color]');
+                if (pcol) return this.setPanelStyle({ color: pcol.dataset.panelColor });
                 const pick = ev.target.closest('[data-pick]');
                 if (pick) return this.setImage(pick.dataset.pick);
                 const gpick = ev.target.closest('[data-gen-pick]');
-                if (gpick) return this.shapeForButton(gpick.dataset.genPick);
+                if (gpick) return this.shapeForButton(gpick.dataset.genPick, gpick.dataset.genTab);
                 const clear = ev.target.closest('[data-clear]');
                 if (clear) return this.clearImage(clear.dataset.clear);
                 const fdel = ev.target.closest('[data-frame-del]');
@@ -3178,6 +3866,8 @@
                     }
                     return;
                 }
+                const jm = ev.target.closest('[data-java-mode]');
+                if (jm) { this.switchJavaMode(jm.dataset.javaMode); return; }
                 const act = ev.target.closest('[data-action]');
                 if (!act) return;
                 const a = act.dataset.action;
@@ -3340,6 +4030,7 @@
                 else if (a === 'clear-frames') this.clearFrames();
                 else if (a === 'play-motion') this.playMotion();
                 else if (a === 'edit-gen') this.editGenerated();
+                else if (a === 'pixel-edit') this.pixelEdit();
                 else if (a === 'pick-item') this.pickItem();
                 else if (a === 'pick-model') this.pickModel();
                 else if (a === 'open-custom-assets') GS.CustomAssets && GS.CustomAssets.openManagerDialog(() => this.renderAll());
@@ -3348,6 +4039,15 @@
                 else if (a === 'link-confirm') this.linkConfirmDialog();
                 else if (a === 'add-next-page') this.addNextPage();
                 else if (a === 'open-flow') this.openFlowDialog();
+                else if (a === 'fit-388') {
+                    if (GS.Mouse) {
+                        this.checkpoint();
+                        GS.Mouse.fitMenuToWidth(this.menu(), GS.Mouse.SAFE_W);
+                        this.changed();
+                        this.zoomFit();
+                        GS.toast('Resized menu to 388 px wide', 'ok');
+                    }
+                }
                 else if (a === 'fs-this' || a === 'fs-all') {
                     this.checkpoint();
                     (a === 'fs-all' ? this.project.menus : [this.menu()]).forEach(mm => { mm.fullscreen = true; });
@@ -3372,6 +4072,8 @@
                 this.platform = b.dataset.platform;
                 this.renderCanvas(); this.renderStatus();
             });
+            const simBtn = $('#gs-sim-btn');
+            if (simBtn) simBtn.addEventListener('click', () => this.openSimPopover(simBtn));
         },
 
         /* ───────────── Player Model in 3D: angle, drag to turn, live turning in Preview ───────────── */
@@ -3490,7 +4192,7 @@
             const els = this.previewMode ? M.expandRepeats(this.menu()) : this.menu().elements;
             for (let i = els.length - 1; i >= 0; i--) {
                 const e = els[i];
-                if (!this.shownInPreview(e) || (e.type !== 'button' && e.type !== 'input')) continue;
+                if (!this.shownInPreview(e) || (e.type !== 'button' && e.type !== 'input' && e.type !== 'control')) continue;
                 const eff = this.effectivePos(e);
                 if (eff.area && (p.x < eff.area.x || p.y < eff.area.y || p.x >= eff.area.x + eff.area.w || p.y >= eff.area.y + eff.area.h)) continue;
                 if (p.x >= eff.x && p.y >= eff.y && p.x < eff.x + e.w && p.y < eff.y + e.h) return e;
@@ -3526,10 +4228,50 @@
             box.style.top = Math.round(ty) + 'px';
         },
         previewClick(p) {
-            const hit = this.hitTest(p);
-            if (!hit) return;
-            if (this._mo) this._mo.press[hit.id] = this._mo.now();
             const cur = this.menu();
+            let hit = null;
+            if (this.previewDropdownId && GS.Controls) {
+                const ddEl = cur.elements.find(x => x.id === this.previewDropdownId && x.type === 'control' && x.controlKind === 'dropdown');
+                this.previewDropdownId = null;
+                if (ddEl) {
+                    const lay = GS.Controls.popupLayoutOf(ddEl, cur);
+                    const picked = lay.items.find(it => p.x >= lay.x && p.x <= lay.x + lay.w && p.y >= it.y && p.y <= it.y + it.h);
+                    if (picked) {
+                        this.previewVars[ddEl.varName] = picked.value;
+                        this.renderCanvas();
+                        if (!(ddEl.actions && ddEl.actions.length)) return;
+                        hit = ddEl;
+                    }
+                }
+                if (!hit) { this.renderCanvas(); return; }
+            }
+            if (!hit) {
+                hit = this.hitTest(p);
+                if (!hit) return;
+                if (this._mo) this._mo.press[hit.id] = this._mo.now();
+                if (hit.type === 'control' && GS.Controls) {
+                    const vals = GS.Controls.valuesOf(hit);
+                    const curV = GS.Controls.resolveValue(hit, this.previewVars[hit.varName]);
+                    const zones = GS.Controls.zonesOf(hit);
+                    const z = zones.find(zz => p.x >= zz.x && p.x <= zz.x + zz.w && p.y >= zz.y && p.y <= zz.y + zz.h) || zones[0];
+                    if (!z) return;
+                    if (z.op === 'dropdown') {
+                        this.previewDropdownId = hit.id;
+                        this.renderCanvas();
+                        return;
+                    }
+                    let nextV = curV;
+                    const idx = Math.max(0, vals.indexOf(curV));
+                    if (z.op === 'prev') nextV = vals[Math.max(0, idx - 1)];
+                    else if (z.op === 'next') nextV = vals[Math.min(vals.length - 1, idx + 1)];
+                    else if (z.op === 'toggle') nextV = curV === 'on' ? 'off' : 'on';
+                    else if (z.op === 'set' && z.val !== '') nextV = z.val;
+                    if (z.op === 'none') return;
+                    this.previewVars[hit.varName] = nextV;
+                    this.renderCanvas();
+                    if (!(hit.actions && hit.actions.length) && !(hit.onActions && hit.onActions.length) && !(hit.offActions && hit.offActions.length)) return;
+                }
+            }
             if (hit.type === 'input') {
                 const vname = hit.varName || 'qty';
                 const curV = (vname in this.previewVars) ? this.previewVars[vname] : (hit.defaultValue == null ? '1' : String(hit.defaultValue));
@@ -3548,6 +4290,9 @@
                 if (!(hit.actions && hit.actions.length)) return;
             }
             let rawActs = (hit.actions || []).slice();
+            if (hit.type === 'control' && (hit.controlKind === 'switch' || hit.controlKind === 'checkbox')) {
+                rawActs = rawActs.concat(this.previewVars[hit.varName] === 'on' ? (hit.onActions || []) : (hit.offActions || []));
+            }
             const preCheck = rawActs.map(a => String(a).trim()).filter(Boolean);
             for (const ra of preCheck) {
                 if (!/^require:/i.test(ra)) continue;
@@ -3807,6 +4552,9 @@
             const id = this.uniqueMenuId(title.trim());
             const m = M.newMenu(id, title.trim());
             m.width = cur.width; m.height = cur.height; m.fullscreen = !!cur.fullscreen;
+            m.javaMode = cur.javaMode === 'mouse' ? 'mouse' : 'hologram';
+            m.mouseClose = cur.mouseClose || 'Close';
+            m.mouseTitle = !!cur.mouseTitle;
             // copy window backdrop image if present so style matches
             const bg = cur.elements.find(x => x.type === 'image' && x.x === 0 && x.y === 0 && x.w === cur.width && x.h === cur.height);
             if (bg) m.elements.push(Object.assign(M.newElement('image', m), { name: bg.name, x: 0, y: 0, w: bg.w, h: bg.h, image: bg.image, detail: bg.detail || 1 }));
@@ -3864,6 +4612,9 @@
             const cid = this.uniqueMenuId('confirm');
             const cm = M.newMenu(cid, `Confirm: ${labelClean}`);
             cm.width = cur.width; cm.height = cur.height; cm.fullscreen = !!cur.fullscreen;
+            cm.javaMode = cur.javaMode === 'mouse' ? 'mouse' : 'hologram';
+            cm.mouseClose = cur.mouseClose || 'Close';
+            cm.mouseTitle = !!cur.mouseTitle;
             cm.backdrop = cur.backdrop; cm.backdropAlpha = cur.backdropAlpha;
             const bg = cur.elements.find(x => x.type === 'image' && x.x === 0 && x.y === 0 && x.w === cur.width && x.h === cur.height);
             if (bg) cm.elements.push(Object.assign(M.newElement('image', cm), { name: bg.name, x: 0, y: 0, w: bg.w, h: bg.h, image: bg.image, detail: bg.detail || 1 }));
@@ -3902,6 +4653,9 @@
             const id = `${stem}_p${n}`;
             const next = M.newMenu(id, `${cur.title || cur.id} (${n})`);
             next.width = cur.width; next.height = cur.height; next.fullscreen = !!cur.fullscreen;
+            next.javaMode = cur.javaMode === 'mouse' ? 'mouse' : 'hologram';
+            next.mouseClose = cur.mouseClose || 'Close';
+            next.mouseTitle = !!cur.mouseTitle;
             next.backdrop = cur.backdrop; next.backdropAlpha = cur.backdropAlpha;
             const bg = cur.elements.find(x => x.type === 'image' && x.x === 0 && x.y === 0 && x.w === cur.width && x.h === cur.height);
             if (bg) next.elements.push(Object.assign(M.newElement('image', next), { name: bg.name, x: 0, y: 0, w: bg.w, h: bg.h, image: bg.image, detail: bg.detail || 1 }));
@@ -3922,229 +4676,651 @@
             GS.toast(`Added page "${id}" linked to "${cur.id}"`, 'ok');
         },
 
+        /**
+         * UI Flow: one card per menu with a row (and a port ●) per button and for Next / Prev page, like the
+         * Dialogue editor's Flow. Drag a port onto a card to link it, click a line then Delete / ✕ (or
+         * right-click a port) to unlink, drag cards around (positions are kept in project.flow.pos).
+         */
         openFlowDialog() {
-            const p = this.project;
-            const menus = p.menus;
-            const ids = new Set(menus.map(m => m.id));
-            const incoming = new Map(menus.map(m => [m.id, 0]));
-            const edges = [];
-            menus.forEach(m => {
-                if (m.nextPage) {
-                    edges.push({ from: m.id, to: m.nextPage, kind: 'page', field: 'nextPage', label: 'nextPage', broken: !ids.has(m.nextPage) });
-                    if (ids.has(m.nextPage)) incoming.set(m.nextPage, (incoming.get(m.nextPage) || 0) + 1);
+            const ed = this;
+            const NODE_W = 210, COL_W = 290, ROW_H = 22, HEAD_H = 52;
+            const strip = (s) => String(s || '').replace(/[&§][0-9a-fk-or]/gi, '').trim();
+            const NAV_RE = /^(open:|back$|close$|next$|prev$)/i;
+            const menus = () => ed.project.menus;
+
+            const flowPos = () => {
+                const p = ed.project;
+                if (!p.flow || typeof p.flow !== 'object') p.flow = {};
+                if (!p.flow.pos || typeof p.flow.pos !== 'object') p.flow.pos = {};
+                return p.flow.pos;
+            };
+
+            /** the navigation a button does: {kind:'open', target, raw} | {kind:'back'|'close'|'next'|'prev'} | null */
+            const navOf = (el) => {
+                for (const a of el.actions || []) {
+                    const t = String(a).trim();
+                    const m = /^open:(.+)$/i.exec(t);
+                    if (m) {
+                        const raw = m[1].trim();
+                        const qi = raw.indexOf('?');
+                        return { kind: 'open', target: (qi >= 0 ? raw.slice(0, qi) : raw).trim(), raw: t };
+                    }
+                    const low = t.toLowerCase();
+                    if (low === 'back' || low === 'close' || low === 'next' || low === 'prev') return { kind: low };
                 }
-                if (m.prevPage) {
-                    edges.push({ from: m.id, to: m.prevPage, kind: 'page', field: 'prevPage', label: 'prevPage', broken: !ids.has(m.prevPage) });
-                    if (ids.has(m.prevPage)) incoming.set(m.prevPage, (incoming.get(m.prevPage) || 0) + 1);
+                return null;
+            };
+
+            /** buttons shown as rows: every visible button, and inputs that open a menu */
+            const rowsOf = (m) => m.elements.filter(e => !e.hidden
+                && (e.type === 'button' || (e.type === 'input' && (navOf(e) || {}).kind === 'open')));
+
+            /* View options (each one can be switched off in the bar; kept for the next time) */
+            const VIEW_KEY = 'kz_gs_flow_view';
+            const view = Object.assign({ hubTags: true, focus: true, compact: true }, (() => {
+                try { return JSON.parse(localStorage.getItem(VIEW_KEY) || '{}') || {}; } catch { return {}; }
+            })());
+            const saveView = () => { try { localStorage.setItem(VIEW_KEY, JSON.stringify(view)); } catch { /* private mode */ } };
+            /** cards opened with "+N more" while "Only linked buttons" is on */
+            const expanded = new Set();
+            /** a menu that many others link to (main, hub, shop...) */
+            const HUB_MIN_SOURCES = 4;
+
+            /** what a card shows: link rows, then hidden rows when compact (and not expanded) */
+            const cardRows = (m) => {
+                const all = rowsOf(m);
+                const showAll = !view.compact || expanded.has(m.id);
+                const btns = showAll ? all : all.filter(e => navOf(e));
+                const pages = (showAll ? ['next', 'prev'] : ['next', 'prev'].filter(k => m[k === 'next' ? 'nextPage' : 'prevPage']));
+                const hidden = (all.length - btns.length) + (2 - pages.length);
+                return { btns, pages, hidden, showAll };
+            };
+
+            const estH = (m) => {
+                const r = cardRows(m);
+                return HEAD_H + (r.btns.length + r.pages.length + (r.hidden || (view.compact && r.showAll) ? 1 : 0)) * ROW_H + 8;
+            };
+
+            /** ids of menus that at least HUB_MIN_SOURCES other menus open with a button */
+            const hubIds = () => {
+                const sources = new Map();
+                menus().forEach(m => rowsOf(m).forEach(e => {
+                    const n = navOf(e);
+                    if (!n || n.kind !== 'open' || n.target === m.id) return;
+                    if (!sources.has(n.target)) sources.set(n.target, new Set());
+                    sources.get(n.target).add(m.id);
+                }));
+                const out = new Set();
+                sources.forEach((s, id) => { if (s.size >= HUB_MIN_SOURCES) out.add(id); });
+                return out;
+            };
+
+            const outTargets = (m) => {
+                const out = [];
+                rowsOf(m).forEach(e => { const n = navOf(e); if (n && n.kind === 'open') out.push(n.target); });
+                if (m.nextPage) out.push(m.nextPage);
+                return out;
+            };
+
+            /** columns by link depth from the first menu (and menus with their own command); the rest last */
+            const autoLayout = (force) => {
+                const list = menus();
+                const pos = flowPos();
+                const byId = new Map(list.map((m, i) => [m.id, i]));
+                const depth = list.map(() => -1);
+                const q = [];
+                list.forEach((m, i) => { if (i === 0 || m.command) { depth[i] = 0; q.push(i); } });
+                while (q.length) {
+                    const i = q.shift();
+                    for (const t of outTargets(list[i])) {
+                        const j = byId.get(t);
+                        if (j != null && depth[j] < 0) { depth[j] = depth[i] + 1; q.push(j); }
+                    }
                 }
-                m.elements.forEach(e => {
-                    if ((e.type !== 'button' && e.type !== 'input') || e.hidden) return;
-                    (e.actions || []).forEach(a => {
-                        const rawAction = String(a).trim();
-                        const t = /^open:(.+)$/i.exec(rawAction);
-                        if (t) {
-                            const raw = t[1].trim();
-                            const qi = raw.indexOf('?');
-                            const tid = (qi >= 0 ? raw.slice(0, qi) : raw).trim();
-                            if (!tid) return;
-                            const rawLbl = String(e.label || e.name || 'btn').replace(/[&§][0-9a-fk-or]/gi, '').trim() || 'btn';
-                            edges.push({ from: m.id, to: tid, kind: 'open', btnId: e.id, rawAction, label: rawLbl, broken: !/\{[^}]+\}/.test(tid) && !ids.has(tid) });
-                            if (ids.has(tid)) incoming.set(tid, (incoming.get(tid) || 0) + 1);
-                        }
+                const maxD = Math.max(0, ...depth);
+                const colOf = (i) => (depth[i] < 0 ? maxD + 1 : depth[i]);
+                // Within each column, put a card next to the cards that link to it (average row of its
+                // sources in earlier columns), so lines run mostly straight instead of crossing. Links to hub
+                // menus are left out: everything points at those and they would pull every card the same way.
+                const hubs = hubIds();
+                const preds = list.map(() => []);
+                list.forEach((m, i) => outTargets(m).forEach(t => {
+                    const j = byId.get(t);
+                    if (j != null && j !== i && !hubs.has(t)) preds[j].push(i);
+                }));
+                const cols = {};
+                list.forEach((m, i) => { (cols[colOf(i)] = cols[colOf(i)] || []).push(i); });
+                const rank = new Map();
+                Object.values(cols).forEach(c => c.forEach((i, r) => rank.set(i, r)));
+                for (let pass = 0; pass < 3; pass++) {
+                    Object.keys(cols).map(Number).sort((a, b) => a - b).forEach(d => {
+                        const score = (i) => {
+                            const ps = preds[i].filter(j => colOf(j) < d);
+                            return ps.length ? ps.reduce((s, j) => s + rank.get(j) + colOf(j) * 0.001, 0) / ps.length : rank.get(i);
+                        };
+                        const scored = cols[d].map(i => [i, score(i)]);
+                        scored.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+                        cols[d] = scored.map(x => x[0]);
+                        cols[d].forEach((i, r) => rank.set(i, r));
+                    });
+                }
+                Object.keys(cols).forEach(dk => {
+                    const d = Number(dk);
+                    let y = 24;
+                    cols[d].forEach(i => {
+                        const m = list[i];
+                        if (force || !pos[m.id]) pos[m.id] = { x: 30 + d * COL_W, y };
+                        y += estH(m) + 24;
                     });
                 });
-            });
+                // forget positions of menus that are gone
+                Object.keys(pos).forEach(id => { if (!byId.has(id)) delete pos[id]; });
+            };
 
-            const cols = Math.max(2, Math.min(4, Math.ceil(Math.sqrt(menus.length))));
-            const cardW = 188, cardH = 88, gapX = 56, gapY = 42, pad = 24;
-            const pos = new Map();
-            menus.forEach((m, idx) => {
-                const c = idx % cols, r = Math.floor(idx / cols);
-                pos.set(m.id, { x: pad + c * (cardW + gapX), y: pad + r * (cardH + gapY) });
-            });
-            const rows = Math.ceil(menus.length / cols);
-            const canvasW = Math.max(640, pad * 2 + cols * cardW + Math.max(0, cols - 1) * gapX);
-            const canvasH = Math.max(260, pad * 2 + rows * cardH + Math.max(0, rows - 1) * gapY);
+            const legend = `
+                <span><i style="background:#6aa9ef"></i>Button → menu (<code>open:</code>)</span>
+                <span><i style="background:#46c882"></i>Next / Prev page</span>`;
 
-            const svgPaths = edges.map(ed => {
-                const a = pos.get(ed.from), b = pos.get(ed.to);
-                if (!a || !b) return '';
-                const x1 = a.x + cardW / 2, y1 = a.y + cardH / 2;
-                const x2 = b.x + cardW / 2, y2 = b.y + cardH / 2;
-                const dx = x2 - x1, dy = y2 - y1;
-                const cx1 = x1 + dx * 0.35 - dy * 0.14, cy1 = y1 + dy * 0.35 + dx * 0.14;
-                const cx2 = x1 + dx * 0.65 - dy * 0.14, cy2 = y1 + dy * 0.65 + dx * 0.14;
-                const mx = 0.125 * x1 + 0.375 * cx1 + 0.375 * cx2 + 0.125 * x2;
-                const my = 0.125 * y1 + 0.375 * cy1 + 0.375 * cy2 + 0.125 * y2;
-                const col = ed.broken ? '#e5534b' : ed.kind === 'page' ? '#46c882' : '#52a0f0';
-                const dash = ed.kind === 'page' ? 'stroke-dasharray="5 4"' : '';
-                const tagTxt = ed.label.length > 16 ? ed.label.slice(0, 15) + '…' : ed.label;
-                const pillW = Math.max(36, tagTxt.length * 6.4 + 10);
-                return `<path d="M ${x1} ${y1} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${x2} ${y2}" fill="none" stroke="${col}" stroke-width="2" ${dash} marker-end="url(#${ed.kind === 'page' ? 'arr-p' : 'arr-o'})" opacity="0.85"/>`
-                    + `<rect x="${(mx - pillW / 2).toFixed(1)}" y="${(my - 8).toFixed(1)}" width="${pillW.toFixed(1)}" height="16" rx="4" fill="#181c24" stroke="${col}" stroke-width="1"/>`
-                    + `<text x="${mx.toFixed(1)}" y="${(my + 3.5).toFixed(1)}" text-anchor="middle" fill="#e6edf7" font-size="10" font-family="Segoe UI, sans-serif">${esc(tagTxt)}</text>`;
-            }).join('');
-
-            const cardsHtml = menus.map((m, idx) => {
-                const pt = pos.get(m.id);
-                const hasBack = m.elements.some(e => e.type === 'button' && (e.actions || []).some(a => a.trim().toLowerCase() === 'back'));
-                const brokenCount = edges.filter(ed => ed.from === m.id && ed.broken).length;
-                const isOrphan = idx > 0 && !m.command && (incoming.get(m.id) || 0) === 0;
-                const tags = [];
-                if (m.command) tags.push(`<span class="gs-page-badge">/${esc(m.command)}</span>`);
-                if (hasBack) tags.push(`<span class="gs-page-badge">↩ back</span>`);
-                if (m.nextPage) tags.push(`<span class="gs-page-badge page">→ ${esc(m.nextPage)}</span>`);
-                if (brokenCount) tags.push(`<span class="gs-page-badge warn">${brokenCount} broken</span>`);
-                if (isOrphan) tags.push(`<span class="gs-page-badge warn">unlinked</span>`);
-                return `<div class="gs-flow-card ${idx === this.menuIndex ? 'active' : ''} ${isOrphan ? 'orphan' : ''}" data-flow-idx="${idx}" style="left:${pt.x}px;top:${pt.y}px">
-                    <div class="gs-flow-title">${esc(m.title || m.id)}</div>
-                    <div class="gs-flow-meta">${esc(m.id)} · ${m.width}×${m.height}</div>
-                    <div class="gs-flow-tags">${tags.join('') || '<span class="gs-page-badge">page</span>'}</div>
-                </div>`;
-            }).join('');
-
-            const opts = menus.map(m => `<option value="${esc(m.id)}">${esc(m.title || m.id)} (${esc(m.id)})</option>`).join('');
-            const linksListHtml = edges.length
-                ? edges.map((ed, i) => `<div class="gs-flow-link-row">
-                    <span><b>${esc(ed.from)}</b> <code class="gs-page-badge ${ed.kind === 'page' ? 'page' : ''}">${esc(ed.label)}</code> → <b>${esc(ed.to)}</b>${ed.broken ? ' <em class="gs-page-badge warn">missing</em>' : ''}</span>
-                    <button type="button" class="ghost-btn small danger gs-flow-unlink" data-unlink-idx="${i}">Unlink</button>
-                  </div>`).join('')
-                : `<div class="gs-muted small">No menu connections yet. Choose a mode above to link an existing button, confirm dialog, or page.</div>`;
+            const opts = () => menus().map(m => `<option value="${esc(m.id)}">${esc(m.title || m.id)} (${esc(m.id)})</option>`).join('');
 
             const body = `
-                <div class="gs-flow-bar">
-                  <label>From <select id="gs-flow-from">${opts}</select></label>
-                  <label>Link type <select id="gs-flow-mode">
-                    <option value="bind-btn">Existing button → Open menu</option>
-                    <option value="confirm">Confirm flow (Button → Confirm → Yes / No)</option>
-                    <option value="page">Pagination (Next / Prev page)</option>
-                    <option value="back-btn">Existing button → Back</option>
-                    <option value="new-btn">Create new styled button → Open menu</option>
-                  </select></label>
-                  <label id="gs-flow-btn-wrap">Button <select id="gs-flow-btn"></select></label>
-                  <label id="gs-flow-to-wrap">Target <select id="gs-flow-to">${opts}</select></label>
-                  <label id="gs-flow-label-wrap" style="display:none">Label <input type="text" id="gs-flow-label" placeholder="Button label" value="Open" /></label>
-                  <button type="button" class="primary-btn small" id="gs-flow-apply">Apply Link</button>
+                <div class="gs-flow2-bar">
+                  <span class="gs-flow2-hint">Drag <b>●</b> onto a menu to link · click a line then <b>Delete</b> / ✕ to unlink · right-click ● to unlink · click a card to edit it</span>
+                  <span class="gs-flow-legend">${legend}</span>
+                  <button type="button" class="ghost-btn small" id="gs-flow-layout" title="Arrange the menus by link order">Auto Layout</button>
                 </div>
-                <div class="gs-flow-canvas">
-                  <div class="gs-flow-inner" style="width:${canvasW}px;height:${canvasH}px">
-                    <svg class="gs-flow-svg" width="${canvasW}" height="${canvasH}">
-                      <defs>
-                        <marker id="arr-o" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#52a0f0"/></marker>
-                        <marker id="arr-p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#46c882"/></marker>
-                      </defs>
-                      ${svgPaths}
-                    </svg>
-                    ${cardsHtml}
+                <div class="gs-flow2-view">
+                  <span class="gs-muted">Tidy view:</span>
+                  <label title="Links to a menu that ${HUB_MIN_SOURCES}+ menus open (main, hub...) show as a small → tag instead of a long line. Hover a card to see its lines.">
+                    <input type="checkbox" data-view="hubTags"> Hub links as tags</label>
+                  <label title="Hovering a card shows only its own lines; the rest fade out">
+                    <input type="checkbox" data-view="focus"> Focus on hover</label>
+                  <label title="Cards list only buttons that go somewhere; click &quot;+N more&quot; on a card for the rest">
+                    <input type="checkbox" data-view="compact"> Only linked buttons</label>
+                </div>
+                <div class="gs-flow2-scroll">
+                  <div class="gs-flow2-canvas">
+                    <svg class="gs-flow2-edges"></svg>
+                    <div class="gs-flow2-nodes"></div>
+                    <button type="button" class="gs-flow2-del" title="Remove this link" hidden>✕</button>
                   </div>
                 </div>
-                <div class="gs-flow-legend">
-                  <span><i style="background:#52a0f0"></i>Button link (<code>open:</code>)</span>
-                  <span><i style="background:#46c882"></i>Pagination (<code>nextPage / prevPage</code>)</span>
-                  <span class="gs-muted">Click any page card to open &amp; edit it.</span>
-                </div>
-                <div class="gs-flow-links">
-                  <div class="gs-sec-head">Active Connections (${edges.length})</div>
-                  ${linksListHtml}
-                </div>`;
+                <details class="gs-flow2-more">
+                  <summary>More link types (confirm dialog, new button, back)</summary>
+                  <div class="gs-flow-bar">
+                    <label>From <select id="gs-flow-from"></select></label>
+                    <label>Link type <select id="gs-flow-mode">
+                      <option value="confirm">Confirm flow (Button → Confirm → Yes / No)</option>
+                      <option value="new-btn">Create new styled button → Open menu</option>
+                      <option value="back-btn">Existing button → Back</option>
+                      <option value="bind-btn">Existing button → Open menu</option>
+                    </select></label>
+                    <label id="gs-flow-btn-wrap">Button <select id="gs-flow-btn"></select></label>
+                    <label id="gs-flow-to-wrap">Target <select id="gs-flow-to"></select></label>
+                    <label id="gs-flow-label-wrap" style="display:none">Label <input type="text" id="gs-flow-label" placeholder="Button label" value="Open" /></label>
+                    <button type="button" class="primary-btn small" id="gs-flow-apply">Apply Link</button>
+                  </div>
+                </details>
+                <details class="gs-flow2-more">
+                  <summary id="gs-flow-count">All connections</summary>
+                  <div class="gs-flow-links"></div>
+                </details>`;
 
             GS.modal('UI Flow & Connections', body, [['ok', 'Close', 'primary']], {
-                cls: 'xwide',
+                cls: 'xwide gs-flow2-window',
                 onOpen: (root, done) => {
+                    const scroll = root.querySelector('.gs-flow2-scroll');
+                    const canvas = root.querySelector('.gs-flow2-canvas');
+                    const nodesEl = root.querySelector('.gs-flow2-nodes');
+                    const svg = root.querySelector('.gs-flow2-edges');
+                    const delBtn = root.querySelector('.gs-flow2-del');
+                    let selectedEdge = null;
+                    let drag = null;
+                    let hubs = new Set();
+                    /** the card under the mouse (Focus on hover), -1 = none */
+                    let focusIdx = -1;
+
+                    /* ── model changes ── */
+                    const setTarget = (menuIdx, kind, elId, targetId) => {
+                        const list = menus();
+                        const m = list[menuIdx];
+                        if (!m) return;
+                        ed.checkpoint();
+                        if (kind === 'btn') {
+                            const el = m.elements.find(e => e.id === elId);
+                            if (!el) return;
+                            if (targetId) {
+                                el.actions = (el.actions || []).filter(s => !NAV_RE.test(String(s).trim()));
+                                el.actions.push('open:' + targetId);
+                                el.closeOnClick = false;
+                            } else {
+                                el.actions = (el.actions || []).filter(s => !/^open:/i.test(String(s).trim()));
+                            }
+                        } else if (kind === 'next' || kind === 'prev') {
+                            const field = kind === 'next' ? 'nextPage' : 'prevPage';
+                            const back = kind === 'next' ? 'prevPage' : 'nextPage';
+                            const old = list.find(x => x.id === m[field]);
+                            if (old && old[back] === m.id) old[back] = '';
+                            m[field] = targetId || '';
+                            const t = list.find(x => x.id === targetId);
+                            if (t) t[back] = m.id;
+                        }
+                        ed.changed();
+                        render();
+                    };
+
+                    /* ── drawing ── */
+                    const portPoint = (port, cr) => {
+                        const r = port.getBoundingClientRect();
+                        return { x: r.left + r.width / 2 - cr.left, y: r.top + r.height / 2 - cr.top };
+                    };
+                    const edgePath = (a, b) => {
+                        if (b.x < a.x + 30) {
+                            // back to an earlier column: arc over the top instead of through the cards
+                            const lift = Math.max(6, Math.min(a.y, b.y) - 50);
+                            const inX = Math.max(4, b.x - 60);
+                            return `M${a.x},${a.y} C${a.x + 90},${a.y} ${a.x + 90},${lift} ${(a.x + b.x) / 2},${lift} S${inX},${b.y} ${b.x},${b.y}`;
+                        }
+                        const dx = Math.max(40, Math.abs(b.x - a.x) / 2);
+                        return `M${a.x},${a.y} C${a.x + dx},${a.y} ${b.x - dx},${b.y} ${b.x},${b.y}`;
+                    };
+                    const edgeKey = (port) => `${port.dataset.menu}:${port.dataset.kind}:${port.dataset.el || ''}`;
+
+                    const drawEdges = (temp) => {
+                        const cr = canvas.getBoundingClientRect();
+                        svg.setAttribute('width', canvas.style.width);
+                        svg.setAttribute('height', canvas.style.height);
+                        const idToNode = new Map($$('.gs-fnode', nodesEl).map(n => [n.dataset.id, n]));
+                        const active = ed.menuIndex;
+                        let html = '<defs>'
+                            + '<marker id="gsf-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6aa9ef"/></marker>'
+                            + '<marker id="gsf-arr-p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#46c882"/></marker>'
+                            + '<marker id="gsf-arr-sel" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f5c542"/></marker>'
+                            + '</defs>';
+                        let selFound = false;
+                        const focusing = view.focus && focusIdx >= 0 && !temp;
+                        const related = new Set(focusing ? [focusIdx] : []);
+                        $$('.gs-fport.linked', nodesEl).forEach(port => {
+                            const tgt = idToNode.get(port.dataset.target);
+                            if (!tgt) return;
+                            const srcIdx = Number(port.dataset.menu), tgtIdx = Number(tgt.dataset.idx);
+                            // a Prev page that only mirrors the other menu's Next page: one line is enough
+                            if (port.dataset.kind === 'prev') {
+                                const t = menus()[tgtIdx], self = menus()[srcIdx];
+                                if (t && self && t.nextPage === self.id) return;
+                            }
+                            const key = edgeKey(port);
+                            const isSel = selectedEdge === key;
+                            const touches = srcIdx === focusIdx || tgtIdx === focusIdx;
+                            if (focusing && touches) { related.add(srcIdx); related.add(tgtIdx); }
+                            // a link to a hub menu is a tag on the port, drawn only when its card is in focus
+                            if (port.classList.contains('hub') && !isSel && !(focusing && touches)) return;
+                            const a = portPoint(port, cr);
+                            const tr = tgt.getBoundingClientRect();
+                            const b = { x: tr.left - cr.left - 2, y: tr.top - cr.top + 15 };
+                            const isPage = port.dataset.kind !== 'btn';
+                            const hot = srcIdx === active || tgtIdx === active;
+                            const d = edgePath(a, b);
+                            const fade = focusing ? (touches ? ' focus' : ' dim') : '';
+                            html += `<path class="gs-fedge${isPage ? ' page' : ''}${hot ? ' active' : ''}${fade}${isSel ? ' selected' : ''}" d="${d}" marker-end="url(#${isSel ? 'gsf-arr-sel' : isPage ? 'gsf-arr-p' : 'gsf-arr'})"/>`;
+                            html += `<path class="gs-fedge-hit" d="${d}" data-edge="${key}"><title>Click to select · Delete to remove this link</title></path>`;
+                            if (isSel) selFound = true;
+                        });
+                        if (temp) html += `<path class="gs-fedge temp" d="${edgePath(temp.a, temp.b)}"/>`;
+                        svg.innerHTML = html;
+                        $$('.gs-fnode', nodesEl).forEach(n => n.classList.toggle('faded', focusing && !related.has(Number(n.dataset.idx))));
+                        if (selFound && !temp) {
+                            const probe = svg.querySelector(`.gs-fedge-hit[data-edge="${selectedEdge}"]`);
+                            const mid = probe.getPointAtLength(probe.getTotalLength() / 2);
+                            delBtn.style.left = `${mid.x}px`;
+                            delBtn.style.top = `${mid.y}px`;
+                            delBtn.hidden = false;
+                        } else {
+                            delBtn.hidden = true;
+                            if (!selFound) selectedEdge = null;
+                        }
+                    };
+
+                    const renderNodes = () => {
+                        const list = menus();
+                        const byId = new Set(list.map(m => m.id));
+                        const incoming = new Map(list.map(m => [m.id, 0]));
+                        list.forEach(m => outTargets(m).forEach(t => incoming.set(t, (incoming.get(t) || 0) + 1)));
+                        hubs = view.hubTags ? hubIds() : new Set();
+                        autoLayout(false);
+                        const pos = flowPos();
+                        let maxX = 0, maxY = 0;
+                        nodesEl.innerHTML = '';
+                        list.forEach((m, idx) => {
+                            const at = pos[m.id] || { x: 30, y: 24 };
+                            const orphan = idx > 0 && !m.command && !(incoming.get(m.id) || 0);
+                            const node = document.createElement('div');
+                            node.className = 'gs-fnode' + (idx === ed.menuIndex ? ' active' : '') + (idx === 0 ? ' start' : '') + (orphan ? ' orphan' : '');
+                            node.style.left = `${at.x}px`;
+                            node.style.top = `${at.y}px`;
+                            node.dataset.idx = String(idx);
+                            node.dataset.id = m.id;
+                            node.innerHTML = `
+                                <div class="gs-fnode-head">
+                                  <span class="gs-fnode-num">${idx + 1}</span>
+                                  <span class="gs-fnode-title">${esc(m.title || m.id)}</span>
+                                  ${m.command ? `<span class="gs-page-badge">/${esc(m.command)}</span>` : ''}
+                                </div>
+                                <div class="gs-fnode-meta">${esc(m.id)} · ${m.width}×${m.height}${orphan ? ' · <em>not linked</em>' : ''}</div>
+                                <div class="gs-fnode-outs"></div>`;
+                            const outs = node.querySelector('.gs-fnode-outs');
+                            const addRow = (label, tail, kind, elId, target, cls) => {
+                                const row = document.createElement('div');
+                                row.className = 'gs-fport-row ' + (cls || '');
+                                row.innerHTML = `<span class="gs-fport-label"></span><span class="gs-fport-tail"></span><span class="gs-fport" title="Drag onto a menu to link · right-click to unlink"></span>`;
+                                row.querySelector('.gs-fport-label').textContent = label;
+                                row.querySelector('.gs-fport-tail').textContent = tail || '';
+                                const port = row.querySelector('.gs-fport');
+                                port.dataset.kind = kind;
+                                port.dataset.menu = String(idx);
+                                if (elId) port.dataset.el = elId;
+                                if (kind !== 'btn') port.classList.add('page');
+                                if (target) {
+                                    port.dataset.target = target;
+                                    port.classList.add(byId.has(target) ? 'linked' : (/\{[^}]+\}/.test(target) ? 'dynamic' : 'broken'));
+                                    if (kind === 'btn' && hubs.has(target) && target !== m.id) {
+                                        port.classList.add('hub');
+                                        row.classList.add('hub-row');
+                                    }
+                                }
+                                outs.appendChild(row);
+                            };
+                            const cr = cardRows(m);
+                            cr.btns.forEach(el => {
+                                const n = navOf(el);
+                                const label = strip(el.label || el.name) || el.id;
+                                const hubTag = view.hubTags && n && n.kind === 'open' && hubs.has(n.target) && n.target !== m.id;
+                                const tail = !n ? '' : n.kind === 'open' ? (hubTag ? `→ ${n.target}` : byId.has(n.target) || /\{/.test(n.target) ? '' : '⚠ missing') :
+                                    n.kind === 'back' ? '↩ back' : n.kind === 'close' ? '✕ close' : n.kind === 'next' ? '▶ next page' : '◀ prev page';
+                                addRow(label, tail, 'btn', el.id, n && n.kind === 'open' ? n.target : '', n ? '' : 'idle');
+                            });
+                            if (cr.pages.includes('next')) addRow('Next page', m.nextPage ? '' : '—', 'next', null, m.nextPage, 'page-row' + (m.nextPage ? '' : ' idle'));
+                            if (cr.pages.includes('prev')) addRow('Prev page', m.prevPage ? '' : '—', 'prev', null, m.prevPage, 'page-row' + (m.prevPage ? '' : ' idle'));
+                            if (cr.hidden || (view.compact && cr.showAll)) {
+                                const more = document.createElement('div');
+                                more.className = 'gs-fnode-more';
+                                more.dataset.more = m.id;
+                                more.textContent = cr.showAll ? '− show linked only' : `+${cr.hidden} more (buttons, pages)`;
+                                more.title = cr.showAll ? 'Hide the rows that do not link anywhere' : 'Show every button and the page rows: drag their ● to link them';
+                                outs.appendChild(more);
+                            }
+                            nodesEl.appendChild(node);
+                            maxX = Math.max(maxX, at.x + NODE_W);
+                            maxY = Math.max(maxY, at.y + estH(m));
+                        });
+                        canvas.style.width = `${Math.max(scroll.clientWidth, maxX + 260)}px`;
+                        canvas.style.height = `${Math.max(scroll.clientHeight, maxY + 160)}px`;
+                    };
+
+                    const renderLinks = () => {
+                        const list = menus();
+                        const byId = new Set(list.map(m => m.id));
+                        const rows = [];
+                        list.forEach((m, idx) => {
+                            rowsOf(m).forEach(el => {
+                                const n = navOf(el);
+                                if (n && n.kind === 'open') rows.push({ idx, kind: 'btn', el: el.id, from: m.id, label: strip(el.label || el.name) || el.id, to: n.target, broken: !byId.has(n.target) && !/\{/.test(n.target) });
+                            });
+                            if (m.nextPage) rows.push({ idx, kind: 'next', from: m.id, label: 'nextPage', to: m.nextPage, broken: !byId.has(m.nextPage) });
+                            if (m.prevPage) rows.push({ idx, kind: 'prev', from: m.id, label: 'prevPage', to: m.prevPage, broken: !byId.has(m.prevPage) });
+                        });
+                        root.querySelector('#gs-flow-count').textContent = `All connections (${rows.length})`;
+                        const box = root.querySelector('.gs-flow-links');
+                        box.innerHTML = rows.length ? rows.map((r, i) => `<div class="gs-flow-link-row">
+                              <span><b>${esc(r.from)}</b> <code class="gs-page-badge ${r.kind !== 'btn' ? 'page' : ''}">${esc(r.label)}</code> → <b>${esc(r.to)}</b>${r.broken ? ' <em class="gs-page-badge warn">missing</em>' : ''}</span>
+                              <button type="button" class="ghost-btn small danger gs-flow-unlink" data-unlink="${i}">Unlink</button>
+                            </div>`).join('')
+                            : `<div class="gs-muted small">No menu connections yet: drag a ● onto a menu card.</div>`;
+                        box.querySelectorAll('[data-unlink]').forEach(b => b.addEventListener('click', () => {
+                            const r = rows[Number(b.dataset.unlink)];
+                            if (r) setTarget(r.idx, r.kind, r.el, '');
+                        }));
+                    };
+
+                    /**
+                     * A card that grew (a "+N more" opened, "Only linked buttons" switched off) must not cover the
+                     * card under it: cards that overlap one above them in the same column move down (only down, so
+                     * the user's own arrangement is kept otherwise).
+                     */
+                    const unoverlap = () => {
+                        const pos = flowPos();
+                        const nodes = $$('.gs-fnode', nodesEl).map(n => ({ n, x: n.offsetLeft, y: n.offsetTop, h: n.offsetHeight }));
+                        nodes.sort((a, b) => a.y - b.y || a.x - b.x);
+                        let moved = false;
+                        for (let i = 0; i < nodes.length; i++) {
+                            const b = nodes[i];
+                            for (let j = 0; j < i; j++) {
+                                const a = nodes[j];
+                                if (Math.abs(a.x - b.x) >= NODE_W + 8) continue;
+                                const minY = a.y + a.h + 16;
+                                if (b.y < minY && b.y + b.h > a.y) {
+                                    b.y = minY;
+                                    b.n.style.top = `${minY}px`;
+                                    pos[b.n.dataset.id] = { x: b.x, y: minY };
+                                    moved = true;
+                                }
+                            }
+                        }
+                        if (moved) {
+                            const maxY = Math.max(...nodes.map(o => o.y + o.h));
+                            canvas.style.height = `${Math.max(scroll.clientHeight, maxY + 160)}px`;
+                        }
+                    };
+
+                    const render = () => {
+                        renderNodes();
+                        unoverlap();
+                        drawEdges();
+                        renderLinks();
+                        fillSelects();
+                    };
+
+                    /* ── interaction ── */
+                    canvas.addEventListener('mousedown', (e) => {
+                        if (e.button !== 0 || e.target.closest('.gs-flow2-del')) return;
+                        const hit = e.target.closest('.gs-fedge-hit');
+                        if (hit) {
+                            e.preventDefault();
+                            selectedEdge = hit.dataset.edge;
+                            drawEdges();
+                            return;
+                        }
+                        if (selectedEdge) { selectedEdge = null; drawEdges(); }
+                        const more = e.target.closest('[data-more]');
+                        if (more) {
+                            e.preventDefault();
+                            const id = more.dataset.more;
+                            if (expanded.has(id)) expanded.delete(id); else expanded.add(id);
+                            render();
+                            return;
+                        }
+                        const port = e.target.closest('.gs-fport');
+                        if (port) { e.preventDefault(); drag = { type: 'link', port }; return; }
+                        const node = e.target.closest('.gs-fnode');
+                        if (node) {
+                            e.preventDefault();
+                            const at = flowPos()[node.dataset.id] || { x: 0, y: 0 };
+                            drag = { type: 'node', node, sx: e.clientX, sy: e.clientY, ox: at.x, oy: at.y, moved: false };
+                        }
+                    });
+                    root.addEventListener('mousemove', (e) => {
+                        if (!drag) return;
+                        if (drag.type === 'node') {
+                            const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+                            if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+                            if (!drag.moved) return;
+                            const x = Math.max(0, Math.round(drag.ox + dx)), y = Math.max(0, Math.round(drag.oy + dy));
+                            drag.node.style.left = `${x}px`;
+                            drag.node.style.top = `${y}px`;
+                            flowPos()[drag.node.dataset.id] = { x, y };
+                            drawEdges();
+                        } else {
+                            const cr = canvas.getBoundingClientRect();
+                            drawEdges({ a: portPoint(drag.port, cr), b: { x: e.clientX - cr.left, y: e.clientY - cr.top } });
+                            $$('.gs-fnode.drop', nodesEl).forEach(n => n.classList.remove('drop'));
+                            const over = document.elementFromPoint(e.clientX, e.clientY);
+                            const tn = over && over.closest ? over.closest('.gs-fnode') : null;
+                            if (tn && tn.dataset.idx !== drag.port.dataset.menu) tn.classList.add('drop');
+                        }
+                    });
+                    root.addEventListener('mouseup', (e) => {
+                        if (!drag) return;
+                        const d = drag;
+                        drag = null;
+                        $$('.gs-fnode.drop', nodesEl).forEach(n => n.classList.remove('drop'));
+                        if (d.type === 'node') {
+                            if (!d.moved) {
+                                done(null);
+                                ed.selectMenu(Number(d.node.dataset.idx));
+                            } else {
+                                ed.changed();
+                                render();
+                            }
+                            return;
+                        }
+                        const over = document.elementFromPoint(e.clientX, e.clientY);
+                        const tn = over && over.closest ? over.closest('.gs-fnode') : null;
+                        if (!tn) { drawEdges(); return; }
+                        const port = d.port;
+                        if (tn.dataset.idx === port.dataset.menu) {
+                            GS.toast('Pick another menu: a menu cannot link to itself', 'error');
+                            drawEdges();
+                            return;
+                        }
+                        setTarget(Number(port.dataset.menu), port.dataset.kind, port.dataset.el, tn.dataset.id);
+                        GS.toast(`Linked ${menus()[Number(port.dataset.menu)].id} → ${tn.dataset.id}`, 'ok');
+                    });
+                    // Focus on hover: only the hovered card's lines stay bright
+                    nodesEl.addEventListener('mouseover', (e) => {
+                        if (!view.focus || drag) return;
+                        const n = e.target.closest('.gs-fnode');
+                        const idx = n ? Number(n.dataset.idx) : -1;
+                        if (idx !== focusIdx) { focusIdx = idx; drawEdges(); }
+                    });
+                    nodesEl.addEventListener('mouseleave', () => {
+                        if (focusIdx < 0 || drag) return;
+                        focusIdx = -1;
+                        drawEdges();
+                    });
+                    root.querySelectorAll('[data-view]').forEach(cb => {
+                        cb.checked = !!view[cb.dataset.view];
+                        cb.addEventListener('change', () => {
+                            view[cb.dataset.view] = cb.checked;
+                            saveView();
+                            focusIdx = -1;
+                            render();
+                        });
+                    });
+
+                    canvas.addEventListener('contextmenu', (e) => {
+                        const port = e.target.closest('.gs-fport');
+                        if (!port || !port.dataset.target) return;
+                        e.preventDefault();
+                        setTarget(Number(port.dataset.menu), port.dataset.kind, port.dataset.el, '');
+                        GS.toast('Link removed');
+                    });
+                    const deleteSelected = () => {
+                        if (!selectedEdge) return;
+                        const [mi, kind, el] = selectedEdge.split(':');
+                        selectedEdge = null;
+                        setTarget(Number(mi), kind, el || null, '');
+                        GS.toast('Link removed');
+                    };
+                    delBtn.addEventListener('click', deleteSelected);
+                    const onKey = (e) => {
+                        if (!root.isConnected) { document.removeEventListener('keydown', onKey); return; }
+                        if (!selectedEdge) return;
+                        if (/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) return;
+                        if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelected(); }
+                    };
+                    document.addEventListener('keydown', onKey);
+                    root.querySelector('#gs-flow-layout').addEventListener('click', () => {
+                        autoLayout(true);
+                        ed.changed();
+                        render();
+                        scroll.scrollTo({ left: 0, top: 0 });
+                        GS.toast('Menus arranged by link order', 'ok');
+                    });
+
+                    /* ── "More link types": confirm dialog, new styled button, back ── */
                     const fromSel = root.querySelector('#gs-flow-from');
                     const modeSel = root.querySelector('#gs-flow-mode');
                     const btnSel = root.querySelector('#gs-flow-btn');
                     const toSel = root.querySelector('#gs-flow-to');
-                    const btnWrap = root.querySelector('#gs-flow-btn-wrap');
-                    const toWrap = root.querySelector('#gs-flow-to-wrap');
-                    const labelWrap = root.querySelector('#gs-flow-label-wrap');
                     const labelInput = root.querySelector('#gs-flow-label');
-
-                    fromSel.value = this.menu().id;
-                    if (menus.length > 1) toSel.value = menus[(this.menuIndex + 1) % menus.length].id;
-
                     const syncControls = () => {
-                        const fromM = menus.find(m => m.id === fromSel.value);
+                        const list = menus();
+                        const fromM = list.find(m => m.id === fromSel.value);
                         const btns = fromM ? fromM.elements.filter(e => e.type === 'button' && !e.hidden) : [];
-                        const strip = (s) => String(s || '').replace(/[&§][0-9a-fk-or]/gi, '').trim();
+                        const keepBtn = btnSel.value;
                         btnSel.innerHTML = btns.length
                             ? btns.map(b => {
-                                const nav = (b.actions || []).map(a => String(a).trim()).find(a => /^(open:|back$|next$|prev$|close$)/i.test(a));
+                                const nav = (b.actions || []).map(a => String(a).trim()).find(a => NAV_RE.test(a));
                                 return `<option value="${esc(b.id)}">${esc(strip(b.label || b.name) || b.id)}${nav ? ` [${esc(nav)}]` : ''}</option>`;
                             }).join('')
                             : '<option value="">(No buttons on this page)</option>';
-                        if (this.selected && btns.some(b => b.id === this.selected)) btnSel.value = this.selected;
-
+                        if (btns.some(b => b.id === keepBtn)) btnSel.value = keepBtn;
+                        else if (ed.selected && btns.some(b => b.id === ed.selected)) btnSel.value = ed.selected;
                         const mode = modeSel.value;
                         if (mode === 'confirm') {
-                            const cm = menus.find(m => m.id !== fromSel.value && /confirm|sure/i.test(`${m.id} ${m.title || ''}`));
+                            const cm = list.find(m => m.id !== fromSel.value && /confirm|sure/i.test(`${m.id} ${m.title || ''}`));
                             if (cm) toSel.value = cm.id;
                         }
-                        btnWrap.style.display = ['bind-btn', 'confirm', 'back-btn'].includes(mode) ? '' : 'none';
-                        toWrap.style.display = mode === 'back-btn' ? 'none' : '';
-                        labelWrap.style.display = mode === 'new-btn' ? '' : 'none';
+                        root.querySelector('#gs-flow-btn-wrap').style.display = ['bind-btn', 'confirm', 'back-btn'].includes(mode) ? '' : 'none';
+                        root.querySelector('#gs-flow-to-wrap').style.display = mode === 'back-btn' ? 'none' : '';
+                        root.querySelector('#gs-flow-label-wrap').style.display = mode === 'new-btn' ? '' : 'none';
                     };
-
+                    function fillSelects() {
+                        const keepFrom = fromSel.value || ed.menu().id, keepTo = toSel.value;
+                        fromSel.innerHTML = opts();
+                        toSel.innerHTML = opts();
+                        fromSel.value = menus().some(m => m.id === keepFrom) ? keepFrom : menus()[0].id;
+                        if (keepTo && menus().some(m => m.id === keepTo)) toSel.value = keepTo;
+                        else if (menus().length > 1) toSel.value = menus()[(ed.menuIndex + 1) % menus().length].id;
+                        syncControls();
+                    }
                     fromSel.addEventListener('change', syncControls);
                     modeSel.addEventListener('change', syncControls);
-                    syncControls();
-
                     root.querySelector('#gs-flow-apply').addEventListener('click', () => {
-                        const fromM = menus.find(m => m.id === fromSel.value);
-                        const toM = menus.find(m => m.id === toSel.value);
+                        const list = menus();
+                        const fromM = list.find(m => m.id === fromSel.value);
+                        const toM = list.find(m => m.id === toSel.value);
                         const mode = modeSel.value;
                         if (!fromM) return;
-
                         if (mode === 'back-btn') {
                             const btn = fromM.elements.find(e => e.id === btnSel.value);
                             if (!btn) { GS.toast('This menu has no button to bind — pick "Create new styled button" instead', 'error'); return; }
-                            this.checkpoint();
-                            const kept = (btn.actions || []).filter(s => !/^(open:|back$|close$|next$|prev$)/i.test(String(s).trim()));
-                            kept.push('back');
-                            btn.actions = kept;
+                            ed.checkpoint();
+                            btn.actions = (btn.actions || []).filter(s => !NAV_RE.test(String(s).trim())).concat('back');
                             btn.closeOnClick = false;
-                            this.changed();
-                            done(null);
-                            this.openFlowDialog();
-                            GS.toast(`Wired "${btn.label || btn.name}" → back`, 'ok');
+                            ed.changed();
+                            render();
+                            GS.toast(`Wired "${strip(btn.label || btn.name)}" → back`, 'ok');
                             return;
                         }
-
                         if (!toM || fromM === toM) { GS.toast('Pick two different menus', 'error'); return; }
-
-                        if (mode === 'page') {
-                            this.checkpoint();
-                            fromM.nextPage = toM.id;
-                            toM.prevPage = fromM.id;
-                            this.changed();
-                            done(null);
-                            this.openFlowDialog();
-                            GS.toast(`Linked pagination: ${fromM.id} ↔ ${toM.id}`, 'ok');
-                            return;
-                        }
-
                         if (mode === 'bind-btn' || mode === 'confirm') {
                             const btn = fromM.elements.find(e => e.id === btnSel.value);
                             if (!btn) { GS.toast('No button on this page — use "Create new styled button" or add a button first', 'error'); return; }
-                            this.checkpoint();
-                            if (mode === 'confirm') {
-                                this.wireConfirmPair(btn, toM);
-                            } else {
-                                const kept = (btn.actions || []).filter(s => !/^(open:|back$|close$|next$|prev$)/i.test(String(s).trim()));
-                                kept.push('open:' + toM.id);
-                                btn.actions = kept;
+                            ed.checkpoint();
+                            if (mode === 'confirm') ed.wireConfirmPair(btn, toM);
+                            else {
+                                btn.actions = (btn.actions || []).filter(s => !NAV_RE.test(String(s).trim())).concat('open:' + toM.id);
                                 btn.closeOnClick = false;
                             }
-                            this.changed();
-                            done(null);
-                            this.openFlowDialog();
+                            ed.changed();
+                            render();
                             GS.toast(mode === 'confirm'
-                                ? `Wired confirm flow: ${fromM.id} [${btn.label || btn.name}] → ${toM.id} (Yes/No)`
-                                : `Linked "${btn.label || btn.name}" → ${toM.id}`, 'ok');
+                                ? `Wired confirm flow: ${fromM.id} [${strip(btn.label || btn.name)}] → ${toM.id} (Yes/No)`
+                                : `Linked "${strip(btn.label || btn.name)}" → ${toM.id}`, 'ok');
                             return;
                         }
-
-                        // mode === 'new-btn' — inherit visual styling from existing button if available
+                        // new styled button: copies the look of a button already on the page
                         const lbl = labelInput.value.trim() || toM.title || toM.id;
                         const refBtn = fromM.elements.find(e => e.type === 'button' && e.image);
                         const style = refBtn ? {
@@ -4155,46 +5331,23 @@
                         const existingCount = fromM.elements.filter(e => e.type === 'button' && e.y >= fromM.height - 40).length;
                         const bx = Math.min(Math.max(12, 16 + existingCount * (style.w + 8)), Math.max(12, fromM.width - style.w - 12));
                         const by = Math.max(8, fromM.height - style.h - 10);
-                        this.checkpoint();
+                        ed.checkpoint();
                         fromM.elements.push(Object.assign(M.newElement('button', fromM), style, {
                             name: lbl, label: lbl, x: bx, y: by, actions: ['open:' + toM.id]
                         }));
-                        this.changed();
-                        done(null);
-                        this.openFlowDialog();
+                        ed.changed();
+                        render();
                         GS.toast(`Added button "${lbl}" → ${toM.id}`, 'ok');
                     });
 
-                    root.querySelectorAll('[data-unlink-idx]').forEach(ub => {
-                        ub.addEventListener('click', () => {
-                            const ed = edges[Number(ub.dataset.unlinkIdx)];
-                            if (!ed) return;
-                            const fromM = menus.find(m => m.id === ed.from);
-                            if (!fromM) return;
-                            this.checkpoint();
-                            if (ed.kind === 'page') {
-                                fromM[ed.field] = '';
-                            } else if (ed.btnId) {
-                                const btn = fromM.elements.find(e => e.id === ed.btnId);
-                                if (btn) {
-                                    const targetRaw = ed.rawAction || ('open:' + ed.to);
-                                    btn.actions = (btn.actions || []).filter(a => String(a).trim() !== targetRaw);
-                                }
-                            }
-                            this.changed();
-                            done(null);
-                            this.openFlowDialog();
-                            GS.toast('Connection removed');
-                        });
-                    });
-
-                    root.querySelectorAll('[data-flow-idx]').forEach(card => {
-                        card.addEventListener('click', () => {
-                            const idx = Number(card.dataset.flowIdx);
-                            done(null);
-                            this.selectMenu(idx);
-                        });
-                    });
+                    render();
+                    // bring the menu being edited into view
+                    const cur = nodesEl.querySelector('.gs-fnode.active');
+                    if (cur) scroll.scrollTo({ left: Math.max(0, cur.offsetLeft - 60), top: Math.max(0, cur.offsetTop - 40) });
+                    if (window.ResizeObserver) {
+                        const ro = new ResizeObserver(() => { if (!root.isConnected) ro.disconnect(); else drawEdges(); });
+                        ro.observe(scroll);
+                    }
                 }
             });
         }
@@ -4202,4 +5355,5 @@
 
     GS.Editor = Editor;
     GS.mcToHtml = mcToHtml;
+    GS.itemName = itemName;
 })();

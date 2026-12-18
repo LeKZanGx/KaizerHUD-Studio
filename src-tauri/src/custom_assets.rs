@@ -52,32 +52,43 @@ pub struct CustomAssetItem {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct Catalog {
+    #[serde(default)]
     sources: Vec<CustomSource>,
+    #[serde(default)]
     items: Vec<CustomAssetItem>,
 }
 
 struct VirtualFile {
-    path: String, // forward-slash normalized, lowercase matching helpers kept alongside original
+    path: String, // forward-slash normalized
+    lower: String,
     bytes: Vec<u8>,
 }
 
 struct Vfs {
     files: Vec<VirtualFile>,
     by_lower: HashMap<String, usize>,
+    by_name: HashMap<String, Vec<usize>>, // lowercase file name -> files, in order
 }
 
 impl Vfs {
     fn from_entries(entries: Vec<(String, Vec<u8>)>) -> Self {
         let mut files = Vec::with_capacity(entries.len());
         let mut by_lower = HashMap::with_capacity(entries.len());
+        let mut by_name: HashMap<String, Vec<usize>> = HashMap::new();
         for (raw, bytes) in entries {
             let norm = raw.replace('\\', "/").trim_start_matches("./").to_string();
             let low = norm.to_ascii_lowercase();
             let idx = files.len();
-            by_lower.insert(low, idx);
-            files.push(VirtualFile { path: norm, bytes });
+            let name = low.rsplit('/').next().unwrap_or(&low).to_string();
+            by_name.entry(name).or_default().push(idx);
+            by_lower.insert(low.clone(), idx);
+            files.push(VirtualFile { path: norm, lower: low, bytes });
         }
-        Self { files, by_lower }
+        Self { files, by_lower, by_name }
+    }
+
+    fn named(&self, name: &str) -> impl Iterator<Item = &VirtualFile> {
+        self.by_name.get(name).into_iter().flatten().map(|&i| &self.files[i])
     }
 
     fn get_suffix(&self, suffix: &str) -> Option<&VirtualFile> {
@@ -86,9 +97,8 @@ impl Vfs {
             return Some(&self.files[i]);
         }
         let needle = format!("/{}", low);
-        self.files
-            .iter()
-            .find(|f| f.path.to_ascii_lowercase().ends_with(&needle))
+        self.named(low.rsplit('/').next().unwrap_or(&low))
+            .find(|f| f.lower.ends_with(&needle))
     }
 
     fn find_by_stem_in_ns(&self, ns: &str, stem: &str) -> Option<&VirtualFile> {
@@ -97,7 +107,6 @@ impl Vfs {
         if clean_stem.is_empty() {
             return None;
         }
-        let target_end = format!("/{}.png", clean_stem);
         let ns_needle = if ns.is_empty() {
             String::new()
         } else {
@@ -108,9 +117,9 @@ impl Vfs {
         } else {
             format!("assets/{}/textures/", ns.to_ascii_lowercase())
         };
-        self.files.iter().find(|f| {
-            let l = f.path.to_ascii_lowercase();
-            l.ends_with(&target_end)
+        self.named(&format!("{}.png", clean_stem)).find(|f| {
+            let l = &f.lower;
+            l.contains('/')
                 && (ns.is_empty() || l.contains(&ns_needle) || l.contains(&ns_alt) || l.contains("/textures/"))
         })
     }
@@ -141,12 +150,25 @@ fn safe_key(id: &str) -> String {
         .collect()
 }
 
-fn read_catalog(root: &Path) -> Catalog {
+/// A missing catalog.json means an empty catalog; one that is there but cannot be
+/// parsed is a hard error so a later write never replaces it with an empty file.
+fn read_catalog(root: &Path) -> Result<Catalog, String> {
     let p = root.join("catalog.json");
-    let Ok(raw) = fs::read_to_string(&p) else {
-        return Catalog::default();
-    };
-    serde_json::from_str(&raw).unwrap_or_default()
+    match fs::read_to_string(&p) {
+        Ok(raw) => serde_json::from_str(&raw).map_err(|e| {
+            format!(
+                "Custom assets catalog is corrupt and was left untouched ({}): {}",
+                p.display(),
+                e
+            )
+        }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Catalog::default()),
+        Err(e) => Err(format!(
+            "Cannot read custom assets catalog ({}): {}",
+            p.display(),
+            e
+        )),
+    }
 }
 
 fn write_catalog(root: &Path, cat: &Catalog) -> Result<(), String> {
@@ -969,7 +991,7 @@ fn scan_craftengine(
         for (k, val) in items_map {
             let Some(raw_key) = k.as_str() else { continue };
             let raw_key = raw_key.trim();
-            if raw_key.is_empty() {
+            if raw_key.is_empty() || raw_key.starts_with("$$") {
                 continue;
             }
             let (ns, raw_id) = if let Some((a, b)) = raw_key.split_once(':') {
@@ -1041,25 +1063,176 @@ fn scan_craftengine(
     }
 }
 
+/// Models the way the J2B converter reads them: `models:` lists (bows, shields, rods), templates, conditions,
+/// parent models and vanilla poses. Replaces what the simple scanners above guessed for the same items.
+fn apply_j2b_models(root: &Path, target: &Path, source_id: &str, provider: &str, items: &mut Vec<CustomAssetItem>) {
+    use crate::j2b::{model, parsers, vfs::PackVfs};
+    let Ok(vfs) = PackVfs::load_paths(&[target.to_string_lossy().to_string()]) else { return };
+    let (found, aliases) = parsers::discover_plugin_items(&vfs);
+    let mut index: HashMap<String, usize> = items.iter().enumerate().map(|(i, it)| (it.id.clone(), i)).collect();
+    let mut done = std::collections::HashSet::new();
+
+    for p in found {
+        let Some(full_id) = p.key.split('|').nth(1) else { continue };
+        // ItemsAdder / CraftEngine ids are ns:id, Nexo / Oraxen ids stand alone
+        let (id, namespace) = match p.source.as_str() {
+            "itemsadder" | "craftengine" => {
+                let Some((ns, _)) = full_id.split_once(':') else { continue };
+                (format!("{}:{}", if p.source == "itemsadder" { "ia" } else { "craftengine" }, full_id), ns.to_string())
+            }
+            _ => {
+                let prefix = if provider == "oraxen" { "oraxen" } else { "nexo" };
+                (format!("{}:{}", prefix, full_id), prefix.to_string())
+            }
+        };
+        if !done.insert(id.clone()) {
+            continue;
+        }
+        let resolved = model::resolve_item_model(&vfs, &p, &aliases).or_else(|| {
+            // the model is only named in the pack's item definition (assets/<ns>/items/<id>.json)
+            let im = p.item_model.as_deref()?;
+            let (ns, path) = im.split_once(':')?;
+            let def = vfs.json(&format!("assets/{}/items/{}.json", ns, path))?;
+            model::resolve_model_by_ref(&vfs, &extract_item_def_model_ref(&def)?, &aliases)
+        });
+
+        let picture = |tref: &str| -> Option<Vec<u8>> {
+            let (_, bytes) = vfs.get_texture(tref)?;
+            let meta = vfs.get_texture_mcmeta(tref).map(|m| m.to_string());
+            Some(crop_animation_frame0(bytes, meta.as_deref()))
+        };
+        let (mut icon_file, mut model_file) = (None, None);
+        if let Some(m) = &resolved {
+            if m.is_2d {
+                icon_file = m.primary_texture.as_deref().and_then(picture).and_then(|b| save_icon_bytes(root, &id, &b));
+            } else {
+                let textures: BTreeMap<&String, String> = m.used_textures.iter().filter_map(|t| {
+                    let b = picture(t)?;
+                    Some((t, format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(b))))
+                }).collect();
+                if !textures.is_empty() {
+                    let json = json!({
+                        "kind": "mc_json",
+                        "elements": m.elements,
+                        "textures": textures,
+                        "gui": m.display.gui,
+                        "guiLight": m.gui_light,
+                    });
+                    model_file = save_model_json(root, &id, &json);
+                }
+            }
+        }
+
+        let resolved_any = icon_file.is_some() || model_file.is_some();
+        match index.get(&id) {
+            Some(&i) => {
+                if resolved_any {
+                    let it = &mut items[i];
+                    // a flat texture sheet the simple scanner took for the icon
+                    if icon_file.is_none() {
+                        if let Some(old) = it.icon_file.take() {
+                            let _ = fs::remove_file(root.join("icons").join(old));
+                        }
+                    }
+                    if model_file.is_none() {
+                        if let Some(old) = it.model_file.take() {
+                            let _ = fs::remove_file(root.join("models").join(old));
+                        }
+                    }
+                    it.has_model = model_file.is_some();
+                    it.icon_file = icon_file;
+                    it.model_file = model_file;
+                }
+            }
+            None => {
+                index.insert(id.clone(), items.len());
+                items.push(CustomAssetItem {
+                    id,
+                    source_id: source_id.to_string(),
+                    provider: provider.to_string(),
+                    kind: "item".into(),
+                    name: p.display_name.clone(),
+                    namespace,
+                    animations: Vec::new(),
+                    has_model: model_file.is_some(),
+                    icon_file,
+                    model_file,
+                });
+            }
+        }
+    }
+}
+
+/// catalog.json is read, changed and written back by several commands that no longer run on one thread
+static CATALOG: Mutex<()> = Mutex::new(());
+fn lock_catalog() -> std::sync::MutexGuard<'static, ()> {
+    CATALOG.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A server's whole `plugins` folder (or the server folder around it): the part of each supported plugin
+/// that holds its items / models. Empty when `target` is one plugin's folder or a pack.
+fn plugin_packs(target: &Path) -> Vec<(PathBuf, &'static str)> {
+    const KNOWN: [(&str, &str, &str); 6] = [
+        ("ItemsAdder", "contents", "itemsadder"),
+        ("Nexo", "", "nexo"),
+        ("Oraxen", "", "oraxen"),
+        ("CraftEngine", "resources", "craftengine"),
+        ("ModelEngine", "blueprints", "modelengine"),
+        ("BetterModel", "models", "bettermodel"),
+    ];
+    let look = |base: &Path| -> Vec<(PathBuf, &'static str)> {
+        let mut list = Vec::new();
+        for (plugin, sub, provider) in KNOWN {
+            let dir = base.join(plugin);
+            if !dir.is_dir() {
+                continue;
+            }
+            let inner = dir.join(sub);
+            list.push((if !sub.is_empty() && inner.is_dir() { inner } else { dir }, provider));
+        }
+        // a pack may hold a folder with a plugin's name: a plugins folder has several, or the plugins' jars
+        let has_jar = || {
+            fs::read_dir(base).map(|rd| {
+                rd.flatten().any(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("jar")))
+            }).unwrap_or(false)
+        };
+        if list.len() == 1 && !has_jar() {
+            list.clear();
+        }
+        list
+    };
+    let here = look(target);
+    if here.is_empty() { look(&target.join("plugins")) } else { here }
+}
+
 pub fn scan_path(root: &Path, target: &Path, source_hint: Option<&str>) -> Result<Value, String> {
-    let (vfs, label) = read_vfs_from_path(target)?;
+    let packs = if target.is_dir() && source_hint.is_none() { plugin_packs(target) } else { Vec::new() };
+    if packs.is_empty() {
+        return commit_scan(root, vec![scan_pack(root, target, source_hint, None)?], None, None);
+    }
+    let mut scans = Vec::new();
+    for (dir, provider) in &packs {
+        let name = dir.components().rev().map(|c| c.as_os_str().to_string_lossy().to_string())
+            .find(|n| !matches!(n.as_str(), "contents" | "resources" | "blueprints" | "models"));
+        let one = scan_pack(root, dir, Some(provider), name)?;
+        if !one.1.is_empty() {
+            scans.push(one);
+        }
+    }
+    if scans.is_empty() {
+        return Err(format!("No plugin items or 3D models found in {}", target.display()));
+    }
+    let label = target.file_name().map(|n| n.to_string_lossy().to_string());
+    commit_scan(root, scans, label, Some(target.to_string_lossy().to_string()))
+}
+
+/// Reads one plugin folder / pack / file; the catalog is not touched yet
+fn scan_pack(root: &Path, target: &Path, source_hint: Option<&str>, label: Option<String>) -> Result<(CustomSource, Vec<CustomAssetItem>), String> {
+    let (vfs, file_label) = read_vfs_from_path(target)?;
+    let label = label.unwrap_or(file_label);
     let abs = target.to_string_lossy().to_string();
     let provider = detect_provider(&vfs, &abs, source_hint);
     let source_id = format!("src_{}", safe_key(&format!("{}_{}", provider, abs)));
-
-    let mut cat = read_catalog(root);
-    // Remove previous items from same source_id cleanly before re-scanning
-    let old_items: Vec<CustomAssetItem> = cat.items.iter().filter(|x| x.source_id == source_id).cloned().collect();
-    for old in &old_items {
-        if let Some(ic) = &old.icon_file {
-            let _ = fs::remove_file(root.join("icons").join(ic));
-        }
-        if let Some(md) = &old.model_file {
-            let _ = fs::remove_file(root.join("models").join(md));
-        }
-    }
-    cat.items.retain(|x| x.source_id != source_id);
-    cat.sources.retain(|s| s.id != source_id);
 
     let mut found: Vec<CustomAssetItem> = Vec::new();
     match provider.as_str() {
@@ -1086,36 +1259,78 @@ pub fn scan_path(root: &Path, target: &Path, source_hint: Option<&str>) -> Resul
         }
     }
 
-    // Deduplicate by item id
-    let mut seen = std::collections::HashSet::new();
-    found.retain(|item| seen.insert(item.id.clone()));
-    let ids_new: std::collections::HashSet<String> = found.iter().map(|i| i.id.clone()).collect();
-    cat.items.retain(|old| !ids_new.contains(&old.id));
+    if !matches!(provider.as_str(), "modelengine" | "bettermodel") {
+        apply_j2b_models(root, target, &source_id, &provider, &mut found);
+    }
 
-    let count = found.len();
-    cat.sources.push(CustomSource {
-        id: source_id.clone(),
-        label: label.clone(),
-        provider: provider.clone(),
+    let source = CustomSource {
+        id: source_id,
+        label,
+        provider,
         path: abs,
-        item_count: count,
+        item_count: 0,
         imported_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-    });
-    cat.items.extend(found);
+    };
+    Ok((source, found))
+}
+
+/// Puts scans into the catalog in place of what the same sources gave before.
+/// `whole`: the plugins folder they came from; an older scan of it as one source goes away.
+fn commit_scan(root: &Path, scans: Vec<(CustomSource, Vec<CustomAssetItem>)>, label: Option<String>, whole: Option<String>) -> Result<Value, String> {
+    let mut seen = std::collections::HashSet::new();
+    let scans: Vec<(CustomSource, Vec<CustomAssetItem>)> = scans
+        .into_iter()
+        .map(|(mut src, mut items)| {
+            items.retain(|it| seen.insert(it.id.clone()));
+            src.item_count = items.len();
+            (src, items)
+        })
+        .collect();
+
+    let _guard = lock_catalog();
+    let mut cat = read_catalog(root)?;
+    let gone: std::collections::HashSet<String> = cat
+        .sources
+        .iter()
+        .filter(|s| scans.iter().any(|(n, _)| n.id == s.id) || whole.as_deref() == Some(s.path.as_str()))
+        .map(|s| s.id.clone())
+        .chain(scans.iter().map(|(n, _)| n.id.clone()))
+        .collect();
+    let new_icons: std::collections::HashSet<&String> = scans.iter().flat_map(|(_, v)| v).filter_map(|i| i.icon_file.as_ref()).collect();
+    let new_models: std::collections::HashSet<&String> = scans.iter().flat_map(|(_, v)| v).filter_map(|i| i.model_file.as_ref()).collect();
+    for old in cat.items.iter().filter(|x| gone.contains(&x.source_id)) {
+        if let Some(ic) = old.icon_file.as_ref().filter(|f| !new_icons.contains(f)) {
+            let _ = fs::remove_file(root.join("icons").join(ic));
+        }
+        if let Some(md) = old.model_file.as_ref().filter(|f| !new_models.contains(f)) {
+            let _ = fs::remove_file(root.join("models").join(md));
+        }
+    }
+    cat.items.retain(|x| !gone.contains(&x.source_id) && !seen.contains(&x.id));
+    cat.sources.retain(|s| !gone.contains(&s.id));
+
+    let count = seen.len();
+    let first = scans.first().map(|(s, _)| (s.id.clone(), s.label.clone(), s.provider.clone())).unwrap_or_default();
+    let sources = scans.len();
+    for (src, items) in scans {
+        cat.sources.push(src);
+        cat.items.extend(items);
+    }
     write_catalog(root, &cat)?;
 
     Ok(json!({
-        "sourceId": source_id,
-        "label": label,
-        "provider": provider,
+        "sourceId": first.0,
+        "label": label.unwrap_or(first.1),
+        "provider": first.2,
         "count": count,
+        "sources": sources,
     }))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn custom_assets_list(state: State<CustomAssetsState>) -> Result<Value, String> {
     let root = state.root();
-    let cat = read_catalog(&root);
+    let cat = read_catalog(&root)?;
     let icons_dir = root.join("icons");
     let enriched: Vec<Value> = cat
         .items
@@ -1145,10 +1360,10 @@ pub fn custom_assets_list(state: State<CustomAssetsState>) -> Result<Value, Stri
     }))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn custom_assets_get_model(state: State<CustomAssetsState>, item_id: String) -> Result<Value, String> {
     let root = state.root();
-    let cat = read_catalog(&root);
+    let cat = read_catalog(&root)?;
     let item = cat
         .items
         .into_iter()
@@ -1159,7 +1374,7 @@ pub fn custom_assets_get_model(state: State<CustomAssetsState>, item_id: String)
     serde_json::from_str(&raw).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn custom_assets_save_icon(
     state: State<CustomAssetsState>,
     item_id: String,
@@ -1174,7 +1389,8 @@ pub fn custom_assets_save_icon(
         .decode(b64.trim())
         .map_err(|e| format!("Invalid PNG base64: {}", e))?;
     let fname = save_icon_bytes(&root, &item_id, &bytes).ok_or("Could not save PNG icon")?;
-    let mut cat = read_catalog(&root);
+    let _guard = lock_catalog();
+    let mut cat = read_catalog(&root)?;
     if let Some(it) = cat.items.iter_mut().find(|x| x.id.eq_ignore_ascii_case(&item_id)) {
         it.icon_file = Some(fname.clone());
         write_catalog(&root, &cat)?;
@@ -1182,7 +1398,7 @@ pub fn custom_assets_save_icon(
     Ok(json!({ "ok": true, "iconFile": fname }))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn custom_assets_scan_path(
     state: State<CustomAssetsState>,
     path: String,
@@ -1223,10 +1439,11 @@ pub async fn custom_assets_pick_and_import(
     Ok(Some(res))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn custom_assets_clear_model_icons(state: State<CustomAssetsState>) -> Result<Value, String> {
     let root = state.root();
-    let mut cat = read_catalog(&root);
+    let _guard = lock_catalog();
+    let mut cat = read_catalog(&root)?;
     let mut cleared = 0usize;
     for it in cat.items.iter_mut() {
         if it.has_model {
@@ -1242,13 +1459,14 @@ pub fn custom_assets_clear_model_icons(state: State<CustomAssetsState>) -> Resul
     Ok(json!({ "ok": true, "cleared": cleared }))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn custom_assets_remove_source(
     state: State<CustomAssetsState>,
     source_id: String,
 ) -> Result<Value, String> {
     let root = state.root();
-    let mut cat = read_catalog(&root);
+    let _guard = lock_catalog();
+    let mut cat = read_catalog(&root)?;
     for it in cat.items.iter().filter(|x| x.source_id == source_id) {
         if let Some(ic) = &it.icon_file {
             let _ = fs::remove_file(root.join("icons").join(ic));
@@ -1336,7 +1554,7 @@ mod tests {
         assert_eq!(meg_res["provider"], "modelengine");
         assert_eq!(meg_res["count"], 1);
 
-        let cat = read_catalog(&cache);
+        let cat = read_catalog(&cache).unwrap();
         assert_eq!(cat.sources.len(), 3);
         assert_eq!(cat.items.len(), 3);
         let ia_item = cat.items.iter().find(|i| i.id == "ia:fantasy:ruby_blade").unwrap();
@@ -1349,6 +1567,110 @@ mod tests {
         assert_eq!(meg_item.animations, vec!["idle", "fly"]);
         assert!(meg_item.has_model);
 
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn whole_plugins_folder_is_scanned_plugin_by_plugin() {
+        let tmp = std::env::temp_dir().join(format!("kz_plugins_folder_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let cache = tmp.join("cache");
+        let plugins = tmp.join("server/plugins");
+        let model = json!({ "name": "Boss", "elements": [], "textures": [] }).to_string();
+        for (dir, file) in [("ModelEngine/blueprints", "dragon.bbmodel"), ("BetterModel/models", "boss.bbmodel"), ("Geyser-Spigot/cache", "stray.bbmodel")] {
+            fs::create_dir_all(plugins.join(dir)).unwrap();
+            fs::write(plugins.join(dir).join(file), &model).unwrap();
+        }
+        let ce = plugins.join("CraftEngine/resources/my_pack");
+        fs::create_dir_all(ce.join("configuration/items")).unwrap();
+        fs::write(ce.join("pack.yml"), "namespace: my_pack\n").unwrap();
+        fs::write(ce.join("configuration/items/a.yml"), "items:\n  my_pack:ruby:\n    material: DIAMOND\n").unwrap();
+
+        // what older versions stored for the same folder: one source, every model as meg:
+        let target = plugins.to_string_lossy().to_string();
+        let old = scan_pack(&cache, &plugins, Some("modelengine"), None).unwrap();
+        commit_scan(&cache, vec![old], None, None).unwrap();
+        assert!(read_catalog(&cache).unwrap().items.iter().any(|i| i.id == "meg:stray"));
+
+        for t in [plugins.clone(), tmp.join("server")] {
+            let res = scan_path(&cache, &t, None).unwrap();
+            assert_eq!(res["count"], 3);
+            assert_eq!(res["sources"], 3);
+            let cat = read_catalog(&cache).unwrap();
+            let mut ids: Vec<&str> = cat.items.iter().map(|i| i.id.as_str()).collect();
+            ids.sort();
+            assert_eq!(ids, ["bm:boss", "craftengine:my_pack:ruby", "meg:dragon"]);
+            assert!(!cat.sources.iter().any(|s| s.path == target));
+            assert!(cat.items.iter().all(|i| i.model_file.as_ref().map_or(true, |f| cache.join("models").join(f).is_file())));
+            let mut labels: Vec<&str> = cat.sources.iter().map(|s| s.label.as_str()).collect();
+            labels.sort();
+            assert_eq!(labels, ["BetterModel", "CraftEngine", "ModelEngine"]);
+        }
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    /// Real folder, by hand: KZ_SCAN_PATH=... cargo test --lib scan_real_folder -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn scan_real_folder() {
+        let target = std::env::var("KZ_SCAN_PATH").unwrap();
+        let cache = std::env::temp_dir().join(format!("kz_scan_real_{}", std::process::id()));
+        let start = std::time::Instant::now();
+        println!("{} in {:?}", scan_path(&cache, Path::new(&target), None).unwrap(), start.elapsed());
+        let cat = read_catalog(&cache).unwrap();
+        for s in &cat.sources {
+            println!("{} ({}): {}", s.label, s.provider, s.item_count);
+        }
+        let flat = cat.items.iter().filter(|i| i.icon_file.is_some()).count();
+        let solid = cat.items.iter().filter(|i| i.model_file.is_some()).count();
+        let none: Vec<&str> = cat.items.iter().filter(|i| i.icon_file.is_none() && i.model_file.is_none()).map(|i| i.id.as_str()).collect();
+        println!("{} flat, {} 3D, {} without a picture: {:?}", flat, solid, none.len(), none);
+        if let Ok(keep) = std::env::var("KZ_SCAN_KEEP") {
+            let _ = fs::remove_dir_all(&keep);
+            fs::rename(&cache, &keep).unwrap();
+        }
+        let _ = fs::remove_dir_all(&cache);
+    }
+
+    #[test]
+    fn craftengine_models_list_gives_the_model_not_its_texture_sheet() {
+        let tmp = std::env::temp_dir().join(format!("kz_ce_models_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let cache = tmp.join("cache");
+        let ce = tmp.join("CraftEngine/resources/bee");
+        let assets = ce.join("resourcepack/assets/bee");
+        for d in [ce.join("configuration"), assets.join("models/item"), assets.join("textures/item")] {
+            fs::create_dir_all(d).unwrap();
+        }
+        fs::write(ce.join("pack.yml"), "namespace: bee\n").unwrap();
+        fs::write(
+            ce.join("configuration/items.yml"),
+            "items:\n  bee:bow:\n    material: bow\n    models:\n    - bee:item/bow\n    - bee:item/bow_0\n  bee:coin:\n    material: paper\n    texture: bee:item/coin\n",
+        )
+        .unwrap();
+        // the pose comes from the parent; the texture has the item's own name (the old wrong icon)
+        fs::write(assets.join("models/item/base.json"), json!({ "display": { "gui": { "rotation": [0, 0, 45], "scale": [0.5, 0.5, 0.5] } }, "gui_light": "front" }).to_string()).unwrap();
+        fs::write(
+            assets.join("models/item/bow.json"),
+            json!({ "parent": "bee:item/base", "textures": { "0": "bee:item/bow" },
+                "elements": [{ "from": [0, 0, 7], "to": [16, 16, 9], "faces": { "north": { "uv": [0, 0, 16, 16], "texture": "#0" } } }] }).to_string(),
+        )
+        .unwrap();
+        fs::write(assets.join("textures/item/bow.png"), tiny_png()).unwrap();
+        fs::write(assets.join("textures/item/coin.png"), tiny_png()).unwrap();
+
+        assert_eq!(scan_path(&cache, &tmp.join("CraftEngine/resources"), None).unwrap()["count"], 2);
+        let cat = read_catalog(&cache).unwrap();
+        let bow = cat.items.iter().find(|i| i.id == "craftengine:bee:bow").unwrap();
+        assert!(bow.has_model && bow.icon_file.is_none());
+        assert!(!cache.join("icons/craftengine_bee_bow.png").exists());
+        let m: Value = serde_json::from_str(&fs::read_to_string(cache.join("models").join(bow.model_file.as_ref().unwrap())).unwrap()).unwrap();
+        assert_eq!(m["gui"]["rotation"][2].as_f64(), Some(45.0));
+        assert_eq!(m["guiLight"], "front");
+        let tex = m["elements"][0]["faces"]["north"]["texture"].as_str().unwrap();
+        assert!(m["textures"][tex].as_str().unwrap().starts_with("data:image/png"));
+        let coin = cat.items.iter().find(|i| i.id == "craftengine:bee:coin").unwrap();
+        assert!(!coin.has_model && coin.icon_file.is_some());
         let _ = fs::remove_dir_all(&tmp);
     }
 
@@ -1379,7 +1701,7 @@ mod tests {
         let res = scan_path(&cache, &ce_dir, None).unwrap();
         assert_eq!(res["provider"], "craftengine");
         assert_eq!(res["count"], 1);
-        let cat = read_catalog(&cache);
+        let cat = read_catalog(&cache).unwrap();
         let ce_item = cat.items.iter().find(|i| i.id == "craftengine:my_pack:frost_blade").unwrap();
         assert_eq!(ce_item.name, "Frost Blade");
         assert!(ce_item.icon_file.is_some());
@@ -1443,7 +1765,7 @@ mod tests {
 
         let ia_res = scan_path(&cache, &ia_dir, None).unwrap();
         assert_eq!(ia_res["count"], 2);
-        let cat = read_catalog(&cache);
+        let cat = read_catalog(&cache).unwrap();
         let wing = cat.items.iter().find(|i| i.id == "ia:wings:seraph_wing").unwrap();
         assert!(wing.has_model);
         let helm = cat.items.iter().find(|i| i.id == "ia:wings:ruby_helm").unwrap();
@@ -1473,12 +1795,40 @@ mod tests {
         )
         .unwrap();
         scan_path(&cache, &bb_dir, None).unwrap();
-        let cat2 = read_catalog(&cache);
+        let cat2 = read_catalog(&cache).unwrap();
         let wraith = cat2.items.iter().find(|i| i.id == "meg:wraith").unwrap();
         let wr_raw = fs::read_to_string(cache.join("models").join(wraith.model_file.as_ref().unwrap())).unwrap();
         let wr_json: Value = serde_json::from_str(&wr_raw).unwrap();
         assert!(wr_json["outliner"].is_array() && wr_json["outliner"].as_array().unwrap().len() == 1);
         assert!(wr_json["groups"].is_array());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    /// A malformed catalog.json must surface an error instead of being read as an
+    /// empty catalog that the next write then saves over the user's data.
+    #[test]
+    fn corrupt_catalog_errors_instead_of_being_overwritten() {
+        let tmp = std::env::temp_dir().join(format!("kz_corrupt_catalog_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let cache = tmp.join("cache");
+        fs::create_dir_all(&cache).unwrap();
+        let catalog_path = cache.join("catalog.json");
+        let corrupt = "not json at all !!!";
+        fs::write(&catalog_path, corrupt).unwrap();
+
+        let err = read_catalog(&cache).unwrap_err();
+        assert!(err.contains("corrupt"), "unexpected error: {}", err);
+
+        // a mutating op fails and leaves the file on disk untouched
+        assert!(commit_scan(&cache, vec![], None, None).is_err());
+        assert_eq!(fs::read_to_string(&catalog_path).unwrap(), corrupt);
+
+        // a missing file is still an empty catalog and a valid file still loads
+        fs::remove_file(&catalog_path).unwrap();
+        assert!(read_catalog(&cache).unwrap().items.is_empty());
+        fs::write(&catalog_path, r#"{"sources":[],"items":[]}"#).unwrap();
+        assert!(read_catalog(&cache).unwrap().items.is_empty());
 
         let _ = fs::remove_dir_all(&tmp);
     }

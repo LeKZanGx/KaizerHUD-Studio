@@ -794,13 +794,35 @@ final class BedrockDisplayBridge implements Listener {
         if (!op.empty()) op.send();
     }
 
-    private static int nextProxyId() {
+    static int nextProxyId() {
         int id = NEXT_PROXY_ID.getAndIncrement();
         if (id >= PROXY_ID_MAX) {
             NEXT_PROXY_ID.set(PROXY_ID_MIN);
             id = PROXY_ID_MIN;
         }
         return id;
+    }
+
+    /**
+     * Pushes Euler rotation {@code (rx, ry, rz)} onto a {@code kaizer:item_display} proxy entity
+     * (used by {@link BedrockTridentFix} so thrown 3D tridents tilt accurately without GeyserOptionalPack).
+     * Returns {@code true} once applied on Geyser or dispatched via {@link ProxyLink}.
+     */
+    static boolean pushCustomDisplayRotation(UUID viewerId, int proxyId, float rx, float ry, float rz) {
+        if (Bukkit.getPluginManager().isPluginEnabled("Geyser-Spigot")) {
+            return GeyserHook.pushRotationOnly(viewerId, proxyId, rx, ry, rz);
+        }
+        if (ProxyLink.active()) {
+            ProxyLink.op(viewerId)
+                    .javaId(proxyId)
+                    .requireDefinition("kaizer:item_display")
+                    .f("kaizer:rx", rx)
+                    .f("kaizer:ry", ry)
+                    .f("kaizer:rz", rz)
+                    .send();
+            return true;
+        }
+        return false;
     }
 
     private static float clamp(float v, float min, float max) {
@@ -1044,6 +1066,28 @@ final class BedrockDisplayBridge implements Listener {
                     entity.override(org.geysermc.geyser.api.entity.data.GeyserEntityDataTypes.SCALE, avgScale);
                 }
                 td.propsInitialized = true;
+                return true;
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+
+        static boolean pushRotationOnly(UUID viewerId, int proxyId, float rx, float ry, float rz) {
+            try {
+                org.geysermc.geyser.api.GeyserApi api = org.geysermc.geyser.api.GeyserApi.api();
+                if (api == null) return false;
+                org.geysermc.geyser.api.connection.GeyserConnection conn = api.connectionByUuid(viewerId);
+                if (conn == null) return false;
+                org.geysermc.geyser.api.entity.type.GeyserEntity entity = conn.entities().byJavaId(proxyId);
+                if (entity == null) return false;
+                if (!"kaizer:item_display".equals(entity.definition().identifier().toString())) return false;
+                PropCache cache = resolveProps(entity);
+                if (cache == null) return false;
+                entity.updatePropertiesBatched(u -> {
+                    if (cache.floats[3] != null) u.update(cache.floats[3], rx);
+                    if (cache.floats[4] != null) u.update(cache.floats[4], ry);
+                    if (cache.floats[5] != null) u.update(cache.floats[5], rz);
+                }, false);
                 return true;
             } catch (Throwable ignored) {
                 return false;

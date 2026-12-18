@@ -586,10 +586,13 @@ mod tests {
     use std::path::Path;
 
     /// Writes the same outputs as the Node reference script so they can be diffed.
-    /// Runs only when KZ_FIXTURES / KZ_OUT are set.
+    /// Runs only when KZ_FIXTURES / KZ_OUT are set:
+    /// `KZ_FIXTURES=... KZ_OUT=... cargo test --lib dump_fixture_outputs -- --ignored`
     #[test]
+    #[ignore]
     fn dump_fixture_outputs() {
         let (Ok(fixtures), Ok(out)) = (std::env::var("KZ_FIXTURES"), std::env::var("KZ_OUT")) else {
+            eprintln!("KZ_FIXTURES / KZ_OUT not set");
             return;
         };
         for name in ["fixture_full", "fixture_notext", "fixture_text"] {

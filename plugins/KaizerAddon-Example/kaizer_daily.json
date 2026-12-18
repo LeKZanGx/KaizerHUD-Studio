@@ -1,0 +1,1032 @@
+{
+  "version": 2,
+  "namespace": "kaizer_daily",
+  "packVersion": 0,
+  "settings": {
+    "cameraLock": true,
+    "distance": 1.2,
+    "fill": 0.85,
+    "sensitivity": 1,
+    "clickSound": "minecraft:ui.button.click",
+    "hoverSound": "minecraft:block.note_block.hat",
+    "exitOnSneak": true,
+    "packHost": "craftengine",
+    "mouseHideWarning": true
+  },
+  "images": {
+    "kd_bg": {
+      "name": "img_360x216.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAWgAAADYCAYAAADGWHkUAAADLUlEQVR4nO3UoQ2DUABFURwJooIUh6gm+O7R/XeBfNOk6QJXHHGeeAPcaV7WC4Ceaczx/gAQ8hPobT8BCHg8XwINUCTQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINECXQAFECDRAl0ABRAg0QJdAAUQINEPUX6HEA0PANNAA9N34fgNwV1khQAAAAAElFTkSuQmCC",
+      "w": 360,
+      "h": 216,
+      "res": 1
+    },
+    "kd_hdr": {
+      "name": "img_344x26.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAVgAAAAaCAYAAADyi0STAAAAk0lEQVR4nO3UoQ3CABRF0WoMCbICTypZoIZh2H8ASE0Tgv3XHXGeeAPc5XJdPwDMW455vt4ADPoJ7P2xAzDgtm4CC1AQWICIwAJEBBYgIrAAEYEFiAgsQERgASICCxARWICIwAJEBBYgIrAAEYEFiAgsQERgASICCxARWICIwAJEBBYgIrAAkb/AHgcAM87AAjDvCy28h2+db7nCAAAAAElFTkSuQmCC",
+      "w": 344,
+      "h": 26,
+      "res": 1
+    },
+    "kd_inset": {
+      "name": "img_344x24.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAVgAAAAYCAYAAAC/Q+WYAAAAi0lEQVR4nO3UsQnCABRF0XRCmoAgWAcXcI3sv4+SRgi2/3anOK94A9zltt4/AMxbzlm3JwCDLoHdHjsAA17vQ2ABCgILEBFYgIjAAkQEFiAisAARgQWICCxARGABIgILEBFYgIjAAkQEFiAisAARgQWICCxARGABIgILEBFYgMhfYM8DgBm/wAIw7wvVKu8/4+1IQQAAAABJRU5ErkJggg==",
+      "w": 344,
+      "h": 24,
+      "res": 1
+    },
+    "kd_card": {
+      "name": "img_44x72.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACwAAABICAYAAACN4RdNAAAAdElEQVR4nO3OIQqAUBRE0V8tFosIZjEbra7F/e9A+UVwB/PghDth0mnDOD+Van2O6y7RD7xuZ3TTsgMDAwMDAwPnBAwMDAwMDBwVMDAwMDAwcFTAwMDAwMDAUQEDAwMDAwNHBQwMDAwMDBxVfXA/0vvAlXoBKAdIXKSRSnUAAAAASUVORK5CYII=",
+      "w": 44,
+      "h": 72,
+      "res": 1
+    },
+    "kd_card_h": {
+      "name": "img_44x72.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACwAAABICAYAAACN4RdNAAAAdUlEQVR4nO3OoQ2AQBREwSsDj6GE05RA6ISyqIOS0JAzJHSwPxnxVqyadl/rU6k2ZjvOEv3AS9+jm+YODAwMDAwMnBMwMDAwMDBwVMDAwMDAwMBRAQMDAwMDA0cFDAwMDAwMHBUwMDAwMDBwVPXB40jvA1fqBTH0YmKY6ffOAAAAAElFTkSuQmCC",
+      "w": 44,
+      "h": 72,
+      "res": 1
+    },
+    "kd_panel_l": {
+      "name": "img_116x118.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHQAAAB2CAYAAAAZUrcsAAABQ0lEQVR4nO3RoQ3DQAAEwWeREmKFBJi7gzTi/nuxZRLJSgW/GjAHju54PN8HHeOa17IScAu6fDYmtn13QUsEjRE0RtAYQWMEjRE0RtAYQWMEjRE0RtAYQWMEjRE0RtAYQWMEjRE0RtAYQWMEjRE0RtAYQWMEjRE0RtAYQWMEjRE0RtAYQWMEjRE0RtAYQWMEjRE0RtAYQWMEjRE0RtAYQWMEjRE0RtAYQWMEjRE0RtAYQWMEjRE0RtAYQWMEjRE0RtAYQWMEjRE0RtAYQWMEjRE0RtAYQWMEjRE0RtAYQWMEjRE0RtAYQWMEjRE0RtAYQWMEjRE0RtAYQWMEjRE0RtAYQWMEjRE0RtAYQWMEjRE0RtAYQWMEjRE0RtAYQWMEjRE0RtAYQWMEjRE0RtAYQWMEjRE0RtAYQWP+gl4Hc/sFpeMEO/1QGUUTTHYAAAAASUVORK5CYII=",
+      "w": 116,
+      "h": 118,
+      "res": 1
+    },
+    "kd_panel_r": {
+      "name": "img_220x118.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAANwAAAB2CAYAAACj3f0JAAABfUlEQVR4nO3TIQ6DUABEQRxJa0hNBZ4b9CLc/y4QTBOC/k+NmBXr3zS/PgfQmK55Lysw2C245bsBg2y/XXBQERyEBAchwUFIcBASHIQEByHBQUhwEBIchAQHIcFBSHAQEhyEBAchwUFIcBASHIQEByHBQUhwEBIchAQHIcFBSHAQEhyEBAchwUFIcBASHIQEByHBQUhwEBIchAQHIcFBSHAQEhyEBAchwUFIcBASHIQEByHBQUhwEBIchAQHIcFBSHAQEhyEBAchwUFIcBASHIQEByHBQUhwEBIchAQHIcFBSHAQEhyEBAchwUFIcBASHIQEByHBQUhwEBIchAQHIcFBSHAQEhyEBAchwUFIcBASHIQEByHBQUhwEBIchAQHIcFBSHAQEhyEBAchwUFIcBASHIQEByHBQUhwEBIchAQHIcFBSHAQEhyEBAchwUFIcBASHIQEByHBQUhwEBIchAQHIcFBSHAQEhyEBAchwUFIcBB6BHcdwDj/4IDGCfGieoPItQwZAAAAAElFTkSuQmCC",
+      "w": 220,
+      "h": 118,
+      "res": 1
+    },
+    "kd_tab": {
+      "name": "img_76x18.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEwAAAASCAYAAADxEzisAAAAWUlEQVR4nO3QIQqAQBRF0akGg0XEPNjsFrfi/nehTBEswwfLDyfcF148ZRjnW/FKm/28FOgDttZDnaZlAwYMWJ6AAQOWKmDAgKUKGDBgqQL2F6wd6veCKd4DvUajs4Dm2/sAAAAASUVORK5CYII=",
+      "w": 76,
+      "h": 18,
+      "res": 1
+    },
+    "kd_tab_h": {
+      "name": "img_76x18.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEwAAAASCAYAAADxEzisAAAAW0lEQVR4nO3QoQ2AQBBE0SuDAgglINCUcJrQEVXQJAZyhgRz2QSz4ok/YuQr+3ndilfarNuhQB+waa7qNIwLMGDA8gQMGLBUAQMGLFXAgAFLFbC/YO1QvxdM8R6dKQmqhLXU7gAAAABJRU5ErkJggg==",
+      "w": 76,
+      "h": 18,
+      "res": 1
+    },
+    "kd_tab_on": {
+      "name": "img_76x18.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEwAAAASCAYAAADxEzisAAAAW0lEQVR4nO3QoQ2AQBBE0bMILA5JO9RwCbXREz3QAQZyhgRz2QSz4ok/YuQrwzjdilfa1P1SoA/Ysp3qNK8HMGDA8gQMGLBUAQMGLFXAgAFLFbC/YO1QvxdM8R5JPkc5hUQKegAAAABJRU5ErkJggg==",
+      "w": 76,
+      "h": 18,
+      "res": 1
+    },
+    "kd_btn_g": {
+      "name": "img_94x22.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAF4AAAAWCAYAAABJ2StvAAAAYElEQVR4nO3QsQ2AMBRDwbQUlGQbFmCq7MJerAJKg8QCX0i+4rlweW1Z+6362pzjGirsA9/PQwVtYwcPPijw4LMCDz4r8OCzAg8+K/DgswIPPivw4LMC/xf4eaimF171PctVrDzydMKqAAAAAElFTkSuQmCC",
+      "w": 94,
+      "h": 22,
+      "res": 1
+    },
+    "kd_btn_gh": {
+      "name": "img_94x22.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAF4AAAAWCAYAAABJ2StvAAAAYklEQVR4nO3QMQ2AQBBE0VOBAOQgAjkYoT0b6EEC5BoSDCwk8yb5W2z52mWfrI2znV2FveDnY1VB076ABx8UePBZgQefFXjwWYEHnxV48FmBB58VePBZgf8L/Hiopgfe6ncDv70ZpzjJt/0AAAAASUVORK5CYII=",
+      "w": 94,
+      "h": 22,
+      "res": 1
+    },
+    "kd_btn_b": {
+      "name": "img_94x22.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAF4AAAAWCAYAAABJ2StvAAAAZElEQVR4nO3QoQ2AUBBEQSwCi0PSDjWQUBs90QMdYCDfkNDAhWRHvBUrp+uH8VZ9XZt1v1TYB37eThU0LQd48EGBB58VePBZgQefFXjwWYEHnxV48FmBB58V+L/At0M1vfCq7wE9KMb/yT1IewAAAABJRU5ErkJggg==",
+      "w": 94,
+      "h": 22,
+      "res": 1
+    },
+    "kd_btn_bh": {
+      "name": "img_94x22.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAF4AAAAWCAYAAABJ2StvAAAAYUlEQVR4nO3QsQmAQBBE0WvGKizHTmzBmqzmcjNRLhFsYBXmDfwNNnztsk/Wxtn2U4W94Of1UEHT0sGDDwo8+KzAg88KPPiswIPPCjz4rMCDzwo8+KzA/wV+PFTTA2/1uwHi6hgo7qj05QAAAABJRU5ErkJggg==",
+      "w": 94,
+      "h": 22,
+      "res": 1
+    },
+    "kd_btn_r": {
+      "name": "img_94x22.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAF4AAAAWCAYAAABJ2StvAAAAYElEQVR4nO3QoQ2AQBREwbMILOb89Uc59EYhOMgZEhr4IdkRb8XKacu63aqvzbn2XYV94M8xVNDRO3jwQYEHnxV48FmBB58VePBZgQefFXjwWYEHnxX4v8DPQzW98KrvAXI3qtaa+bKIAAAAAElFTkSuQmCC",
+      "w": 94,
+      "h": 22,
+      "res": 1
+    },
+    "kd_btn_rh": {
+      "name": "img_94x22.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAF4AAAAWCAYAAABJ2StvAAAAXUlEQVR4nO3QwQmAMBBE0RSSctJqirAqGxAiuQg2sArzBv4e9vjask/W9rnmVGEv+HMMFXT0Dh58UODBZwUefFbgwWcFHnxW4MFnBR58VuDBZwX+L/D7oZoeeKvfDZwsXn8r3W/QAAAAAElFTkSuQmCC",
+      "w": 94,
+      "h": 22,
+      "res": 1
+    },
+    "kd_btn_s": {
+      "name": "img_66x18.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEIAAAASCAYAAADv2ggfAAAAUUlEQVR4nGPg5BX7P4rF/jOAiJSS7hGNUQLC2DF0RGI5TevRgBgNiNGAGA2I0YAYDYjRgBgNiNGAGA2I0YAYDYjRgKBbQIAERiqGB8QoFvsPAIV9+iFAM1NVAAAAAElFTkSuQmCC",
+      "w": 66,
+      "h": 18,
+      "res": 1
+    },
+    "kd_btn_sh": {
+      "name": "img_66x18.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEIAAAASCAYAAADv2ggfAAAAUUlEQVR4nGP4etTp/yh2+s8AIqYs3jGiMUpAuIdmjkhs7Bg6GhCjATEaEKMBMRoQowExGhCjATEaEKMBMRoQowExGhB0CwiQwEjF8IAYxU7/ATklL43xlrjkAAAAAElFTkSuQmCC",
+      "w": 66,
+      "h": 18,
+      "res": 1
+    },
+    "kd_close": {
+      "name": "img_18x18.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABIAAAASCAYAAABWzo5XAAAAMklEQVR4nGPg5BX7Tw3MACJ+FBZShFEM2ikjQxaul5UdNWjUoFGDhrRBIAFyMdwgamAAryJVaso5gzUAAAAASUVORK5CYII=",
+      "w": 18,
+      "h": 18,
+      "res": 1
+    },
+    "kd_close_h": {
+      "name": "img_18x18.png",
+      "data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABIAAAASCAYAAABWzo5XAAAAMElEQVR4nGP4TyXAACL+LF1KEUYx6I6aGll4prT0qEGjBo0aNKQNAgmQi+EGUQMAAE1ETquR3JW6AAAAAElFTkSuQmCC",
+      "w": 18,
+      "h": 18,
+      "res": 1
+    }
+  },
+  "menus": [
+    {
+      "id": "daily_addon",
+      "title": "Daily Rewards",
+      "javaMode": "mouse",
+      "mouseCloseLabel": "Close",
+      "mouseShowTitle": false,
+      "width": 360,
+      "height": 216,
+      "command": "daily",
+      "refreshTicks": 20,
+      "elements": [
+        {
+          "id": "da_bg",
+          "type": "image",
+          "name": "BG",
+          "x": 0,
+          "y": 0,
+          "w": 360,
+          "h": 216,
+          "image": "kd_bg"
+        },
+        {
+          "id": "da_hdr",
+          "type": "image",
+          "name": "Header",
+          "x": 8,
+          "y": 8,
+          "w": 344,
+          "h": 26,
+          "image": "kd_hdr"
+        },
+        {
+          "id": "da_title",
+          "type": "text",
+          "name": "Title",
+          "x": 16,
+          "y": 16,
+          "w": 140,
+          "h": 10,
+          "text": "DAILY REWARDS",
+          "color": "#f5c542",
+          "scale": 0.9,
+          "align": "left",
+          "shadow": true
+        },
+        {
+          "id": "da_tab1",
+          "type": "button",
+          "name": "Tab Addon",
+          "x": 168,
+          "y": 12,
+          "w": 76,
+          "h": 18,
+          "image": "kd_tab_on",
+          "hoverImage": "kd_tab_on",
+          "label": "Java Addon",
+          "labelColor": "#ffffff",
+          "labelScale": 0.72,
+          "labelShadow": true,
+          "actions": []
+        },
+        {
+          "id": "da_tab2",
+          "type": "button",
+          "name": "Tab Skript",
+          "x": 248,
+          "y": 12,
+          "w": 76,
+          "h": 18,
+          "image": "kd_tab",
+          "hoverImage": "kd_tab_h",
+          "label": "Skript Demo",
+          "labelColor": "#cbd5e1",
+          "labelScale": 0.72,
+          "labelShadow": true,
+          "tooltip": "Switch to Skript live test page",
+          "actions": [
+            "open:daily_skript"
+          ]
+        },
+        {
+          "id": "da_close",
+          "type": "button",
+          "name": "Close",
+          "x": 330,
+          "y": 12,
+          "w": 18,
+          "h": 18,
+          "image": "kd_close",
+          "hoverImage": "kd_close_h",
+          "label": "X",
+          "labelColor": "#ffffff",
+          "labelScale": 0.78,
+          "labelShadow": true,
+          "tooltip": "Close",
+          "actions": [
+            "close"
+          ]
+        },
+        {
+          "id": "da_stats_bg",
+          "type": "image",
+          "name": "Stats Bar",
+          "x": 8,
+          "y": 40,
+          "w": 344,
+          "h": 24,
+          "image": "kd_inset"
+        },
+        {
+          "id": "da_streak",
+          "type": "text",
+          "name": "Streak",
+          "x": 16,
+          "y": 48,
+          "w": 72,
+          "h": 9,
+          "text": "Streak: {daily_streak}/7",
+          "color": "#4ade80",
+          "scale": 0.72,
+          "align": "left",
+          "shadow": true
+        },
+        {
+          "id": "da_today",
+          "type": "text",
+          "name": "Today",
+          "x": 96,
+          "y": 48,
+          "w": 80,
+          "h": 9,
+          "text": "Today: {daily_claimed_today}",
+          "color": "#e2e8f0",
+          "scale": 0.72,
+          "align": "left",
+          "shadow": true
+        },
+        {
+          "id": "da_note_txt",
+          "type": "text",
+          "name": "Note Text",
+          "x": 182,
+          "y": 48,
+          "w": 96,
+          "h": 9,
+          "text": "Note: {daily_note}",
+          "color": "#93c5fd",
+          "scale": 0.68,
+          "align": "left",
+          "shadow": false
+        },
+        {
+          "id": "da_note_btn",
+          "type": "button",
+          "name": "Edit Note",
+          "x": 282,
+          "y": 43,
+          "w": 66,
+          "h": 18,
+          "image": "kd_btn_s",
+          "hoverImage": "kd_btn_sh",
+          "label": "Edit Note",
+          "labelColor": "#fde047",
+          "labelScale": 0.68,
+          "labelShadow": true,
+          "tooltip": "Test Addon openInput() prompt",
+          "actions": [
+            "daily:note"
+          ]
+        },
+        {
+          "id": "da_btn_1",
+          "type": "button",
+          "name": "Day 1 Card",
+          "x": 12,
+          "y": 76,
+          "w": 44,
+          "h": 72,
+          "image": "kd_card",
+          "hoverImage": "kd_card_h",
+          "label": "",
+          "tooltip": "daily:1",
+          "actions": [
+            "daily:claim:1"
+          ]
+        },
+        {
+          "id": "da_lbl_1",
+          "type": "text",
+          "name": "Day 1 Label",
+          "x": 12,
+          "y": 81,
+          "w": 44,
+          "h": 9,
+          "text": "DAY 1",
+          "color": "#f5c542",
+          "scale": 0.7,
+          "align": "center",
+          "shadow": true
+        },
+        {
+          "id": "da_item_1",
+          "type": "item",
+          "name": "Day 1 Item",
+          "x": 22,
+          "y": 96,
+          "w": 24,
+          "h": 24,
+          "item": "daily:1",
+          "glint": false
+        },
+        {
+          "id": "da_st_1",
+          "type": "text",
+          "name": "Day 1 Status",
+          "x": 12,
+          "y": 130,
+          "w": 44,
+          "h": 9,
+          "text": "{daily_status_1}",
+          "color": "#cbd5e1",
+          "scale": 0.64,
+          "align": "center",
+          "shadow": true
+        },
+        {
+          "id": "da_btn_2",
+          "type": "button",
+          "name": "Day 2 Card",
+          "x": 60,
+          "y": 76,
+          "w": 44,
+          "h": 72,
+          "image": "kd_card",
+          "hoverImage": "kd_card_h",
+          "label": "",
+          "tooltip": "daily:2",
+          "actions": [
+            "daily:claim:2"
+          ]
+        },
+        {
+          "id": "da_lbl_2",
+          "type": "text",
+          "name": "Day 2 Label",
+          "x": 60,
+          "y": 81,
+          "w": 44,
+          "h": 9,
+          "text": "DAY 2",
+          "color": "#f5c542",
+          "scale": 0.7,
+          "align": "center",
+          "shadow": true
+        },
+        {
+          "id": "da_item_2",
+          "type": "item",
+          "name": "Day 2 Item",
+          "x": 70,
+          "y": 96,
+          "w": 24,
+          "h": 24,
+          "item": "daily:2",
+          "glint": false
+        },
+        {
+          "id": "da_st_2",
+          "type": "text",
+          "name": "Day 2 Status",
+          "x": 60,
+          "y": 130,
+          "w": 44,
+          "h": 9,
+          "text": "{daily_status_2}",
+          "color": "#cbd5e1",
+          "scale": 0.64,
+          "align": "center",
+          "shadow": true
+        },
+        {
+          "id": "da_btn_3",
+          "type": "button",
+          "name": "Day 3 Card",
+          "x": 108,
+          "y": 76,
+          "w": 44,
+          "h": 72,
+          "image": "kd_card",
+          "hoverImage": "kd_card_h",
+          "label": "",
+          "tooltip": "daily:3",
+          "actions": [
+            "daily:claim:3"
+          ]
+        },
+        {
+          "id": "da_lbl_3",
+          "type": "text",
+          "name": "Day 3 Label",
+          "x": 108,
+          "y": 81,
+          "w": 44,
+          "h": 9,
+          "text": "DAY 3",
+          "color": "#f5c542",
+          "scale": 0.7,
+          "align": "center",
+          "shadow": true
+        },
+        {
+          "id": "da_item_3",
+          "type": "item",
+          "name": "Day 3 Item",
+          "x": 118,
+          "y": 96,
+          "w": 24,
+          "h": 24,
+          "item": "daily:3",
+          "glint": false
+        },
+        {
+          "id": "da_st_3",
+          "type": "text",
+          "name": "Day 3 Status",
+          "x": 108,
+          "y": 130,
+          "w": 44,
+          "h": 9,
+          "text": "{daily_status_3}",
+          "color": "#cbd5e1",
+          "scale": 0.64,
+          "align": "center",
+          "shadow": true
+        },
+        {
+          "id": "da_btn_4",
+          "type": "button",
+          "name": "Day 4 Card",
+          "x": 156,
+          "y": 76,
+          "w": 44,
+          "h": 72,
+          "image": "kd_card",
+          "hoverImage": "kd_card_h",
+          "label": "",
+          "tooltip": "daily:4",
+          "actions": [
+            "daily:claim:4"
+          ]
+        },
+        {
+          "id": "da_lbl_4",
+          "type": "text",
+          "name": "Day 4 Label",
+          "x": 156,
+          "y": 81,
+          "w": 44,
+          "h": 9,
+          "text": "DAY 4",
+          "color": "#f5c542",
+          "scale": 0.7,
+          "align": "center",
+          "shadow": true
+        },
+        {
+          "id": "da_item_4",
+          "type": "item",
+          "name": "Day 4 Item",
+          "x": 166,
+          "y": 96,
+          "w": 24,
+          "h": 24,
+          "item": "daily:4",
+          "glint": false
+        },
+        {
+          "id": "da_st_4",
+          "type": "text",
+          "name": "Day 4 Status",
+          "x": 156,
+          "y": 130,
+          "w": 44,
+          "h": 9,
+          "text": "{daily_status_4}",
+          "color": "#cbd5e1",
+          "scale": 0.64,
+          "align": "center",
+          "shadow": true
+        },
+        {
+          "id": "da_btn_5",
+          "type": "button",
+          "name": "Day 5 Card",
+          "x": 204,
+          "y": 76,
+          "w": 44,
+          "h": 72,
+          "image": "kd_card",
+          "hoverImage": "kd_card_h",
+          "label": "",
+          "tooltip": "daily:5",
+          "actions": [
+            "daily:claim:5"
+          ]
+        },
+        {
+          "id": "da_lbl_5",
+          "type": "text",
+          "name": "Day 5 Label",
+          "x": 204,
+          "y": 81,
+          "w": 44,
+          "h": 9,
+          "text": "DAY 5",
+          "color": "#f5c542",
+          "scale": 0.7,
+          "align": "center",
+          "shadow": true
+        },
+        {
+          "id": "da_item_5",
+          "type": "item",
+          "name": "Day 5 Item",
+          "x": 214,
+          "y": 96,
+          "w": 24,
+          "h": 24,
+          "item": "daily:5",
+          "glint": false
+        },
+        {
+          "id": "da_st_5",
+          "type": "text",
+          "name": "Day 5 Status",
+          "x": 204,
+          "y": 130,
+          "w": 44,
+          "h": 9,
+          "text": "{daily_status_5}",
+          "color": "#cbd5e1",
+          "scale": 0.64,
+          "align": "center",
+          "shadow": true
+        },
+        {
+          "id": "da_btn_6",
+          "type": "button",
+          "name": "Day 6 Card",
+          "x": 252,
+          "y": 76,
+          "w": 44,
+          "h": 72,
+          "image": "kd_card",
+          "hoverImage": "kd_card_h",
+          "label": "",
+          "tooltip": "daily:6",
+          "actions": [
+            "daily:claim:6"
+          ]
+        },
+        {
+          "id": "da_lbl_6",
+          "type": "text",
+          "name": "Day 6 Label",
+          "x": 252,
+          "y": 81,
+          "w": 44,
+          "h": 9,
+          "text": "DAY 6",
+          "color": "#f5c542",
+          "scale": 0.7,
+          "align": "center",
+          "shadow": true
+        },
+        {
+          "id": "da_item_6",
+          "type": "item",
+          "name": "Day 6 Item",
+          "x": 262,
+          "y": 96,
+          "w": 24,
+          "h": 24,
+          "item": "daily:6",
+          "glint": false
+        },
+        {
+          "id": "da_st_6",
+          "type": "text",
+          "name": "Day 6 Status",
+          "x": 252,
+          "y": 130,
+          "w": 44,
+          "h": 9,
+          "text": "{daily_status_6}",
+          "color": "#cbd5e1",
+          "scale": 0.64,
+          "align": "center",
+          "shadow": true
+        },
+        {
+          "id": "da_btn_7",
+          "type": "button",
+          "name": "Day 7 Card",
+          "x": 300,
+          "y": 76,
+          "w": 44,
+          "h": 72,
+          "image": "kd_card",
+          "hoverImage": "kd_card_h",
+          "label": "",
+          "tooltip": "daily:7",
+          "actions": [
+            "daily:claim:7"
+          ]
+        },
+        {
+          "id": "da_lbl_7",
+          "type": "text",
+          "name": "Day 7 Label",
+          "x": 300,
+          "y": 81,
+          "w": 44,
+          "h": 9,
+          "text": "DAY 7",
+          "color": "#f5c542",
+          "scale": 0.7,
+          "align": "center",
+          "shadow": true
+        },
+        {
+          "id": "da_item_7",
+          "type": "item",
+          "name": "Day 7 Item",
+          "x": 310,
+          "y": 96,
+          "w": 24,
+          "h": 24,
+          "item": "daily:7",
+          "glint": true
+        },
+        {
+          "id": "da_st_7",
+          "type": "text",
+          "name": "Day 7 Status",
+          "x": 300,
+          "y": 130,
+          "w": 44,
+          "h": 9,
+          "text": "{daily_status_7}",
+          "color": "#cbd5e1",
+          "scale": 0.64,
+          "align": "center",
+          "shadow": true
+        },
+        {
+          "id": "da_foot",
+          "type": "text",
+          "name": "Footer",
+          "x": 8,
+          "y": 166,
+          "w": 344,
+          "h": 9,
+          "text": "Click a ready day to claim — powered by KaizerAddon-Example-1.0.0.jar",
+          "color": "#94a3b8",
+          "scale": 0.68,
+          "align": "center",
+          "shadow": false
+        },
+        {
+          "id": "da_foot2",
+          "type": "text",
+          "name": "Footer 2",
+          "x": 8,
+          "y": 184,
+          "w": 344,
+          "h": 9,
+          "text": "Use /kcore addons reload to hot-reload addon JARs without restarting!",
+          "color": "#60a5fa",
+          "scale": 0.66,
+          "align": "center",
+          "shadow": false
+        }
+      ]
+    },
+    {
+      "id": "daily_skript",
+      "title": "Skript Live Demo",
+      "javaMode": "mouse",
+      "mouseCloseLabel": "Close",
+      "mouseShowTitle": false,
+      "width": 360,
+      "height": 216,
+      "command": "skdaily",
+      "refreshTicks": 20,
+      "elements": [
+        {
+          "id": "sk_bg",
+          "type": "image",
+          "name": "BG",
+          "x": 0,
+          "y": 0,
+          "w": 360,
+          "h": 216,
+          "image": "kd_bg"
+        },
+        {
+          "id": "sk_hdr",
+          "type": "image",
+          "name": "Header",
+          "x": 8,
+          "y": 8,
+          "w": 344,
+          "h": 26,
+          "image": "kd_hdr"
+        },
+        {
+          "id": "sk_title",
+          "type": "text",
+          "name": "Title",
+          "x": 16,
+          "y": 16,
+          "w": 140,
+          "h": 10,
+          "text": "SKRIPT LIVE DEMO",
+          "color": "#38bdf8",
+          "scale": 0.9,
+          "align": "left",
+          "shadow": true
+        },
+        {
+          "id": "sk_tab1",
+          "type": "button",
+          "name": "Tab Addon",
+          "x": 168,
+          "y": 12,
+          "w": 76,
+          "h": 18,
+          "image": "kd_tab",
+          "hoverImage": "kd_tab_h",
+          "label": "Java Addon",
+          "labelColor": "#cbd5e1",
+          "labelScale": 0.72,
+          "labelShadow": true,
+          "tooltip": "Switch to Java Addon demo page",
+          "actions": [
+            "open:daily_addon"
+          ]
+        },
+        {
+          "id": "sk_tab2",
+          "type": "button",
+          "name": "Tab Skript",
+          "x": 248,
+          "y": 12,
+          "w": 76,
+          "h": 18,
+          "image": "kd_tab_on",
+          "hoverImage": "kd_tab_on",
+          "label": "Skript Demo",
+          "labelColor": "#ffffff",
+          "labelScale": 0.72,
+          "labelShadow": true,
+          "actions": []
+        },
+        {
+          "id": "sk_close",
+          "type": "button",
+          "name": "Close",
+          "x": 330,
+          "y": 12,
+          "w": 18,
+          "h": 18,
+          "image": "kd_close",
+          "hoverImage": "kd_close_h",
+          "label": "X",
+          "labelColor": "#ffffff",
+          "labelScale": 0.78,
+          "labelShadow": true,
+          "tooltip": "Close",
+          "actions": [
+            "close"
+          ]
+        },
+        {
+          "id": "sk_pl",
+          "type": "image",
+          "name": "Left Panel",
+          "x": 8,
+          "y": 44,
+          "w": 116,
+          "h": 118,
+          "image": "kd_panel_l"
+        },
+        {
+          "id": "sk_pl_t",
+          "type": "text",
+          "name": "Icon Header",
+          "x": 8,
+          "y": 52,
+          "w": 116,
+          "h": 9,
+          "text": "LIVE SKRIPT ITEM",
+          "color": "#f5c542",
+          "scale": 0.68,
+          "align": "center",
+          "shadow": true
+        },
+        {
+          "id": "sk_icon",
+          "type": "item",
+          "name": "Dynamic Skript Icon",
+          "x": 48,
+          "y": 74,
+          "w": 36,
+          "h": 36,
+          "item": "{sk_item}",
+          "glint": true
+        },
+        {
+          "id": "sk_status",
+          "type": "text",
+          "name": "Skript Status",
+          "x": 12,
+          "y": 126,
+          "w": 108,
+          "h": 9,
+          "text": "{sk_status}",
+          "color": "#4ade80",
+          "scale": 0.72,
+          "align": "center",
+          "shadow": true
+        },
+        {
+          "id": "sk_plat",
+          "type": "text",
+          "name": "Platform",
+          "x": 12,
+          "y": 142,
+          "w": 108,
+          "h": 9,
+          "text": "Client: {sk_platform}",
+          "color": "#94a3b8",
+          "scale": 0.68,
+          "align": "center",
+          "shadow": false
+        },
+        {
+          "id": "sk_pr",
+          "type": "image",
+          "name": "Right Panel",
+          "x": 132,
+          "y": 44,
+          "w": 220,
+          "h": 118,
+          "image": "kd_panel_r"
+        },
+        {
+          "id": "sk_cnt_l",
+          "type": "text",
+          "name": "Clicks Text",
+          "x": 144,
+          "y": 56,
+          "w": 196,
+          "h": 10,
+          "text": "Click Counter: {sk_clicks}",
+          "color": "#ffffff",
+          "scale": 0.85,
+          "align": "left",
+          "shadow": true
+        },
+        {
+          "id": "sk_last_l",
+          "type": "text",
+          "name": "Last Action",
+          "x": 144,
+          "y": 74,
+          "w": 196,
+          "h": 9,
+          "text": "Last Event: {sk_last}",
+          "color": "#93c5fd",
+          "scale": 0.7,
+          "align": "left",
+          "shadow": false
+        },
+        {
+          "id": "btn_sk_click",
+          "type": "button",
+          "name": "Add Click",
+          "x": 144,
+          "y": 98,
+          "w": 94,
+          "h": 22,
+          "image": "kd_btn_b",
+          "hoverImage": "kd_btn_bh",
+          "label": "+1 Click",
+          "labelColor": "#ffffff",
+          "labelScale": 0.78,
+          "labelShadow": true,
+          "tooltip": "Run sk:click:plus in Skript",
+          "actions": [
+            "sk:click:plus"
+          ]
+        },
+        {
+          "id": "btn_sk_gift",
+          "type": "button",
+          "name": "Give Diamond",
+          "x": 246,
+          "y": 98,
+          "w": 94,
+          "h": 22,
+          "image": "kd_btn_g",
+          "hoverImage": "kd_btn_gh",
+          "label": "Swap Icon + Gift",
+          "labelColor": "#ffffff",
+          "labelScale": 0.72,
+          "labelShadow": true,
+          "tooltip": "Run sk:gift:emerald in Skript",
+          "actions": [
+            "sk:gift:emerald"
+          ]
+        },
+        {
+          "id": "btn_sk_reset",
+          "type": "button",
+          "name": "Reset",
+          "x": 144,
+          "y": 128,
+          "w": 94,
+          "h": 22,
+          "image": "kd_btn_r",
+          "hoverImage": "kd_btn_rh",
+          "label": "Reset Demo",
+          "labelColor": "#ffffff",
+          "labelScale": 0.76,
+          "labelShadow": true,
+          "tooltip": "Reset counter and icon",
+          "actions": [
+            "sk:reset"
+          ]
+        },
+        {
+          "id": "sk_foot",
+          "type": "text",
+          "name": "Footer",
+          "x": 8,
+          "y": 176,
+          "w": 344,
+          "h": 9,
+          "text": "Powered by plugins/Skript/scripts/kaizer_daily_test.sk (Java & Bedrock)",
+          "color": "#94a3b8",
+          "scale": 0.68,
+          "align": "center",
+          "shadow": false
+        },
+        {
+          "id": "sk_foot2",
+          "type": "text",
+          "name": "Footer 2",
+          "x": 8,
+          "y": 192,
+          "w": 344,
+          "h": 9,
+          "text": "Edit the .sk file and run /sk reload kaizer_daily_test.sk to update live!",
+          "color": "#38bdf8",
+          "scale": 0.66,
+          "align": "center",
+          "shadow": false
+        }
+      ]
+    }
+  ]
+}

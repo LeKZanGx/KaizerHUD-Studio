@@ -2,6 +2,336 @@
 
 > เริ่มไฟล์นี้ 2026-11-23 (ก่อนหน้านี้บันทึกอยู่ใน `HANDOFF.md` และ `docs/*.md`)
 
+## v1.2.6 (2026-12-16)
+
+### English
+
+#### Plugins Updated
+- **Updated `KaizerConverter-1.0.3.jar`**, **`KaizerCore-1.1.5.jar`**, and **`KaizerExtension-1.0.4.jar`** (`KaizerProxy-1.0.1.jar` unchanged)
+- **Upgrade note:** update `KaizerConverter 1.0.3`, `KaizerCore 1.1.5`, and `KaizerExtension 1.0.4` together, then run `/kconvert force` and restart — 3D entity model bitmasks moved from 24-bit to 19-bit (`0..524,287`).
+
+#### Desktop Studio & MCP Server
+- **Pixel Studio**: built-in pixel-art sprite and icon editor integrated across HUD, GUI, and Dialogue workspaces (`ui/js/pixelstudio.js`, `ui/css/pixelstudio.css`), plus `pixel_*` tools in the local MCP server (`mcp-server/pixel_engine.mjs`).
+- **Lossless J2B Pack Optimizer (`src-tauri/src/j2b/`)**: SHA-256 deduplication for `zicons`/`zitems` PNGs (`deduplicate_icon_textures`), lossless PNG compression on WebGL-rendered icons, unused-texture skipping & height-sorted `align4` atlas packing in `.bbmodel`, compact JSON inside `.mcpack`, and `STORED` binary ZIP entries for PNG/OGG assets.
+- **Fixed — `.bbmodel` Z-fighting & flickering planes (`j2b/geometry.rs`, `j2b/bbmodel.rs`)**: expands flat double-sided planes (`size == 0`) to `0.02` px and separates coplanar overlapping faces (up to 3 passes) without shifting side-by-side cubes; fixes false animated-strip cropping on square skins (`64x64`) and HD textures (`512x512`).
+- **Fixed — Geyser startup warnings (`j2b/bbmodel.rs`, `j2b/parsers.rs`)**: uses 19-bit (`< 1M`) animation/bone bitmasks and normalizes vanilla sub-model stems (`spyglass_in_hand`, `trident_in_hand`, `shield_blocking`, etc.) to their real Java item IDs while skipping non-item helper templates.
+
+#### KaizerConverter 1.0.3
+- **In-game `/kconvert` Settings UI + Per-Namespace Animation Control**: opens a native Paper `1.21.6+` Dialog on Java (zero Java resource pack, zero pack collision) and a Cumulus `CustomForm` on Bedrock via Floodgate/Geyser, with full J2B toggles and a dedicated Animation Namespaces page listing `.png.mcmeta` counts per pack (`config-version: 4`).
+- **Lossless J2B Resource Pack Optimizer**: pure-Java `CompactPngEncoder` (1/2/4/8-bit `PLTE+tRNS` indexed PNG + adaptive RGB/RGBA), SHA-256 deduplication for `zicons`, `zmodels` (including `_f*` frames), `.geo.json`, and display animations, unused-texture skipping, tight `align4` atlas packing, compact pack JSON, and `ZipEntry.STORED` for binary assets.
+- **Auto-Backup Cap (Max 2)**: lowers default `backup.max-backups` from `5` to `2` (auto-upgraded via `ConfigUpgrade`) with automatic pruning on plugin startup and conversion.
+- **Fixed — `.bbmodel` Z-fighting, texture crop, 19-bit bitmasks & `*_in_hand` mapping** (matching Desktop Studio).
+
+#### KaizerCore 1.1.5 & KaizerExtension 1.0.4
+- **Fixed — BetterModel T-pose when only Bedrock viewers are present (`BedrockModelBridge`)**: bootstraps built-in animations and ticks `RenderPipeline` when no Java viewer is attached.
+- **Fixed — Standby pig glitch on pack mismatch**: proxy entities identify models via FNV-1a 64-bit UUID hash (`KZMG` marker) instead of list slot index, and `KaizerExtension` suppresses unknown spawns cleanly.
+- **Fixed — Geyser `+- 1 million` int property WARN spam**: `ModelEntityRegistrar` and `BedrockModelBridge` use 19-bit (`0..524,287`) property bitmasks.
+
+### ภาษาไทย
+
+#### ปลั๊กอินที่อัปเดตในเวอร์ชันนี้
+- **อัปเดต `KaizerConverter-1.0.3.jar`**, **`KaizerCore-1.1.5.jar`** และ **`KaizerExtension-1.0.4.jar`** (`KaizerProxy-1.0.1.jar` ไม่เปลี่ยน)
+- **หมายเหตุการอัปเดต:** กรุณาอัปเดตทั้ง 3 ไฟล์นี้พร้อมกัน แล้วสั่ง `/kconvert force` + รีสตาร์ทเซิร์ฟเวอร์ เพราะระบบ bitmask ของโมเดล 3D ปรับจาก 24-bit เป็น 19-bit (`0..524,287`)
+
+#### Desktop Studio & MCP Server
+- **Pixel Studio**: เครื่องมือวาดและแก้ไขภาพพิกเซลในตัว ใช้งานได้จาก HUD, GUI และ Dialogue Studio (`ui/js/pixelstudio.js`) พร้อมเครื่องมือ `pixel_*` บน MCP Server (`mcp-server/pixel_engine.mjs`)
+- **Optimize แพ็ก J2B แบบ Lossless (`src-tauri/src/j2b/`)**: แชร์ไฟล์ไอคอน `zicons`/`zitems` ที่เหมือนกันอัตโนมัติ, บีบอัดไอคอน WebGL แบบ Lossless PNG, ข้าม texture ที่ไม่ถูกใช้และเรียง Atlas แบบ `align4` ใน `.bbmodel`, ย่อ JSON ใน `.mcpack` และเก็บไฟล์ภาพ/เสียงใน ZIP แบบ `STORED`
+- **แก้ — โมเดล `.bbmodel` แผ่นกระพริบ/Z-fighting และตัด texture ผิด**: ขยายแผ่นแบนสองด้าน (`size == 0`) เป็น `0.02` px และแยกผิวที่ซ้อนระนาบเดียวกันออก (สูงสุด 3 รอบ) โดยไม่ขยับบล็อกข้างเคียง พร้อมแก้การตัดภาพสกินจัตุรัส/HD (`64x64`, `512x512`) ผิดเป็นแผ่น animation
+- **แก้ — คำเตือน Geyser ตอนเปิดเซิร์ฟ**: ปรับ bitmask ของแอนิเมชัน/ชิ้นส่วนโมเดล 3D เป็น 19-bit (`< 1,000,000`) และแปลงชื่อ sub-model ของ vanilla (`spyglass_in_hand`, `trident_in_hand`, `shield_blocking` ฯลฯ) กลับเป็นชื่อไอเทมจริงของ Java
+
+#### KaizerConverter 1.0.3
+- **หน้าตั้งค่า `/kconvert` ในเกม + ปิดแอนิเมชันรายแพ็ก**: ฝั่ง Java (`1.21.6+`) ใช้ Dialog แท้แบบไม่พึ่ง RP และฝั่ง Bedrock ใช้ Cumulus `CustomForm` มีสวิตช์ปรับ J2B ครบพร้อมหน้าแยก **Animation Namespaces** ให้เลือกเปิด/ปิดแอนิเมชันแยกตามแพ็ก (`config-version: 4`)
+- **Optimize แพ็ก J2B แบบ Lossless**: เพิ่ม `CompactPngEncoder` (Indexed PNG `1/2/4/8-bit` + Adaptive RGB/RGBA), แชร์ไฟล์ PNG/geo/animation ที่เหมือนกันด้วย SHA-256, ข้าม texture ที่ไม่ได้ใช้งานจริง, จัดหน้า Atlas แบบ `align4` ไม่พองตัวเป็นกำลังสอง, และเขียน JSON แบบย่อพร้อมเก็บไฟล์ภาพ/เสียงใน ZIP แบบ `STORED`
+- **จำกัด Auto-Backup สูงสุด 2 ชุด**: ปรับค่าเริ่มต้น `backup.max-backups` เป็น `2` (อัปเกรดจาก `5` ให้อัตโนมัติ) และลบของเก่าอัตโนมัติทั้งตอนเปิดเซิร์ฟและหลังแปลงไฟล์
+- **แก้ — `.bbmodel` Z-fighting, ตัด texture ผิด, bitmask 19-bit และ `*_in_hand`** ให้ตรงกับ Desktop Studio
+
+#### KaizerCore 1.1.5 & KaizerExtension 1.0.4
+- **แก้ — โมเดล BetterModel ยืนตรง (T-pose) เมื่อมีแต่ผู้เล่น Bedrock**: ให้ `BedrockModelBridge` กระตุ้นแอนิเมชันและ tick `RenderPipeline` อัตโนมัติแม้ไม่มีผู้เล่น Java อยู่ใกล้
+- **แก้ — โมเดลขึ้นเป็นหมูเมื่อแพ็กไม่ตรง**: ระบุตัวโมเดลผ่าน UUID hash (FNV-1a 64-bit, `KZMG`) แทนลำดับลิสต์ และให้ `KaizerExtension` ซ่อน entity ที่ยังไม่รู้จักอย่างปลอดภัย
+- **แก้ — สแปม WARN `+- 1 million` ใน Geyser**: ใช้ bitmask 19-bit (`0..524,287`) แทน 24-bit
+
+## v1.2.5 (2026-12-15)
+
+### English
+
+#### Plugins Updated
+- **Updated `KaizerConverter-1.0.2.jar`** (`KaizerCore-1.1.4.jar`, `KaizerExtension-1.0.3.jar`, and `KaizerProxy-1.0.1.jar` unchanged)
+
+#### Desktop Studio
+- **Pixel Theme (default)**: clean Bedrock OreUI-inspired slate theme with crisp pixel typography (`KzPixel.ttf`) scaled cleanly to the display's DPI; switch anytime via `View > Pixel Theme`.
+- **Interactive Guided Tour**: step-by-step walkthroughs (`Help > Guided Tour`) across HUD Studio, GUI Studio, J2B Converter, and Dialogue Studio with hands-on highlighted actions.
+- **Fixed — Java 26.x 3D model rotations**: J2B model compilation and GUI Studio's 3D item preview now parse both classic (`axis`/`angle`) and per-axis (`{origin, x, y, z}`) element rotations so bows, staves, and multi-part weapons keep their angles intact.
+- **Fixed — J2B 3D Preview & icon UV orientation**: corrected face UV rotation direction (90°/270° clockwise) and enabled 3D backface culling so animated/layered effects match Java Edition.
+- **Fixed — `kaizer:item_display` orientation**: attachables rendered inside `kaizer:item_display` (furniture & floating parts) now use the `thirdperson_display` pose without hand transforms.
+- **MCP Server**: added GUI Studio `control` and `map` element support in the bridge and safer recovery when `catalog.json` is malformed.
+
+#### KaizerConverter 1.0.2
+- **Fixed — Java 26.x 3D model rotations**: `BedrockGeometryBuilder` and `PureJavaIconRenderer` now read per-axis `{origin, x, y, z}` element rotations as well as `axis`/`angle`.
+- **Fixed — `kaizer:item_display` orientation**: attachables on `kaizer:item_display` use `thirdperson_display` without hand rotation/scaling.
+- **Item config fallback**: when live server item inspection returns 0 items or fails, reads base material, CustomModelData, `item_model`, and `equippable` from Nexo/Oraxen YAML item configs and reports any scan warnings clearly.
+- **Higher-resolution icons (`icon-size: 128`)**: raised default rendered icon size from `32` to `128` (`config-version: 2`) with automatic upgrade for unmodified existing configs.
+
+### ภาษาไทย
+
+#### ปลั๊กอินที่อัปเดตในเวอร์ชันนี้
+- **อัปเดต `KaizerConverter-1.0.2.jar`** (`KaizerCore-1.1.4.jar`, `KaizerExtension-1.0.3.jar` และ `KaizerProxy-1.0.1.jar` ไม่เปลี่ยน)
+
+#### Desktop Studio
+- **Pixel Theme (ค่าเริ่มต้น)**: ธีมโทน OreUI พร้อมฟอนต์พิกเซลคมชัด (`KzPixel.ttf`) ที่ปรับสเกลตาม DPI หน้าจออัตโนมัติ สลับกลับได้ตลอดที่ `View > Pixel Theme`
+- **Guided Tour พาทำทีละขั้น**: คู่มือแนะนำการใช้งานแบบโต้ตอบ (`Help > Guided Tour`) ครบทั้ง HUD Studio, GUI Studio, J2B Converter และ Dialogue Studio
+- **แก้ — โมเดล 3D รุ่น Java 26.x ชิ้นส่วนแตก**: ตัวแปลง J2B และพรีวิว 3D ใน GUI Studio รองรับการหมุนแบบแยกแกน `{origin, x, y, z}` ควบคู่กับ `axis`/`angle` เดิมแล้ว ทำให้ธนู คทา และอาวุธ 3D ไม่ตั้งตรงผิดมุม
+- **แก้ — ทิศ UV และหน้าหลังใน J2B 3D Preview**: แก้ทิศทางการหมุน UV ของ face (90°/270° ตามเข็มนาฬิกา) และเปิด backface culling สำหรับโมเดล 3D ให้แสดงผลตรงกับ Java
+- **แก้ — ทิศของ `kaizer:item_display`**: attachable ที่แสดงบน `kaizer:item_display` (เฟอร์นิเจอร์และชิ้นส่วนลอย) ใช้ท่า `thirdperson_display` ที่ไม่มีการหมุนของมือแล้ว
+- **MCP Server**: รองรับ element ชนิด `control` และ `map` ใน GUI Studio bridge และป้องกันการเขียนทับเมื่อ `catalog.json` เสียหาย
+
+#### KaizerConverter 1.0.2
+- **แก้ — โมเดล 3D รุ่น Java 26.x ชิ้นส่วนแตก**: `BedrockGeometryBuilder` และ `PureJavaIconRenderer` รองรับการหมุนแบบแยกแกน `{origin, x, y, z}` แล้ว
+- **แก้ — ทิศของ `kaizer:item_display`**: attachable บน `kaizer:item_display` ใช้ท่า `thirdperson_display` โดยไม่ติดท่าถือในมือ
+- **Fallback อ่านค่าไอเทมจาก YAML**: เมื่อการดึงข้อมูลไอเทมสดจากเซิร์ฟเวอร์ได้ 0 หรือเกิด error จะเติมข้อมูล base material, CustomModelData, `item_model` และ `equippable` จากไฟล์ YAML ของ Nexo/Oraxen พร้อมแจ้งเตือนในรายงาน
+- **ไอคอนคมชัดขึ้น (`icon-size: 128`)**: ปรับค่าเริ่มต้นความละเอียดไอคอนจาก `32` เป็น `128` (`config-version: 2`) พร้อมอัปเกรด config เดิมที่ยังไม่เคยแก้ให้อัตโนมัติ
+
+## v1.2.4 (2026-12-14)
+
+### English
+
+#### Plugins Updated
+- **Updated `KaizerConverter-1.0.1.jar`** & **`KaizerCore-1.1.4.jar`** (`KaizerExtension-1.0.3.jar` and `KaizerProxy-1.0.1.jar` unchanged)
+
+#### KaizerConverter 1.0.1 — ItemsAdder 4 & Nexo support, safer `/kconvert`
+- **ItemsAdder 4 packs**: reads `pack.mcmeta` overlays, `range_dispatch` items, the `gui` model of `select(display_context)` as the inventory icon, and `minecraft:special` models (`base`), so tridents and other special items convert. IA internal helpers (`_iainternal:player_model*`, `humanoid_equipment*`) and IA's remapped vanilla blocks (`block/original/*`) are skipped.
+- **Nexo packs**: CustomModelData items whose models use the `minecraft:` namespace (e.g. `minecraft:default/ruby_sword`) now convert; custom block models shipped by the pack are kept.
+- **Clearer report**: CustomModelData entries are counted as parsed / exported / skipped with the reason, fractional thresholds and duplicate CMDs are warned about, and a run that exports 0 items no longer replaces the previous working pack (use `/kconvert force` to override).
+- **Confirm, backup & restore**: `/kconvert confirm` before overwriting converted packs, automatic timestamped backups, `/kconvert backups`, and `/kconvert restore [latest|name]`.
+- **Fixed — Geyser rejected `kaizerj2b.mcpack`**: the icon index is now `kaizer_icon_index.json`; older Geyser builds read any zip entry whose name contains `manifest.json` as the pack manifest.
+- **Chest GUIs**: KaizerCore GUI Studio menu artwork is no longer mistaken for chest GUIs, ItemsAdder's `font_images` unicode cache is used to match menus, and frames snap to the 18×18 slot grid; fixed an NPE on menus without slots.
+- **Emoji fonts**: KaizerCore / GUI Studio / Dialogue internal fonts are no longer packed as Bedrock emoji (they used to overwrite glyph pages).
+- **BetterHud → Bedrock HUD**: honours `disable-legacy-offset: false` (layouts move up 54 px), layout `offset`/`align` centering, `pixel:`/`gui:` offsets, image scale, and `[string:x]` / `[number:x]` placeholders from `placeholders/*.yml` — matching Desktop Studio's HUD import.
+
+#### KaizerCore 1.1.4
+- **Thrown custom tridents** fly as `kaizer:item_display` with exact Bedrock rotation instead of an armor-stand proxy.
+- New `bedrock.model-bridge` option (default `true`) to turn the native BetterModel/ModelEngine Bedrock bridge off when diagnosing connection problems.
+
+#### Desktop Studio (J2B)
+- Same ItemsAdder 4 handling as KaizerConverter: skips `_iainternal` helper items, reads `minecraft:special` base models, uses the `gui` display-context model as the 2D icon, and applies the new block rules (skip `block/original/*`, keep `minecraft:` block models the pack ships).
+
+### ภาษาไทย
+
+#### ปลั๊กอินที่อัปเดตในเวอร์ชันนี้
+- **อัปเดต `KaizerConverter-1.0.1.jar`** และ **`KaizerCore-1.1.4.jar`** (`KaizerExtension-1.0.3.jar` และ `KaizerProxy-1.0.1.jar` ไม่เปลี่ยน)
+
+#### KaizerConverter 1.0.1 — รองรับ ItemsAdder 4 และ Nexo, `/kconvert` ปลอดภัยขึ้น
+- **แพ็ก ItemsAdder 4**: อ่าน overlay ใน `pack.mcmeta`, ไอเท็มแบบ `range_dispatch`, ใช้โมเดล `gui` ของ `select(display_context)` เป็นไอคอนในช่องเก็บของ และอ่านโมเดล `minecraft:special` (`base`) ทำให้สามง่ามและไอเท็มพิเศษแปลงได้ ข้ามไอเท็มภายในของ IA (`_iainternal:player_model*`, `humanoid_equipment*`) และบล็อก vanilla ที่ IA ย้ายไว้ (`block/original/*`)
+- **แพ็ก Nexo**: ไอเท็ม CustomModelData ที่โมเดลอยู่ใน namespace `minecraft:` (เช่น `minecraft:default/ruby_sword`) แปลงได้แล้ว และเก็บโมเดลบล็อกคัสตอมที่แพ็กมีมาให้
+- **รายงานชัดขึ้น**: นับ CustomModelData ว่าอ่านได้ / แปลงได้ / ข้ามกี่ตัวพร้อมเหตุผล เตือน threshold ทศนิยมและ CMD ซ้ำ และถ้ารอบไหนแปลงได้ 0 ไอเท็ม จะไม่เอาไปทับแพ็กเดิมที่ใช้ได้ (สั่ง `/kconvert force` ถ้าต้องการทับ)
+- **ยืนยัน สำรอง และกู้คืน**: ต้องพิมพ์ `/kconvert confirm` ก่อนเขียนทับแพ็กเดิม, สำรองไฟล์อัตโนมัติพร้อมเวลา, `/kconvert backups` และ `/kconvert restore [latest|ชื่อ]`
+- **แก้ — Geyser ไม่ยอมโหลด `kaizerj2b.mcpack`**: เปลี่ยนชื่อไฟล์ดัชนีไอคอนเป็น `kaizer_icon_index.json` เพราะ Geyser รุ่นเก่าอ่านทุกไฟล์ที่ชื่อมีคำว่า `manifest.json` เป็นไฟล์หลักของแพ็ก
+- **Chest GUI**: ไม่เข้าใจผิดว่ารูปเมนูของ KaizerCore GUI Studio เป็น chest GUI แล้ว, ใช้ unicode cache ของ `font_images` ใน ItemsAdder จับคู่เมนู, จัดกรอบให้ตรงช่อง 18×18 และแก้ NPE ของเมนูที่ไม่มีจำนวนช่อง
+- **ฟอนต์อิโมจิ**: ไม่เอาฟอนต์ภายในของ KaizerCore / GUI Studio / Dialogue ไปทำเป็นอิโมจิ Bedrock อีก (เดิมไปทับหน้า glyph)
+- **BetterHud → HUD Bedrock**: รองรับ `disable-legacy-offset: false` (ยก layout ขึ้น 54px), การจัดกลางด้วย `offset`/`align` ของ layout, ระยะ `pixel:`/`gui:`, scale ของรูป และ placeholder `[string:x]` / `[number:x]` จาก `placeholders/*.yml` ให้ตรงกับการนำเข้า HUD ของ Desktop Studio
+
+#### KaizerCore 1.1.4
+- **สามง่ามคัสตอมที่ปาออกไป** บินด้วย `kaizer:item_display` หมุนตรงทิศบน Bedrock แทน armor stand
+- เพิ่มตัวเลือก `bedrock.model-bridge` (ค่าเริ่มต้น `true`) ไว้ปิดสะพานโมเดล BetterModel/ModelEngine ฝั่ง Bedrock ตอนไล่หาสาเหตุผู้เล่นหลุด
+
+#### Desktop Studio (J2B)
+- รองรับ ItemsAdder 4 แบบเดียวกับ KaizerConverter: ข้ามไอเท็มภายใน `_iainternal`, อ่านโมเดล `minecraft:special` แบบ base, ใช้โมเดล display-context `gui` เป็นไอคอน 2D และใช้กฎบล็อกใหม่ (ข้าม `block/original/*`, เก็บโมเดลบล็อก `minecraft:` ที่แพ็กมีมาให้)
+
+## v1.2.3 (2026-12-13)
+
+### English
+
+#### Plugins Updated
+- **New `KaizerConverter-1.0.0.jar`** (Zero-PC Server-Side Auto-Converter — Set 2 / Plugins Only)
+- **Updated `KaizerCore-1.1.3.jar`** & **`KaizerProxy-1.0.1.jar`** (`KaizerExtension-1.0.3.jar` unchanged)
+
+#### New Plugin — `KaizerConverter-1.0.0.jar` (Zero-PC Server-Side Auto-Converter)
+- **1-command server-side conversion (`/kconvert`)** for Paper / Purpur / Folia (`1.21.x–26.x`, Java 21+) — built for server owners without a PC (100% pure Java headless rendering, zero GPU, zero external host, SHA-256 incremental cache; requires **Geyser + Floodgate**):
+  - **J2B Resource Packs & Headless 3D Icons**: auto-detects **CraftEngine**, **ItemsAdder**, **Nexo**, **Oraxen**, and drop-in `input/*.zip` packs → renders 2D/3D icons (`PureJavaIconRenderer`) and generates `kaizerj2b.mcpack`, `geyser_item_mappings.json`, and `geyser_block_mappings.json`.
+  - **Full Combat, Armor, Elytra, Block & Furniture Parity**: supports 1.21.4+ client items + `range_dispatch` CMD (MMOItems), multi-frame animated textures, Java-style tip-down 1st-person sword swing (`PlayerAnimationBundler`), 2D/3D custom Spears (`kaizer:spear_2d` + jab/charge/recoil), 2D armor, 3D wings, 2D/3D custom Elytras (with `minecraft:elytra` icons in chests/inventory + native gliding), `kaizer:item_display` furniture, and built-in **Vanilla Block Geometry Templates** (`anvil`, `trapdoor`, `door`, `stairs`, `slab`, `fence`, `wall`, `cactus`, `glazed_terracotta`, etc.) with matched unrotated `selection_box` & `collision_box`.
+  - **3D Entity Models (`.bbmodel`)**: compiles **BetterModel** & **ModelEngine 4** `.bbmodel` blueprints into single-entity Bedrock `kaizer_meg:*` models + `kaizer_models.json`.
+  - **Auto-Aligned Chest GUIs, Tooltips, Emoji Fonts & Studio-Grade OKLab BedrockHex V2**: generates `ui/chest_screen.json`, `kaizer_tooltips.json` + `ui/ui_common.json`, emoji/icon font sheets, and Desktop Studio's parallelized **OKLab High-Key Bright-Shell Optimizer** (`69 base colors / 36 sheets / 1,300+ shades`) for smooth gradients across Chat, Holograms, Item Names, and Lore.
+  - **NPC Dialogues**: converts **LuxDialogues** into `KaizerCore/dialogues/*.yml` + `KaizerDialogue_kzdlg.mcpack`.
+  - **Universal Multi-Plugin HUD Engine**: auto-detects and converts **BetterHud**, **MythicHUD**, and **HappyHUD** into `KaizerCore/hud/hud.yml` + `custom_hud.mcpack` (5 vanilla bars + unlimited custom RPG bars via `placeholder`/`listeners/*.yml`, 4 fill directions, flipbook bar strips, `scale:`, 6 condition operators, 9-slot custom hotbar, mobile inventory button, and live 3D player head).
+  - Full documentation added at `docs/KAIZER_CONVERTER.md`, `plugins/KaizerConverter/README.md`, and the GitHub Wiki (`Plugin-KaizerConverter`), including Floodgate, `send-floodgate-data: true`, and `key.pem` setup for Velocity.
+
+#### Plugin, Release & Studio Fixes
+- **Fixed (`KaizerCore 1.1.3` `BedrockHex` / `DebugText` Holograms)**: added a 4-stage **124-byte per-line Tint-Sticky Budget Optimizer** (`convertForDebugText`) so long bold/gradient `TEXT_DISPLAY` holograms never get silently truncated by Bedrock's 128-byte `DebugText` line limit.
+- **Fixed (`KaizerCore 1.1.3` `BedrockElytraBridge`)**: raised PacketEvents listener priority to `HIGHEST` (runs after `BedrockHex`) and always embeds the 0-width marker in chest-slot lore so 3D gradient-named custom Elytras keep their custom armor-slot icon on Bedrock.
+- **Fixed (`KaizerCore 1.1.3` `AddonManager` & `KaizerAddon`)**: child-first `getResource()` and direct JAR resource extraction in `saveResource()` so standalone addons load their own bundled `config.yml` instead of `KaizerCore`'s.
+- **Upgraded (`KaizerProxy 1.0.1`)**: supports chunked streaming of `geyserpack:*` `.mcpack` files and `custom_mappings/geyser_{item,block}_mappings.json` from `KaizerConverter` directly into `Geyser-Velocity`.
+- **GUI Studio (`gs_mcrender.js`)**: added 3D Ender Dragon head rendering support in the icon previewer.
+- **Releases & Discord**: split download tables into two clear sets — **Set 1 (Desktop App + Plugins)** and **Set 2 (Plugins Only — Zero-PC `/kconvert`)**.
+
+### ภาษาไทย
+
+#### ปลั๊กอินที่อัปเดตในเวอร์ชันนี้
+- **ปลั๊กอินใหม่ `KaizerConverter-1.0.0.jar`** (ตัวแปลงบนเซิร์ฟไม่ง้อคอม — ชุดที่ 2 ปลั๊กอินล้วน)
+- **อัปเดต `KaizerCore-1.1.3.jar`** และ **`KaizerProxy-1.0.1.jar`** (`KaizerExtension-1.0.3.jar` ไม่มีการเปลี่ยนแปลง)
+
+#### ปลั๊กอินใหม่ — `KaizerConverter-1.0.0.jar` (แปลงไฟล์บนเซิร์ฟโดยตรง ไม่ต้องใช้คอม)
+- **แปลงไฟล์จบในคำสั่งเดียว (`/kconvert`)** บน Paper / Purpur / Folia (`1.21.x–26.x`, Java 21+) สำหรับเจ้าของเซิร์ฟเวอร์ที่ไม่มีคอมพิวเตอร์ (ทำงานด้วย Pure Java 100%, ไม่ต้องใช้ GPU, ไม่ต้องมีเซิร์ฟเวอร์กลาง, มีแคช SHA-256 ข้ามไฟล์ที่ไม่เปลี่ยน; ต้องมี **Geyser + Floodgate**):
+  - **แปลง J2B และเรนเดอร์ไอคอน 3D อัตโนมัติ:** ตรวจจับ **CraftEngine**, **ItemsAdder**, **Nexo**, **Oraxen** และ `.zip` ใน `input/` → สร้าง `kaizerj2b.mcpack`, `geyser_item_mappings.json`, และ `geyser_block_mappings.json`
+  - **ฟีเจอร์เทียบเท่าโปรแกรมคอมครบ:** รองรับไอเทม 1.21.4+ และ `range_dispatch` (MMOItems), ภาพเคลื่อนไหวหลายเฟรม, ท่าตีดาบมุมมองบุคคลที่ 1 แบบ Java (ปลายดาบงุ้มลง), หอก 2D/3D (แทง/คลิกค้างชาร์จ/ท่าแทงค้าง), ชุดเกราะ 2D, ปีก 3D, Elytra 2D/3D (เห็นไอคอนครบทั้งใน `/ce` หีบ และช่องสวมใส่ พร้อมบินได้ปกติ), เฟอร์นิเจอร์ `item_display`, และทรงบล็อค Vanilla 3D (`anvil`, `trapdoor`, `door`, `stairs`, `slab`, `fence`, `cactus`, `glazed_terracotta` ฯลฯ) พร้อม `selection_box`/`collision_box` ตรงบานทุกทิศ
+  - **โมเดล 3D Entity (`.bbmodel`):** แปลงโมเดลจาก **BetterModel** และ **ModelEngine 4** เป็น 1-Entity `kaizer_meg:*` + `kaizer_models.json`
+  - **Chest GUI, Tooltip, Emoji & BedrockHex OKLab ระดับโปรแกรมคอม:** จัดตำแหน่ง `ui/chest_screen.json` อัตโนมัติ, สร้าง `kaizer_tooltips.json`, ฟอนต์อิโมจิ และพอร์ต **OKLab High-Key Bright-Shell Optimizer (69 สี / 36 แผ่น / 1,300+ เฉด)** จาก Desktop Studio มาไล่เฉดสีเนียนทั้งแชท Hologram ชื่อไอเท็ม และ Lore
+  - **บทสนทนา NPC:** แปลง **LuxDialogues** → `KaizerCore/dialogues/*.yml` + `KaizerDialogue_kzdlg.mcpack`
+  - **ระบบแปลง HUD อเนกประสงค์:** รองรับอัตโนมัติทั้ง **BetterHud**, **MythicHUD** และ **HappyHUD** → `KaizerCore/hud/hud.yml` + `custom_hud.mcpack` (หลอด Vanilla 5 ตัว + หลอด Custom RPG ไม่จำกัด, หลอด 4 ทิศ, Flipbook strip, `scale:`, เงื่อนไข 6 ตัว, Hotbar 9 ช่อง, ปุ่มเปิดช่องเก็บของมือถือ, และหัวผู้เล่น 3D)
+  - เพิ่มคู่มือฉบับเต็ม (EN + TH) ที่ `docs/KAIZER_CONVERTER.md`, `plugins/KaizerConverter/README.md` และ GitHub Wiki (`Plugin-KaizerConverter`) พร้อมขั้นตอนตั้งค่า Floodgate, `send-floodgate-data: true` และ `key.pem` สำหรับ Velocity
+
+#### อัปเดตปลั๊กอินและแก้บั๊ก
+- **แก้ (`KaizerCore 1.1.3` Hologram / `DebugText` ข้อความขาดท้ายบรรทัด):** เพิ่มระบบ **124-byte Per-Line Tint-Sticky Budget Optimizer** (`convertForDebugText`) กัน Bedrock ตัดข้อความท้ายบรรทัดของ Hologram ที่ไล่สี/ตัวหนาเกิน 128 bytes
+- **แก้ (`KaizerCore 1.1.3` `BedrockElytraBridge`):** ยกระดับ PacketEvents priority เป็น `HIGHEST` (รันหลัง `BedrockHex`) และฝังรหัส 0-width ใน Lore ช่องอกเสมอ เพื่อไม่ให้ไอคอนปีก 3D ชื่อสี Gradient หายตอนสวมใส่
+- **แก้ (`KaizerCore 1.1.3` `AddonManager` & `KaizerAddon`):** แก้ `getResource()` แบบ child-first และแตกไฟล์ทรัพยากรจาก JAR ของ Addon โดยตรง เพื่อให้ Addon โหลด `config.yml` ของตัวเองได้ถูกต้อง
+- **อัปเกรด `KaizerProxy 1.0.1`:** รองรับการสตรีมไฟล์ `.mcpack` (`geyserpack:*`) และ `custom_mappings/geyser_{item,block}_mappings.json` จาก `KaizerConverter` เข้า `Geyser-Velocity` โดยตรง
+- **GUI Studio (`gs_mcrender.js`):** เพิ่มการเรนเดอร์ 3D หัวมังกร (Ender Dragon Head) ในพรีวิวไอคอน
+- **หน้าดาวน์โหลด GitHub Release & Discord:** แยกไฟล์ดาวน์โหลดเป็น 2 ชุดชัดเจน (**Set 1: โปรแกรมบนคอม + ปลั๊กอิน** และ **Set 2: ปลั๊กอินล้วน ไม่ง้อคอม `/kconvert`**)
+
+---
+
+## v1.2.2 (2026-12-12)
+
+### English
+
+#### Plugins
+- **Update `KaizerCore-1.1.2.jar`** (`KaizerProxy-1.0.0.jar` and `KaizerExtension-1.0.3.jar` unchanged).
+
+#### Addon System & Skript Bridge
+- **KaizerCore Addon System (`plugins/KaizerCore/addons/*.jar`)**: drop-in Java addon JARs that add custom interactive logic working across both **Java (Real Mouse Dialog / Hologram)** and **Bedrock (Dynamic HUD / Forms)** with zero server restart:
+  - Public API package `kz.kaizercore.api.addon`: `KaizerAddon`, `AddonDescription`, `ActionContext`, `ActionResult`, `ActionHandler`, `VarProvider`, `ItemProvider`, `TooltipProvider`, plus `MenuActionEvent`.
+  - Register custom button actions (`prefix:sub:arg`), live text/placeholder providers (`{prefix_*}`), dynamic items (`prefix:arg`, Java + Bedrock), rich tooltips (`prefix:arg`), and native cross-platform text prompts (`api().openInput(...)`).
+  - Thread-safe, exception-isolated `AddonRegistry` with reserved built-in prefix protection (`open`, `close`, `ah`, `sk`, `minecraft`, etc.).
+  - `AddonManager` with `.runtime/` shadow-copy loading (100% Windows lock-free hot-reload) and new `/kcore addons <list|info <id>|reload [id]>` commands.
+  - Starter template project included at `plugins/KaizerAddon-Example/` (`DailyRewardsAddon`, `kaizer_daily.json`, `daily_rewards.sk`) and full guide at `docs/ADDONS_AND_SKRIPT.md`.
+- **Optional Skript Bridge (`softdepend: [Skript]`, zero overhead when absent)**:
+  - Automatically registers **4 events** (`on kaizer menu open/click/close [of "<id>"]`, `on kaizer action ["<name>"]`), **7 effects** (`open/close/refresh kaizer menu`, `clear kaizer vars`, `set kaizer text/item/tooltip`), **6 expressions** (`kaizer var` with get/set/delete, `current kaizer menu`, `event-kaizer-menu/element/action/arg`), and **2 conditions** (`has a kaizer menu open`, `is a bedrock player`).
+  - Completely isolated inside `SkriptBridge.java` — zero Skript classloading when Skript is not installed.
+
+#### Bedrock Dynamic HUD, Tooltip Styles & GUI Studio
+- **Bedrock Tooltip Style Picker (GUI Studio Export)**: added 5 built-in 9-slice tooltip designs (**Kaizer Slate**, **Amethyst**, **Emerald**, **Crimson**, **Frosted**) plus **Custom PNG** 9-slice upload (`textures/kz_bhud/tip_bg.png`) with live preview, crisp 1:1 pixel rendering (`bilinear: false`, `font_scale_factor: 1.0`), and full multi-line rich lore tooltips (with `BedrockHex` RGB support) on Bedrock.
+- **Auto-hidden 9-slot hotbar & translucent backdrop**: opening a Bedrock Dynamic HUD menu now automatically hides the 9-slot hotbar (`hotbar_chooser`) and adds a smooth dark translucent backdrop (`alpha: 0.52`) behind the menu window.
+- **Crisp Thai & thin-script text rendering**: thin-script glyphs (Thai, Lao, etc.) render natively at 1:1 scale on Bedrock Dynamic HUD instead of downscaling to `0.75` or rasterizing small baked labels, plus higher-resolution `4x` baked sheets.
+- **GUI Studio JSON Project Import & Download**: added **`Import .json…`** directly inside the **Open GUI Project** window, **`File → Import JSON Project…`**, and **`File → Download JSON Project`**, plus direct support in desktop storage (`storage.rs`) for raw `.json` files and `_`/`-` filenames dropped into `gui_projects/`.
+- **English-first built-in templates & market UI**: translated `kaizer_market`, `kaizer_shop`, and `AuctionHook` runtime labels/messages to clean English for international servers.
+
+#### Fixes
+- **Fixed: vanilla item tooltips missing and hex-gradient title letters dropping on Bedrock Dynamic HUD** (`BedrockHudMenus.formatBedrockTooltipComponent`).
+- **Fixed: custom placeholders wrapped in `{key}`** (e.g. `{sk_clicks}`) previously left literal braces (`{2}`) when `setPlaceholder(p, "sk_clicks", "2")` matched bare `key` before `{key}`.
+- **Fixed: custom addon item prefixes (`daily:1`, etc.)** are now treated as dynamic items in GUI Studio export (`gs_items.js`, `gs_export.js`), `JavaDialogs`, `BedrockHudMenus`, and `BedrockMenus` (and `setDynamicItem` renders even over baked sheets).
+- **Fixed: blank pink BossBars lingering after player death on Bedrock**: added `PlayerDeathEvent`/`PlayerRespawnEvent` cleanup in `BedrockHudMenus` and empty-title BossBar filter (`not (#bossName = '')`) in `ui/hud_screen.json`.
+
+### ภาษาไทย
+
+#### ปลั๊กอินเซิร์ฟเวอร์
+- **อัปเดตปลั๊กอิน `KaizerCore-1.1.2.jar`** (`KaizerProxy-1.0.0.jar` และ `KaizerExtension-1.0.3.jar` ไม่มีการเปลี่ยนแปลง)
+
+#### ระบบ Addon และ Skript
+- **ระบบ Addon ของ KaizerCore (`plugins/KaizerCore/addons/*.jar`)**: นำไฟล์ `.jar` Addon มาวางเพื่อเพิ่มระบบเกม/เชื่อมต่อปลั๊กอินอื่นเข้ากับเมนูของ KaizerCore ได้ทั้ง **Java (Real Mouse / Hologram)** และ **Bedrock (Dynamic HUD / Forms)** โดยไม่ต้องแก้โค้ด KaizerCore:
+  - เพิ่ม Public API `kz.kaizercore.api.addon` (`KaizerAddon`, `ActionContext`, `ActionResult`, `ActionHandler`, `VarProvider`, `ItemProvider`, `TooltipProvider`) และ `MenuActionEvent`
+  - ลงทะเบียน Action ปุ่ม (`prefix:sub:arg`), ตัวแปรสด (`{prefix_*}`), ไอเทมสด (`prefix:arg` ขึ้นทั้ง Java + Bedrock), Tooltip สด (`prefix:arg`), และกล่องรับข้อความข้ามแพลตฟอร์ม (`api().openInput(...)`)
+  - ป้องกันการทับคำสั่งหลัก (`open`, `ah`, `sk`, `minecraft` ฯลฯ) แยก try/catch ไม่ให้ Addon พาเซิร์ฟล่ม และใช้ shadow copy (`.runtime/`) ทำให้ **Hot-Reload บน Windows ได้ไม่ติด File Lock**
+  - คำสั่งใหม่ `/kcore addons list`, `/kcore addons info <id>`, `/kcore addons reload [id]`
+  - มีโปรเจกต์ตัวอย่างครบชุดที่ `plugins/KaizerAddon-Example/` พร้อมคู่มือ EN + TH ที่ `docs/ADDONS_AND_SKRIPT.md`
+- **เชื่อมต่อ Skript อัตโนมัติ (`softdepend: [Skript]` — ไม่ลง Skript = ไม่กินเครื่องเลย)**:
+  - ลงทะเบียน **4 Events** (`on kaizer menu open/click/close`, `on kaizer action`), **7 Effects** (`open/close/refresh`, `set kaizer text/item/tooltip`, `clear kaizer vars`), **6 Expressions** (`kaizer var`, `current kaizer menu`, `event-kaizer-*`), และ **2 Conditions** (`has a kaizer menu open`, `is a bedrock player`)
+  - แยกคลาสไว้ใน `SkriptBridge.java` 100% — ถ้าเซิร์ฟไม่ได้ลง Skript จะไม่โหลดคลาส Skript เลย
+
+#### Bedrock Dynamic HUD, ดีไซน์ Tooltip และ GUI Studio
+- **เพิ่มดีไซน์และตัวเลือกกรอบ Tooltip ฝั่ง Bedrock ใน GUI Studio (หน้า Export)**: เพิ่มกรอบ Tooltip แบบ 9-slice 5 ธีม (**Kaizer Slate**, **Amethyst**, **Emerald**, **Crimson**, **Frosted**) พร้อมพรีวิวสด หรืออัปโหลดไฟล์ PNG 9-slice ของตัวเองได้, แสดงผลคมชัดระดับ 1:1 (`bilinear: false`, `font_scale_factor: 1.0`), และรองรับ Tooltip หลายบรรทัดพร้อมสี RGB `BedrockHex` เต็มรูปแบบ
+- **ซ่อน Hotbar 9 ช่องและเพิ่มพื้นหลังดำโปร่งแสงอัตโนมัติ**: ตอนเปิดเมนู Bedrock Dynamic HUD จะซ่อนแถบ Hotbar 9 ช่องและแสดงฉากหลังดำโปร่งแสง (`alpha: 0.52`) ให้หน้าต่างเมนูดูคมชัดเหมือนเกมแท้
+- **แสดงฟอนต์ภาษาไทยคมชัดในหน้า UI ฝั่ง Bedrock**: ข้อความภาษาไทยเรนเดอร์ด้วยฟอนต์ native ขนาด `1.0` ไม่ถูกย่อเป็น `0.75` หรือเบลอในภาพพื้นหลัง พร้อมอัปความละเอียดแผ่นพื้นหลังเป็น `4x`
+- **เพิ่มการ Import / Download ไฟล์โปรเจกต์ `.json` ใน GUI Studio**: เพิ่มปุ่ม **`Import .json…`** ในหน้า Open GUI Project, เมนู **`File → Import JSON Project…`** และ **`File → Download JSON Project`** รวมถึงแก้ให้เปิดไฟล์ `.json` ดิบที่วางตรงใน `gui_projects/` ได้ทันที
+- **ปรับ Template (`kaizer_market`, `kaizer_shop`) และข้อความ Market เป็นภาษาอังกฤษ (EN)** เป็นค่าเริ่มต้นเพื่อรองรับผู้ใช้ทั่วโลก
+
+#### แก้บั๊ก
+- **แก้ Tooltip ไอเทม Vanilla ไม่ขึ้นและชื่อไอเทมสี Gradient ตัวอักษรหายบน Bedrock Dynamic HUD** (`BedrockHudMenus`)
+- **แก้ตัวแปร `{key}` เหลือปีกกา `{ค่า}`** เมื่อตั้งค่าผ่าน `setPlaceholder` / Skript `set kaizer var`
+- **แก้ไอเทม Addon (`daily:1` ฯลฯ) และ `setDynamicItem`** ให้แสดงผลครบทั้ง Java Dialog, Bedrock Dynamic HUD และ Bedrock Form
+- **แก้แถบ BossBar สีชมพูว่างค้างหลังผู้เล่นตายบน Bedrock**: เพิ่มการเคลียร์เมนูเมื่อตาย/เกิดใหม่ใน `BedrockHudMenus` และกรอง BossBar ที่ชื่อว่างใน `ui/hud_screen.json`
+
+---
+
+## v1.2.1 (2026-12-12)
+
+### English
+
+#### Plugins
+- **Update `KaizerCore-1.1.1.jar`** (`KaizerProxy-1.0.0.jar` and `KaizerExtension-1.0.3.jar` unchanged).
+
+#### Real Mouse Menus (Java 1.21.6+) & Bedrock Dynamic HUD
+- **Real mouse Java menus (Minecraft 1.21.6+ Dialog window)**: pick **Hologram** (default) or **Real mouse** per menu page in GUI Studio Properties.
+  - Opens in Minecraft's native window with a real cursor and blurred background, while keeping the exact same page working on Bedrock and falling back to Hologram automatically for older Java players (< 1.21.6) or servers (`java.real-mouse: true` in `config.yml`).
+  - Unsupported tools and properties on a Real mouse page are greyed out with a clear reason (Bedrock-only properties are tagged `Bedrock only`); includes **Fit to 388 wide**, 9 px click-row snapping & green click-zone overlay, toggleable **Fold** screen-scroll guide (`1080p · Auto ▾` monitor / GUI scale simulator), and **Hide the yellow warning button `[!]`** in Export.
+  - Supports flattened 4× static layers (crisp English & Thai text), ON/OFF toggles, visibility conditions, live ASCII/Thai text with overflow ellipsis, multi-line tooltips, **8×8 Player Heads**, and **native Dialog Input Boxes** (text field or number slider, no chat typing needed).
+  - **Inline controls** have a Pixel look like the game's own new screens, can **remember each player's choice** (and reapply on join/respawn), support `Label=value` choices (`Night=midnight`), separate On/Off switch actions, **Item picture** control, page **Starting values** (`{variables}`), and new actions `playertime:day|noon|sunset|night|midnight|reset` and `playerweather:clear|rain|reset`.
+- **Bedrock Dynamic HUD menus (`bedrock.dynamic-hud: true`)**: Real mouse pages now render on Bedrock (Windows and Mobile touch) as zero-flicker, pixel-exact HUD overlays with in-place tab/page switching, true RGB hex gradients (`BedrockHex.convertForHud`), hover tooltips, auto-hidden KaizerHUD/minimap while open, and mobile touch stability (cancel-only exit, chat-close grace delay + auto-retry, zero hand-swing).
+
+#### Templates & Live Market
+- **Live Kaizer Market (`/market`) + Purchase Confirm page (`market_confirm`)**: complete zAuctionHouse v4 integration (`AuctionHook`) with live listings, search, categories, sorting, pagination, native sell dialog/form (`+ SELL`), dedicated 3D item confirmation page (`market_confirm`), and vanilla chest suppression so players stay inside Kaizer Market on both Java and Bedrock.
+- **New template Kaizer Shop + Settings (`/kshop`, `/ksettings`)**: works right away with 6 categories, 120 items, amount selector, Buy and Sell with Vault money, and a Settings page (**M** → Complete Sets).
+- **New Real mouse Smart Blocks** (**Product Grid**, **Settings Card**, **Sidebar / Tabs**, **Header Bar**) and a 2-page 388×243 **Real Mouse Market + Settings** template set.
+
+#### 3D Icons & Visual Fixes
+- **Full-size (`18×18` & `38×38`) Java Custom 2D/3D + Vanilla 3D Icons (`CustomIconIndex`)**: automatically builds anchored bitmap icon fonts (`kaizer_icons` for 2D/3D custom items and `kaizer_vicons` for 3D vanilla blocks/items when `KaizerVanillaIcons.mcpack` is installed) and syncs them automatically to **CraftEngine, ItemsAdder, Nexo, and Oraxen**.
+- **Fixed: Bedrock Mobile vertical pink/black stripe on non-custom item tooltips** (`j2b/tooltip.rs` dedicated global-scope tooltip controls).
+- **Fixed: Bedrock Creative-mode `BedrockHex` NBT corruption** on item lore/names, plus an automatic reverse decoder (`BedrockHexEngine`) that heals previously garbled item text on Java.
+- **Fixed: Bedrock HUD labels starting with a digit or `-`** (e.g. `1 / 1`, `64`, `-`) being hidden by JSON UI numeric coercion, and **Java Dialog line-wrap row alignment & bare `#RRGGBB` hex colors**.
+- **Fixed: a Buy or Sell price that was never filled in counted as 0**, so the item was free. It is refused now.
+
+#### GUI Studio Redesign, UI Presets & Plugin Packs
+- **Image tool is now Panel (I)**: one click adds a ready-made empty frame with style, colour, and opacity in Properties (redrawn crisp on every resize). Shape, Icon, and UI Preset are unified under **Panel / Shape / Icon / Picture** (`Shift+I` adds a picture file directly).
+- **Buttons are styled like panels**: new buttons have a ready-made look with auto-generated hover/off states and auto-contrast labels (**None** = transparent).
+- **Item and 3D Model merged into one tool (K)**; **Smart Block window** now has a live preview + **New Confirm Page block** (replaces Qty Stepper); changing the item in Shop Item Card updates its name automatically.
+- **UI Presets (Bedrock Ore UI style)**: procedural buttons, panels, controls, and 18 pixel icons in 15+ custom colours across normal/hover/pressed/disabled and on/off states, plus **Import your own 9-slice textures** (`nineslice_size`, `base_size`). Built-in presets are GPL-3.0 code-drawn.
+- **Plugin Packs & Canvas Improvements**:
+  - **Import a server's whole `plugins` folder** in one click (reads ItemsAdder, Nexo, Oraxen, CraftEngine, ModelEngine, and BetterModel separately).
+  - **Fixed:** Scan Path freezing the app (now runs in the background), plugin items (bows, crossbows, shields, fishing rods) showing raw texture sheets instead of rendered models, 3D plugin items drawing outside selection frames, stretched 3D models on canvas, and Properties fields overflowing.
+  - **Resizing:** corners keep aspect ratio (hold Shift for free resize); sides stretch.
+- **Auto-download Minecraft assets**: first-run corner card ("Download from Mojang now? ~41 MB, once") with background progress, offline retry guard, and automatic updates for new Minecraft versions.
+
+#### MCP Server
+- **MCP `gui_design_brief` (MCP server 2.2.0)**: AI asks about purpose, style, mood, colour, density, size, Java/Bedrock target, and motion before building a menu or HUD (native MCP elicitation form `2025-06-18` or single-message chat fallback; say "just build it" to skip).
+- **New art kit theme `bedrock_ore`** for `art_generate_ui_kit` matching GUI Studio's UI Presets.
+
+### ภาษาไทย
+
+#### ปลั๊กอินเซิร์ฟเวอร์
+- **อัปเดตปลั๊กอิน `KaizerCore-1.1.1.jar`** (`KaizerProxy-1.0.0.jar` และ `KaizerExtension-1.0.3.jar` ไม่มีการเปลี่ยนแปลง)
+
+#### เมนูเมาส์จริง (Java 1.21.6+) และ Bedrock Dynamic HUD
+- **เมนู Java แบบ "เมาส์จริง" (หน้าต่าง Dialog ใน Minecraft 1.21.6+)**: เลือกต่อหน้าได้ใน Properties ระหว่าง **Hologram** (ค่าเริ่มต้น) กับ **Real mouse**
+  - เปิดเป็นหน้าต่างของเกมพร้อมเมาส์จริงและฉากหลังเบลอ หน้าเดียวกันใช้บน Bedrock ได้ทันที และผู้เล่น/เซิร์ฟเวอร์รุ่นเก่ากว่า 1.21.6 ตกกลับไปเป็นโฮโลแกรมอัตโนมัติ (`java.real-mouse: true` ใน `config.yml`)
+  - ช่อง/เครื่องมือที่ใช้ไม่ได้ในโหมดเมาส์จริงขึ้นสีทึบพร้อมเหตุผล (ช่องเฉพาะ Bedrock ติดป้าย `Bedrock only`) มีปุ่ม **Fit to 388 wide**, เส้นแถวคลิก 9 px + กรอบเขียวพื้นที่คลิก, เส้นบอกระยะเลื่อน **Fold** + ตัวจำลองขนาดจอ/GUI Scale, และตัวเลือก **ซ่อนปุ่มเตือนสีเหลือง `[!]`** ตอน Export
+  - รองรับภาพนิ่งความละเอียด 4× (ไทย/อังกฤษคมชัด), ปุ่ม Toggle ON/OFF, เงื่อนไข Visibility, ข้อความสดพร้อมตัดคำด้วย `...`, Tooltip หลายบรรทัด, **หัวผู้เล่น 8×8**, และ **ช่องป้อนค่า Input Box แบบหน้าต่างพิมพ์/สไลเดอร์ของเกมจริง**
+  - **ตัวควบคุมแบบพิกเซล (Inline Controls)** จำค่าที่ผู้เล่นเลือกได้ข้ามการเข้าเกม/เกิดใหม่, สวิตช์แยก Action เปิด/ปิด, ตัวเลือกแบบ `ชื่อแสดง=ค่าจริง`, ตัวควบคุม **Item picture**, ค่าเริ่มต้น `{variables}` ต่อหน้า, และ Action ใหม่ `playertime:...` / `playerweather:...`
+- **เมนู Bedrock แบบ Dynamic HUD (`bedrock.dynamic-hud: true`)**: หน้าเมนูโหมด Real mouse แสดงผลบน Bedrock (ทั้ง Windows และมือถือ) แบบไม่กระพริบ สลับแท็บ/หน้าได้ทันที รองรับสี RGB Hex ไล่เฉด (`BedrockHex.convertForHud`), Tooltip, ซ่อน HUD/Minimap อัตโนมัติตอนเปิดเมนู และปรับเสถียรภาพสำหรับมือถือ (ไม่ค้างตอนเปิด ไม่ตีลม ไม่หลุดง่าย)
+
+#### เทมเพลตพร้อมใช้และตลาดผู้เล่นจริง
+- **เทมเพลตตลาดผู้เล่นจริง Kaizer Market (`/market`) พร้อมหน้ายืนยันการซื้อ (`market_confirm`)**: เชื่อมต่อ zAuctionHouse v4 จริงครบทุกระบบ (ค้นหา แยกหมวด เรียงลำดับ แบ่งหน้า ลงขาย `+ SELL` ด้วยหน้าต่างพิมพ์/Dialog หน้ายืนยันการซื้อพร้อมไอเทม 3D และไม่เด้งกลับหน้ากล่องเดิมทั้ง Java และ Bedrock)
+- **เทมเพลตใหม่ Kaizer Shop + Settings (`/kshop`, `/ksettings`)**: ใช้งานได้ทันที 6 หมวด 120 ไอเทม เลือกจำนวน ซื้อขายด้วยเงิน Vault พร้อมหน้าตั้งค่า (**M** → Complete Sets)
+- **Smart Block ใหม่สำหรับโหมดเมาส์จริง** (**Product Grid**, **Settings Card**, **Sidebar / Tabs**, **Header Bar**) และเทมเพลต **Real Mouse Market + Settings** ขนาด 388×243 (2 หน้า)
+
+#### ไอคอน 3D และการแก้บั๊ก
+- **ไอคอนขนาดใหญ่ (`18×18` และ `38×38`) ฝั่ง Java สำหรับไอเทม Custom 2D/3D และ Vanilla 3D (`CustomIconIndex`)**: สร้างชีตฟอนต์ไอคอนอัตโนมัติ (รองรับทั้ง **CraftEngine, ItemsAdder, Nexo และ Oraxen**) รวมถึงรองรับแพ็กไอคอน Vanilla 3D (`KaizerVanillaIcons.mcpack`) ให้บล็อกและไอเทมขึ้นเป็น 3D เหมือนกันทั้ง Java และ Bedrock
+- **แก้แถบม่วงดำแนวตั้งบน Tooltip ของ Bedrock มือถือ** (`j2b/tooltip.rs`)
+- **แก้ `BedrockHex` ทำให้ชื่อ/คำอธิบายไอเทมเพี้ยนเมื่ออยู่โหมด Creative** พร้อมระบบถอดรหัสย้อนกลับอัตโนมัติให้แสดงผลปกติบน Java
+- **แก้ข้อความบน Bedrock HUD ที่ขึ้นต้นด้วยตัวเลขหรือขีด `-` หายไป** (เช่น `1 / 1`, `64`, เวลาลงขาย) และแก้การจัดแถว/สี `#RRGGBB` บน Java Dialog
+- **แก้ราคาซื้อหรือขายที่ไม่ได้ใส่ค่าถูกนับเป็น 0** (ของฟรี) — ตอนนี้จะปฏิเสธการซื้ออัตโนมัติ
+
+#### GUI Studio โฉมใหม่, UI Presets และ Plugin Packs
+- **เครื่องมือ Image เปลี่ยนเป็น Panel (I)**: กดครั้งเดียวได้กรอบสำเร็จรูป เลือกสไตล์/สี/ความโปร่งใสได้ ขอบคมทุกขนาด ยุบรวม Shape, Icon และ UI Preset มาที่ **Panel / Shape / Icon / Picture** (`Shift+I` เพิ่มไฟล์รูปโดยตรง)
+- **ปุ่มเลือกหน้าตาได้แบบ Panel**: สร้างภาพ hover / off และปรับสีตัวหนังสือให้อัตโนมัติ (**None** = โปร่งใส)
+- **รวม Item กับ 3D Model เป็นเครื่องมือเดียว (K)**, หน้าต่าง Smart Block มีพรีวิวสด + **บล็อกใหม่ Confirm Page** (แทน Qty Stepper) และเปลี่ยนชื่อตามไอเทมใน Shop Item Card อัตโนมัติ
+- **UI Presets (สไตล์ Bedrock Ore UI)**: ปุ่ม แผง ตัวควบคุม และไอคอนพิกเซล 18 แบบ เลือกสีได้ 15+ สีครบทุกสถานะ + **นำเข้า 9-slice ของคุณเอง** (PNG + `.json`) โดย Preset ในตัวทั้งหมดวาดด้วยโค้ด GPL-3.0 ใช้งานฟรี
+- **Plugin Packs และ Canvas**:
+  - **นำเข้าทั้งโฟลเดอร์ `plugins` ในปุ่มเดียว** แยก ItemsAdder, Nexo, Oraxen, CraftEngine, ModelEngine และ BetterModel อัตโนมัติ
+  - **แก้บั๊ก:** Scan Path ไม่ทำให้แอปค้าง (รันเบื้องหลัง), ไอเทมปลั๊กอิน (ธนู หน้าไม้ โล่ คันเบ็ด) แสดงผลเป็นโมเดลถูกต้อง, ไอเทม 3D ไม่ล้นกรอบเลือก, โมเดล 3D ไม่ยืดบน Canvas, ช่อง Properties ไม่ล้นแผง
+  - **ปรับขนาด:** ลากมุมคงสัดส่วน (กด Shift เพื่อปรับอิสระ) ลากขอบเพื่อยืด
+- **โหลด Minecraft assets อัตโนมัติ**: แจ้งเตือนมุมจอครั้งแรก (~41 MB ครั้งเดียว) โหลดเบื้องหลังไม่บล็อกการทำงาน พร้อมอัปเดตอัตโนมัติเมื่อเกมออกเวอร์ชันใหม่
+
+#### MCP Server
+- **MCP `gui_design_brief` (MCP server 2.2.0)**: AI ถามความต้องการ (สไตล์ โทนสี ขนาด เป้าหมาย Java/Bedrock อนิเมชัน) ก่อนลงมือสร้างเมนู/HUD รองรับทั้งฟอร์ม MCP (`2025-06-18`) และแบบข้อความเดียว (พิมพ์ "สร้างเลย" เพื่อข้ามได้)
+- **ธีม art kit ใหม่ `bedrock_ore`** สำหรับ `art_generate_ui_kit` เข้าชุดกับ UI Presets ใน GUI Studio
+
 ## v1.2.0 (2026-12-10)
 
 ### English

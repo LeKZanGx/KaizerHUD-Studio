@@ -7,7 +7,7 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const FILES = ['gs_motion.js', 'gs_model.js', 'gs_export.js'];
+const FILES = ['gs_motion.js', 'gs_model.js', 'gs_mouse.js', 'gs_controls.js', 'gs_export.js'];
 
 /** Where the Studio scripts are: next to this file when bundled with the app, ui/js/guistudio in the repo */
 function scriptDir() {

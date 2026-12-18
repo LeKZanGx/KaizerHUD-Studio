@@ -26,6 +26,8 @@ This guide is for **developers and contributors** who want to fork/clone the rep
 | `src-tauri/` | Rust / Tauri desktop backend (HUD JSON UI codegen, `.mcpack` export, GUI Studio, Dialogue Studio export (`src-tauri/src/dialogue.rs`), Java HUD import/export, and `src-tauri/src/j2b/` Java-to-Bedrock converter) |
 | `ui/` | Desktop editor frontend (vanilla HTML, CSS, JavaScript: `index.html` HUD Studio, `gui.html` GUI Studio, `dialogue.html` Dialogue Studio, `j2b.html` J2B Pack Converter) |
 | `plugins/KaizerCore/` | Main server plugin (Paper/Purpur/Folia `1.21.x–26.x`): GUI Studio menus, Bedrock HUD, RPG Dialogues (`DialogueManager`, `DialogueText`), Minimap, BedrockHex, Display/Hologram Bridges, ModelEngine 4, Custom Elytra, MoreRows, Thrown Trident Fix |
+| `plugins/KaizerConverter/` | Zero-PC server-side auto-converter (`/kconvert`, Paper/Purpur/Folia): pure-Java headless J2B, `.bbmodel` models, LuxDialogues, and BetterHud / MythicHUD / HappyHUD → Bedrock `.mcpack` + Geyser V2 mappings |
+| `plugins/KaizerProxy/` | Velocity proxy bridge plugin: forwards entity properties, Live Sync packs, and `KaizerConverter` `.mcpack` + Geyser `custom_mappings` from backend servers to `Geyser-Velocity` |
 | `plugins/KaizerExtension/` | Geyser 2.12+ Extension registering `kaizer:item_display`, `kaizer_meg:*` ModelEngine 4 entities, and `kaizer:elytra` on `minecraft:player` |
 | `mcp-server/` | Local zero-dependency Node.js MCP server for AI-assisted GUI Studio workflows |
 | `docs/` | Technical specs and contributor notes ([docs/README.md](README.md)) |
@@ -67,6 +69,14 @@ cargo tauri build       # builds both standalone .exe and NSIS installer (requir
 cd plugins/KaizerCore
 mvn -B clean package
 
+# KaizerConverter -> plugins/KaizerConverter/target/KaizerConverter-<version>.jar
+cd ../KaizerConverter
+mvn -B clean test package
+
+# KaizerProxy -> plugins/KaizerProxy/target/KaizerProxy-<version>.jar
+cd ../KaizerProxy
+mvn -B clean package
+
 # KaizerExtension -> plugins/KaizerExtension/target/KaizerExtension-<version>.jar
 cd ../KaizerExtension
 mvn -B clean package
@@ -102,6 +112,8 @@ mvn -B clean package
 | `src-tauri/` | หลังบ้านฝั่ง Desktop (Rust / Tauri — HUD JSON UI, Export `.mcpack`, GUI Studio, Export ของ Dialogue Studio (`src-tauri/src/dialogue.rs`), Java HUD Import/Export, และ `src-tauri/src/j2b/` ตัวแปลงแพ็ก Java → Bedrock) |
 | `ui/` | หน้าจอ Editor ทั้งหมด (HTML / CSS / Vanilla JS: `index.html` HUD, `gui.html` GUI, `dialogue.html` DLG, `j2b.html` J2B) |
 | `plugins/KaizerCore/` | ปลั๊กอินเซิร์ฟเวอร์หลัก (Paper / Purpur / Folia `1.21.x–26.x`): เมนู GUI, HUD, บทสนทนา RPG (`DialogueManager`, `DialogueText`), มินิแมพ, BedrockHex, Display/Hologram Bridge, ModelEngine 4, Custom Elytra, MoreRows, แก้สามง่าม |
+| `plugins/KaizerConverter/` | ปลั๊กอินแปลงไฟล์บนเซิร์ฟเวอร์โดยตรง (`/kconvert`, Paper / Purpur / Folia): แปลง J2B ด้วย Pure Java, โมเดล `.bbmodel`, LuxDialogues และ BetterHud / MythicHUD / HappyHUD → `.mcpack` + Geyser V2 |
+| `plugins/KaizerProxy/` | ปลั๊กอินฝั่ง Velocity Proxy: ส่งต่อ entity properties, Live Sync pack และ `.mcpack` + `custom_mappings` จาก `KaizerConverter` บนเซิร์ฟ Backend เข้า `Geyser-Velocity` |
 | `plugins/KaizerExtension/` | Geyser 2.12+ Extension สำหรับลงทะเบียน `kaizer:item_display`, `kaizer_meg:*` และ `kaizer:elytra` |
 | `mcp-server/` | Local MCP Server (Node.js ไม่ต้องลงแพ็กเกจเพิ่ม) สำหรับเชื่อมต่อ AI ช่วยสร้าง GUI |
 | `docs/` | เอกสารสเปกเทคนิคทั้งหมด ([docs/README.md](README.md)) |
@@ -141,6 +153,14 @@ cargo tauri build       # สร้างทั้ง .exe และตัวต
 ```powershell
 # KaizerCore
 cd plugins/KaizerCore
+mvn -B clean package
+
+# KaizerConverter
+cd ../KaizerConverter
+mvn -B clean test package
+
+# KaizerProxy
+cd ../KaizerProxy
 mvn -B clean package
 
 # KaizerExtension

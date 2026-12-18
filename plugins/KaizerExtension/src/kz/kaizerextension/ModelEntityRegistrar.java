@@ -39,21 +39,50 @@ final class ModelEntityRegistrar {
     static final int MODEL_ID_MIN = 1_900_000_000;
     static final int MODEL_ID_MAX = 2_000_000_000;
     static final int SLOTS_PER_MODEL = 20_000;
-    static final int BITMASK_MAX = 16_777_215; // 24 bits
+    static final int BITMASK_BITS = 19;
+    static final int BITMASK_MAX = (1 << BITMASK_BITS) - 1; // 524,287 (< 1M so Geyser never warns)
     static final int TINT_MAX = 262_144;       // 0 = untinted, 1..262144 = 1 + 18-bit RGB
 
     record ModelSpec(String modelId, int animCount, int boneCount) {
         int animWords() {
-            return Math.max(1, (animCount + 23) / 24);
+            return Math.max(1, (animCount + BITMASK_BITS - 1) / BITMASK_BITS);
         }
 
         int boneWords() {
-            return boneCount <= 0 ? 0 : (boneCount + 23) / 24;
+            return boneCount <= 0 ? 0 : (boneCount + BITMASK_BITS - 1) / BITMASK_BITS;
         }
     }
 
+    /**
+     * KaizerCore names the model in the proxy entity's UUID: high 64 bits = {@link #modelHash},
+     * low 64 bits start with this marker. Keep in step with KaizerCore's {@code BedrockModelBridge}.
+     */
+    static final long UUID_MARKER = 0x4B5A4D47L; // "KZMG"
+
     private final TreeMap<String, ModelSpec> specsByModelId = new TreeMap<>();
     private final List<CustomEntityDefinition> defsBySlot = new ArrayList<>();
+    private final Map<Long, CustomEntityDefinition> defsByHash = new java.util.HashMap<>();
+    private final java.util.Set<Long> warnedHashes = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.concurrent.atomic.AtomicInteger hiddenSpawns = new java.util.concurrent.atomic.AtomicInteger();
+
+    /** FNV-1a 64 of {@code kaizer_meg:<model id>} (lower case) */
+    static long modelHash(String modelId) {
+        long h = 0xcbf29ce484222325L;
+        for (byte b : (NAMESPACE + ":" + modelId.toLowerCase(java.util.Locale.ROOT)).getBytes(StandardCharsets.UTF_8)) {
+            h ^= (b & 0xff);
+            h *= 0x100000001b3L;
+        }
+        return h;
+    }
+
+    static boolean isNamedProxy(java.util.UUID uuid) {
+        return uuid != null && (uuid.getLeastSignificantBits() >>> 32) == UUID_MARKER;
+    }
+
+    /** True for entity ids KaizerCore uses for its model stand-ins */
+    static boolean inModelRange(int entityId) {
+        return entityId >= MODEL_ID_MIN && entityId < MODEL_ID_MAX;
+    }
 
     void scanPacks(Path dataFolder) {
         specsByModelId.clear();
@@ -173,12 +202,26 @@ final class ModelEntityRegistrar {
 
     void registerEntities(GeyserDefineEntitiesEvent event) {
         defsBySlot.clear();
+        defsByHash.clear();
         for (Map.Entry<String, ModelSpec> entry : specsByModelId.entrySet()) {
             Identifier id = Identifier.of(NAMESPACE + ":" + entry.getKey());
             CustomEntityDefinition def = CustomEntityDefinition.of(id);
             event.register(def);
             defsBySlot.add(def);
+            defsByHash.put(modelHash(entry.getKey()), def);
         }
+    }
+
+    /** What a KaizerCore model stand-in becomes: the model, or null (= show nothing, never the stand-in pig) */
+    CustomEntityDefinition resolve(int entityId, java.util.UUID uuid) {
+        if (!inModelRange(entityId)) return null;
+        if (isNamedProxy(uuid)) {
+            // KaizerCore 1.1.5+: by name, whatever order the packs were scanned in
+            return defsByHash.get(uuid.getMostSignificantBits());
+        }
+        // older KaizerCore: by position in the sorted model list
+        int slot = (entityId - MODEL_ID_MIN) / SLOTS_PER_MODEL;
+        return slot >= 0 && slot < defsBySlot.size() ? defsBySlot.get(slot) : null;
     }
 
     void registerProperties(GeyserDefineEntityPropertiesEvent event) {
@@ -200,13 +243,27 @@ final class ModelEntityRegistrar {
         }
     }
 
-    boolean handleSpawn(ServerSpawnEntityEvent event) {
-        if (defsBySlot.isEmpty()) return false;
+    /**
+     * A KaizerCore model stand-in: turns it into its {@code kaizer_meg:*} entity, or cancels it when this
+     * Geyser does not know the model (pack missing or changed since Geyser started), so Bedrock players never
+     * see the stand-in pig. Returns true when the entity id was one of ours.
+     */
+    boolean handleSpawn(ServerSpawnEntityEvent event, java.util.function.Consumer<String> warn) {
         int id = event.entityId();
-        if (id < MODEL_ID_MIN || id >= MODEL_ID_MAX) return false;
-        int slot = (id - MODEL_ID_MIN) / SLOTS_PER_MODEL;
-        if (slot < 0 || slot >= defsBySlot.size()) return false;
-        CustomEntityDefinition def = defsBySlot.get(slot);
+        if (!inModelRange(id)) return false;
+        CustomEntityDefinition def = resolve(id, event.uuid());
+        if (def == null) {
+            event.setCancelled(true);
+            hiddenSpawns.incrementAndGet();
+            long key = isNamedProxy(event.uuid()) ? event.uuid().getMostSignificantBits() : -1L - (id - MODEL_ID_MIN) / SLOTS_PER_MODEL;
+            if (warn != null && warnedHashes.add(key)) {
+                warn.accept("A KaizerCore model is not registered in Geyser, so Bedrock players do not see it ("
+                        + (isNamedProxy(event.uuid()) ? "model hash " + Long.toHexString(key) : "list slot " + ((id - MODEL_ID_MIN) / SLOTS_PER_MODEL))
+                        + "; " + defsBySlot.size() + " models registered). Put the same J2B .mcpack in Geyser's packs folder"
+                        + " (or extensions/KaizerExtension/packs) and restart Geyser. KaizerCore's log names the model.");
+            }
+            return true;
+        }
         event.definition(def);
         // Zero hitbox so melee attacks hit ModelEngine's real INTERACTION hitbox cleanly
         event.preSpawnConsumer(entity -> {
@@ -215,6 +272,10 @@ final class ModelEntityRegistrar {
             entity.override(GeyserEntityDataTypes.HITBOXES, List.of());
         });
         return true;
+    }
+
+    int hiddenSpawns() {
+        return hiddenSpawns.get();
     }
 
     int registeredCount() {

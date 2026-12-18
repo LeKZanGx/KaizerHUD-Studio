@@ -13,6 +13,20 @@
 
     const SETS = [
         {
+            id: 'kaizer_shop',
+            name: 'Kaizer Shop + Settings',
+            pages: 7,
+            badge: 'Real mouse · Works right away · 7 Pages',
+            desc: 'A working shop in the game window: 6 categories, 120 items, amount, Buy and Sell with Vault money, plus a settings page that remembers each player (night vision, own time and weather, minimap). Open with /kshop and /ksettings'
+        },
+        {
+            id: 'kaizer_market',
+            name: 'Kaizer Market (zAuctionHouse)',
+            pages: 1,
+            badge: 'Real mouse · zAuctionHouse · 1 Page',
+            desc: 'Live player auction market powered by zAuctionHouse v4: 20 dynamic listings, 8 categories, search, sort, paging, + SELL hand item, MY ITEMS, EXPIRED, seller head, full item lore tooltips and instant Buy/Cancel/Claim. Open with /market'
+        },
+        {
             id: 'auraskills_rpg_suite',
             name: 'AuraSkills Suite',
             pages: 8,
@@ -165,6 +179,35 @@
         </div>`;
     }
 
+    /** A saved page ready for the picture: its {variables} filled in, its controls drawn as pictures */
+    function pagePicture(m, images) {
+        const vars = Object.assign({}, m.vars || {});
+        m.elements.forEach(e => {
+            if (e.type === 'input' && e.varName && !(e.varName in vars)) vars[e.varName] = e.defaultValue == null ? '1' : String(e.defaultValue);
+            if (e.type === 'control' && e.varName && !(e.varName in vars) && GS.Controls) vars[e.varName] = GS.Controls.resolveValue(e);
+        });
+        const fill = (s) => String(s || '')
+            .replace(/\{([\w.-]+)\*([\w.-]+)\}/g, (all, a, b) => { const n = Number(vars[a]) * Number(vars[b]); return Number.isFinite(n) ? String(n) : all; })
+            .replace(/\{([\w.-]+)\}/g, (all, k) => (k in vars ? vars[k] : all));
+        const pics = Object.assign({}, images);
+        const elements = m.elements.map(e => {
+            if (e.type === 'text') return Object.assign({}, e, { text: fill(e.text) });
+            if (e.type === 'button') return Object.assign({}, e, { label: fill(e.label) });
+            if (e.type !== 'control' || !GS.Controls || e.hidden) return e;
+            const val = GS.Controls.resolveValue(e, vars[e.varName]);
+            if (e.controlKind === 'picture') return Object.assign({}, e, { type: 'item', item: val, look: 'flat' });
+            const cv = document.createElement('canvas');
+            cv.width = e.w * 2; cv.height = e.h * 2;
+            const g = cv.getContext('2d');
+            g.scale(2, 2);
+            GS.Controls.drawControl(g, e, val, e.w, e.h);
+            const id = '__control_' + e.id;
+            pics[id] = { id, name: id, data: cv.toDataURL('image/png'), w: cv.width, h: cv.height };
+            return Object.assign({}, e, { type: 'image', image: id, detail: 2 });
+        });
+        return { width: m.width, height: m.height, elements, images: pics };
+    }
+
     async function drawBig(root) {
         const my = ++renderToken;
         const big = root.querySelector('#gs-tpl-big');
@@ -176,7 +219,7 @@
             const idx = Math.max(0, Math.min(state.setPageIndex, menus.length - 1));
             state.setPageIndex = idx;
             const m = menus[idx];
-            page = { width: m.width, height: m.height, elements: m.elements, images: setData.images || {} };
+            page = pagePicture(m, setData.images || {});
             if (pagesBar) {
                 pagesBar.innerHTML = menus.map((mm, i) =>
                     `<button type="button" class="gs-page-pill ${i === idx ? 'active' : ''}" data-set-page="${i}">${esc(mm.id)}${mm.command ? ` <em>/${esc(mm.command)}</em>` : ''}</button>`
@@ -209,7 +252,7 @@
                     const setData = await loadSet(s.id);
                     const m = (setData.menus && setData.menus[0]) || null;
                     if (!m || !document.body.contains(cv)) continue;
-                    const pg = { width: m.width, height: m.height, elements: m.elements, images: setData.images || {} };
+                    const pg = pagePicture(m, setData.images || {});
                     const c = await T().renderPreview(pg, 1, -1);
                     const g = cv.getContext('2d');
                     g.imageSmoothingEnabled = true;
@@ -346,7 +389,8 @@
             }
             m.elements.forEach(el => {
                 if (el.image && imgMap[el.image]) el.image = imgMap[el.image];
-                if (el.hoverImage && imgMap[el.hoverImage]) el.hoverImage = imgMap[el.hoverImage];
+                ['hoverImage', 'offImage', 'offHoverImage'].forEach(k => { if (el[k] && imgMap[el[k]]) el[k] = imgMap[el[k]]; });
+                if (el.gen) ['pic', 'hoverPic', 'offPic', 'offHoverPic'].forEach(k => { if (el.gen[k] && imgMap[el.gen[k]]) el.gen[k] = imgMap[el.gen[k]]; });
                 if (Array.isArray(el.frames)) el.frames = el.frames.map(f => imgMap[f] || f);
                 if (Array.isArray(el.actions)) el.actions = el.actions.map(rewriteAction);
             });
@@ -476,6 +520,7 @@
     async function open() {
         state.title = '';
         hover = -1;
+        let unsubItems = null;
         const r = await GS.modal('Menu from Template', body(), [['cancel', 'Cancel'], ['create', 'Create', 'primary']], {
             cls: 'xwide',
             onOpen: (root) => {
@@ -486,6 +531,8 @@
                     drawBig(root);
                     drawThumbs(root);
                 };
+                // item pictures downloaded while this window is open (automatic download): draw them
+                if (GS.Items && GS.Items.onUpdate) unsubItems = GS.Items.onUpdate(() => { if (document.body.contains(root)) redrawModal(); });
                 root.addEventListener('click', (e) => {
                     const tabBtn = e.target.closest('[data-tpl-tab]');
                     if (tabBtn) {
@@ -543,6 +590,7 @@
                 drawThumbs(root);
             }
         });
+        if (unsubItems) unsubItems();
         if (r && r.button === 'create') await apply();
     }
 

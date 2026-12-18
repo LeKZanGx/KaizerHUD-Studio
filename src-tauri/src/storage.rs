@@ -57,7 +57,58 @@ fn new_id() -> String {
 }
 
 fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric())
+    !id.is_empty()
+        && id.len() <= 64
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+fn file_mtime_iso(path: &Path) -> String {
+    fs::metadata(path)
+        .and_then(|m| m.modified())
+        .map(|t| {
+            let dt: chrono::DateTime<chrono::Utc> = t.into();
+            dt.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+        })
+        .unwrap_or_else(|_| now_iso())
+}
+
+/// Accepts both Storage-wrapped files (`{ _id, name, data: {...} }`) and raw project JSON
+/// files dropped directly into `projects/` or `gui_projects/` (e.g. `kaizer_daily.json`).
+fn normalize_stored_project(path: &Path, stem: &str, v: Value) -> Value {
+    let has_wrapped_data = v.get("data").map(|d| d.is_object()).unwrap_or(false);
+    if has_wrapped_data {
+        let mut obj = match v {
+            Value::Object(m) => m,
+            _ => unreachable!(),
+        };
+        if obj.get("_id").and_then(|x| x.as_str()).map(|s| s.is_empty()).unwrap_or(true) {
+            obj.insert("_id".into(), json!(stem));
+        }
+        if obj.get("name").and_then(|x| x.as_str()).map(|s| s.is_empty()).unwrap_or(true) {
+            obj.insert("name".into(), json!(stem));
+        }
+        if obj.get("updatedAt").and_then(|x| x.as_str()).is_none() {
+            obj.insert("updatedAt".into(), json!(file_mtime_iso(path)));
+        }
+        return Value::Object(obj);
+    }
+    let fallback_name = v
+        .get("name")
+        .or_else(|| v.get("title"))
+        .or_else(|| v.get("namespace"))
+        .and_then(|x| x.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(stem)
+        .to_string();
+    let ts = file_mtime_iso(path);
+    json!({
+        "_id": stem,
+        "name": fallback_name,
+        "data": v,
+        "createdAt": ts,
+        "updatedAt": ts,
+    })
 }
 
 impl Storage {
@@ -80,7 +131,8 @@ impl Storage {
     fn read(&self, id: &str) -> Result<Value, String> {
         let p = self.path(id)?;
         let text = fs::read_to_string(&p).map_err(|_| "Project not found".to_string())?;
-        serde_json::from_str(&text).map_err(|e| format!("Project file is corrupted: {}", e))
+        let raw: Value = serde_json::from_str(&text).map_err(|e| format!("Project file is corrupted: {}", e))?;
+        Ok(normalize_stored_project(&p, id, raw))
     }
 
     fn write(&self, id: &str, project: &Value) -> Result<(), String> {
@@ -98,8 +150,13 @@ impl Storage {
             if path.extension().and_then(|e| e.to_str()) != Some("json") {
                 continue;
             }
+            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else { continue };
+            if !valid_id(stem) {
+                continue;
+            }
             let Ok(text) = fs::read_to_string(&path) else { continue };
-            let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
+            let Ok(raw) = serde_json::from_str::<Value>(&text) else { continue };
+            let v = normalize_stored_project(&path, stem, raw);
             out.push(json!({
                 "_id": v.get("_id").cloned().unwrap_or(Value::Null),
                 "name": v.get("name").cloned().unwrap_or(Value::Null),
@@ -168,5 +225,24 @@ mod tests {
         assert_eq!(sanitize_name("a   b"), "a b");
         assert_eq!(sanitize_name("name..."), "name");
         assert_eq!(sanitize_name(""), "untitled");
+    }
+
+    #[test]
+    fn reads_raw_dropped_project_json() {
+        let dir = std::env::temp_dir().join(format!("kz_storage_test_{}", new_id()));
+        let st = Storage::new(dir.clone()).unwrap();
+        let raw = json!({ "namespace": "kaizer_daily", "menus": [{ "id": "daily_addon", "elements": [] }] });
+        fs::write(dir.join("kaizer_daily.json"), serde_json::to_vec(&raw).unwrap()).unwrap();
+
+        let items = st.list().unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["_id"], "kaizer_daily");
+        assert_eq!(items[0]["name"], "kaizer_daily");
+
+        let loaded = st.get("kaizer_daily").unwrap();
+        assert_eq!(loaded["_id"], "kaizer_daily");
+        assert_eq!(loaded["data"]["namespace"], "kaizer_daily");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -100,7 +100,7 @@ final class JavaMinimap {
         if (!p.hasPermission("kaizerui.minimap")) return "no permission kaizerui.minimap";
         GameMode gm = p.getGameMode();
         if (gm == GameMode.CREATIVE || gm == GameMode.SPECTATOR) return "game mode " + gm.name().toLowerCase() + " (survival / adventure only)";
-        if (plugin.java() != null && plugin.java().isOpen(p)) return "a menu is open";
+        if (plugin.javaMenuOpen(p)) return "a menu is open";
         String hud = map.whyNotWorld(p.getWorld());
         if (hud != null) return hud;
         return map.isOn(p) ? null : "turned off with /kcore minimap off";
@@ -116,7 +116,7 @@ final class JavaMinimap {
             boolean want = whyNot(p) == null;
             if (want != was) {
                 if (want) active.add(id); else active.remove(id);
-                boolean menuOpen = plugin.java() != null && plugin.java().isOpen(p);
+                boolean menuOpen = plugin.javaMenuOpen(p);
                 if (!menuOpen) p.updateInventory();
                 if (want) views.put(id, new View()); else views.remove(id);
             }

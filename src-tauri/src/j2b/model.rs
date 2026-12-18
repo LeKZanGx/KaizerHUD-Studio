@@ -127,6 +127,7 @@ pub fn resolve_model_by_ref(
         inline_textures: BTreeMap::new(),
         inline_parent: None,
         is_chest_glider: false,
+        gui_model_ref: None,
     };
     resolve_item_model(vfs, &dummy, sprite_aliases)
 }
@@ -215,30 +216,41 @@ fn is_handheld_parent(norm_ref: &str) -> bool {
     )
 }
 
-fn parse_element(v: &Value) -> Option<ModelElement> {
-    let from = parse_vec3(v.get("from")?)?;
-    let to = parse_vec3(v.get("to")?)?;
-    let rotation = v.get("rotation").and_then(|r| {
-        let origin = parse_vec3(r.get("origin")?).unwrap_or([8.0, 8.0, 8.0]);
+/// An element's `rotation`, in either Java model format:
+/// - `{ "origin", "axis": "x", "angle": 22.5, "rescale" }` (classic)
+/// - `{ "origin", "x": 22.5, "y": 0, "z": 0 }` (26.x, written by Nexo and newer Blockbench exports)
+///
+/// The newer format names the angle per axis with the same sign as `axis` + `angle`. Every pack
+/// seen so far turns one axis per element; when several are non-zero the largest one is kept
+/// (Bedrock cubes here carry one axis, see `geometry.rs`), which is close but not exact.
+pub(crate) fn parse_element_rotation(r: &Value) -> Option<ElementRotation> {
+    let origin = r.get("origin").and_then(parse_vec3).unwrap_or([8.0, 8.0, 8.0]);
+    let rescale = r.get("rescale").and_then(|b| b.as_bool()).unwrap_or(false);
+    let (axis, angle) = if r.get("axis").is_some() || r.get("angle").is_some() {
         let axis = r
             .get("axis")
             .and_then(|a| a.as_str())
             .and_then(|s| s.chars().next())
             .map(|c| c.to_ascii_lowercase())
             .unwrap_or('y');
-        let angle = r.get("angle").and_then(|a| a.as_f64()).unwrap_or(0.0) as f32;
-        let rescale = r.get("rescale").and_then(|b| b.as_bool()).unwrap_or(false);
-        if angle.abs() < 1e-4 {
-            None
-        } else {
-            Some(ElementRotation {
-                origin,
-                axis,
-                angle,
-                rescale,
-            })
-        }
-    });
+        (axis, r.get("angle").and_then(|a| a.as_f64()).unwrap_or(0.0) as f32)
+    } else {
+        ['x', 'y', 'z']
+            .into_iter()
+            .map(|a| (a, r.get(a.to_string().as_str()).and_then(|n| n.as_f64()).unwrap_or(0.0) as f32))
+            .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+            .unwrap_or(('y', 0.0))
+    };
+    if angle.abs() < 1e-4 {
+        return None;
+    }
+    Some(ElementRotation { origin, axis, angle, rescale })
+}
+
+fn parse_element(v: &Value) -> Option<ModelElement> {
+    let from = parse_vec3(v.get("from")?)?;
+    let to = parse_vec3(v.get("to")?)?;
+    let rotation = v.get("rotation").and_then(parse_element_rotation);
     let shade = v.get("shade").and_then(|b| b.as_bool()).unwrap_or(true);
     let light_emission = v
         .get("light_emission")

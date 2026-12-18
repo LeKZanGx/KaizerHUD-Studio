@@ -149,8 +149,13 @@ pub fn convert_blocks(
             let model_norm = normalize_ref(model_raw);
             // Skip unmodified vanilla blocks & `minecraft:block/empty`, while KEEPING custom block models
             // shipped in the pack's `assets/minecraft/models/` (e.g. CraftEngine's `block/custom/*`).
+            // Also skip ItemsAdder `block/original/*` remaps (vanilla look kept for the real vanilla state)
+            // and the block's own vanilla model, so Bedrock keeps native note block / mushroom / chorus behavior.
+            let model_path = model_norm.split_once(':').map(|(_, p)| p).unwrap_or(&model_norm);
             if model_norm == "minecraft:block/empty"
-                || (model_norm.starts_with("minecraft:") && !vfs.has_pack_model(&model_norm))
+                || model_path.starts_with("block/original/")
+                || (model_norm.starts_with("minecraft:")
+                    && (model_path == format!("block/{}", block_id) || !vfs.has_pack_model(&model_norm)))
             {
                 continue;
             }
@@ -706,9 +711,76 @@ pub fn extract_font_glyphs(
     let mut decoded_grid_cache: HashMap<String, RgbaImage> = HashMap::new();
     let mut non_pua_icons: BTreeMap<u32, ExtractedGlyph> = BTreeMap::new();
 
+    // Detect Java-only KaizerGUI Studio / Dialogue Studio / HUD font namespaces so their
+    // internal UI tiles never steal PUA codepoints from `minecraft:default` Chest GUIs/emojis.
+    let mut skip_ns: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut font_files: Vec<(&str, &[u8])> = Vec::new();
     for (path, bytes) in vfs.iter() {
         let low = path.to_ascii_lowercase();
         if !low.ends_with(".json") || !low.contains("/font/") {
+            continue;
+        }
+        let rel = low.find("assets/").map(|i| &low[i..]).unwrap_or(&low);
+        if let Some(after) = rel.strip_prefix("assets/") {
+            if let Some(ns) = after.split('/').next() {
+                if ns.starts_with("kaizer")
+                    || ns.starts_with("kzdlg")
+                    || ns == "betterhud"
+                    || ns == "bedrockhex"
+                    || ns == "mythichud"
+                    || ns == "happyhud"
+                    || rel.ends_with("/font/kz_skin.json")
+                    || rel.ends_with("/font/kz_map.json")
+                    || rel.ends_with("/font/dlg_sp.json")
+                    || rel.ends_with("/font/dlg_t0.json")
+                    || rel.ends_with("/font/dlg.json")
+                {
+                    skip_ns.insert(ns.to_string());
+                }
+            }
+        }
+        font_files.push((path, bytes));
+    }
+
+    // Prioritize `assets/minecraft/font/default.json` FIRST so default Chest GUI & emoji
+    // codepoints always win collisions over secondary plugin namespaces.
+    font_files.sort_by(|(a, _), (b, _)| {
+        let prio = |p: &str| -> u8 {
+            let low = p.to_ascii_lowercase();
+            let rel = low.find("assets/").map(|i| &low[i..]).unwrap_or(&low);
+            if rel == "assets/minecraft/font/default.json" {
+                0
+            } else if rel == "assets/minecraft/font/uniform.json" {
+                4
+            } else if rel.starts_with("assets/minecraft/font/") {
+                1
+            } else if rel.starts_with("assets/_iainternal/font/")
+                || rel.starts_with("assets/itemsadder/font/")
+                || rel.starts_with("assets/craftengine/font/")
+                || rel.starts_with("assets/nexo/font/")
+                || rel.starts_with("assets/oraxen/font/")
+            {
+                2
+            } else if rel.ends_with("/font/default.json") {
+                3
+            } else {
+                5
+            }
+        };
+        prio(a).cmp(&prio(b)).then_with(|| a.cmp(b))
+    });
+
+    for (path, bytes) in font_files {
+        let low = path.to_ascii_lowercase();
+        let rel = low.find("assets/").map(|i| &low[i..]).unwrap_or(&low);
+        if let Some(after) = rel.strip_prefix("assets/") {
+            if let Some(ns) = after.split('/').next() {
+                if skip_ns.contains(ns) {
+                    continue;
+                }
+            }
+        }
+        if rel == "assets/minecraft/font/alt.json" || rel == "assets/minecraft/font/illageralt.json" {
             continue;
         }
         let Ok(raw) = std::str::from_utf8(bytes) else {

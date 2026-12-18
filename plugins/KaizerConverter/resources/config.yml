@@ -1,0 +1,73 @@
+# ==============================================================================
+# KaizerConverter — Zero-PC Server-Side Auto Converter
+# Drop alongside KaizerCore.jar and run /kconvert on your server!
+# ==============================================================================
+
+# Do not edit: lets a newer KaizerConverter update this file by itself
+config-version: 4
+
+# Automatically run an incremental hash-checked scan after server startup (seconds; 0 = manual /kconvert only)
+auto-scan-delay-seconds: 0
+
+# Output icon resolution for headless 3D item rendering (16-128; 128 = sharpest, 64 = smaller pack)
+icon-size: 128
+
+# Minimum free heap (MB) recommended before starting a conversion job (logs a warning if lower)
+min-free-heap-mb: 128
+
+# Extra Java resource pack .zip files or folders to include (relative to plugins/ or absolute paths)
+# You can also simply drop any .zip into plugins/KaizerConverter/input/
+extra-packs: []
+
+# Which modules to run during /kconvert (modules whose source plugins are not installed are skipped automatically)
+modules:
+  icons: true
+  j2b: true
+  models: true
+  dialogues: true
+  hud: true
+
+# J2B Bedrock conversion feature toggles (also editable in-game via /kconvert)
+j2b:
+  # Convert 3D/2D animated textures (.mcmeta flipbooks & animated item atlases)
+  animated-textures: true
+  # Pack namespaces where item/elytra animated textures are disabled (editable in /kconvert -> Animation Namespaces)
+  disabled-animation-namespaces: []
+  # Convert custom 2D armor & 2D/3D Elytra attachables
+  armor-elytra: true
+  # Convert custom blocks & blockstate overrides
+  custom-blocks: true
+  # Convert custom emoji / bitmap fonts (16x16 glyph_XX)
+  bitmap-fonts: true
+  # Convert custom sounds (sound_definitions.json)
+  custom-sounds: true
+  # Convert MoreRows chests & custom chest GUIs (ui/chest_screen.json)
+  more-rows-chests: true
+  # Generate Bedrock Hex RGB & Small Caps font sheets
+  bedrock-hex: true
+  # Hide back cosmetics (wings / backpacks) in 1st-person view
+  hide-back-cosmetics-fp: true
+  # Convert custom item tooltips (kaizer_tooltips.json)
+  custom-tooltips: true
+
+# Auto-delivery targets
+delivery:
+  # Copy generated .mcpack files into plugins/KaizerCore/packs/
+  kaizercore-packs: true
+  # Copy generated .mcpack + custom_mappings into plugins/Geyser-Spigot/ when present
+  geyser-spigot: true
+  # Push generated .mcpack files to Velocity Geyser through KaizerProxy (when linked)
+  kaizer-proxy: true
+  # Automatically reload KaizerCore custom icon index after conversion finishes
+  reload-kaizercore: true
+
+# Automatic confirmation & backup when overwriting previously converted packs
+backup:
+  # Ask the admin to run /kconvert confirm when existing converted packs will be overwritten
+  require-confirm-overwrite: true
+  # Confirmation timeout in seconds
+  confirm-timeout-seconds: 60
+  # Maximum number of timestamped backups kept in plugins/KaizerConverter/backups/ (oldest auto-deleted)
+  max-backups: 2
+  # Automatically remove stale managed packs (e.g. custom_hud.mcpack after uninstalling BetterHud) after backing them up
+  auto-clean-stale: true

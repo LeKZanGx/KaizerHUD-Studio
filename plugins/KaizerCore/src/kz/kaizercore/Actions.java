@@ -55,7 +55,30 @@ public final class Actions {
             combined.addAll(nowOn ? el.onActions : el.offActions);
             return runList(plugin, p, menu, combined, bedrock, el.closeOnClick, menu.id + "." + el.id);
         }
-        return runList(plugin, p, menu, el.actions, bedrock, el.closeOnClick, menu.id + "." + el.id);
+        return runList(plugin, p, menu, withChoice(plugin, p, el, null), bedrock, el.closeOnClick, menu.id + "." + el.id);
+    }
+
+    /** An inline switch / checkbox: its actions plus the ones for the state it is in now (On / Off). */
+    private static List<String> withChoice(KaizerCorePlugin plugin, Player p, MenuDef.Element el, String value) {
+        if (el.type != MenuDef.Type.CONTROL || (el.onActions.isEmpty() && el.offActions.isEmpty())) return el.actions;
+        if (!"switch".equals(el.controlKind) && !"checkbox".equals(el.controlKind)) return el.actions;
+        String v = value != null ? value : plugin.getSessionVar(p.getUniqueId(), el.varName, el.defaultValue);
+        List<String> all = new ArrayList<>(el.actions);
+        all.addAll(ConditionEval.matchBoolOrPositive(v) ? el.onActions : el.offActions);
+        return all;
+    }
+
+    /** Runs a kept choice's actions again (join, respawn): only what changes the player, no chat, sounds or pages. */
+    static void reapply(KaizerCorePlugin plugin, Player p, MenuDef menu, MenuDef.Element el, String value) {
+        List<String> quiet = new ArrayList<>();
+        for (String raw : withChoice(plugin, p, el, value)) {
+            String a = raw.trim().toLowerCase(java.util.Locale.ROOT);
+            if (a.equals("close") || a.equals("back") || a.equals("next") || a.equals("prev")) continue;
+            if (a.startsWith("open:") || a.startsWith("message:") || a.startsWith("msg:") || a.startsWith("sound:")
+                    || a.startsWith("buy:") || a.startsWith("sell:") || a.startsWith("trade:") || a.startsWith("pay:")) continue;
+            quiet.add(raw);
+        }
+        if (!quiet.isEmpty()) runList(plugin, p, menu, quiet, plugin.isBedrock(p), false, menu.id + "." + el.id);
     }
 
     static After runList(KaizerCorePlugin plugin, Player p, MenuDef menu, List<String> actionList, boolean bedrock) {
@@ -63,6 +86,7 @@ public final class Actions {
     }
 
     private static After runList(KaizerCorePlugin plugin, Player p, MenuDef menu, List<String> actionList, boolean bedrock, boolean closeDefault, String gateKey) {
+        String elId = (gateKey != null && gateKey.indexOf('.') >= 0) ? gateKey.substring(gateKey.indexOf('.') + 1) : "";
         After after = closeDefault ? After.CLOSE : After.STAY;
         // cooldown / limit lines passed: counted once every action went through
         List<UseLimits.Gate> passedGates = new ArrayList<>(1);
@@ -190,6 +214,45 @@ public final class Actions {
                 case "trade" -> {
                     if (!execTrade(plugin, p, arg)) return After.STAY;
                 }
+                case "ah" -> {
+                    String resolved = plugin.resolveText(p, arg).trim();
+                    if ("sellprompt".equalsIgnoreCase(resolved)) {
+                        after = After.OPENED_OTHER;
+                        Sched.entityLater(plugin, p, 1, () -> plugin.openAuctionSellPrompt(p, menu));
+                    } else if ("action".equalsIgnoreCase(resolved)
+                            && plugin.auctions() != null
+                            && plugin.auctions().shouldConfirmBuy(p)) {
+                        MenuDef confirm = plugin.menuFor(p, "market_confirm", menu.set());
+                        if (confirm != null) {
+                            after = After.OPENED_OTHER;
+                            if (bedrock) Sched.entityLater(plugin, p, 1, () -> plugin.open(p, confirm, false));
+                            else plugin.open(p, confirm, false);
+                        } else {
+                            plugin.auctions().handleAction(p, resolved, () -> plugin.refreshOpenForPlayer(p));
+                        }
+                    } else if ("confirm_buy".equalsIgnoreCase(resolved) && plugin.auctions() != null) {
+                        plugin.auctions().handleAction(p, "action", () -> plugin.refreshOpenForPlayer(p));
+                        MenuDef back = plugin.menuFor(p, "market", menu.set());
+                        if (back != null) {
+                            after = After.OPENED_OTHER;
+                            if (bedrock) Sched.entityLater(plugin, p, 1, () -> plugin.open(p, back, false));
+                            else plugin.open(p, back, false);
+                        }
+                    } else if (plugin.auctions() != null) {
+                        plugin.auctions().handleAction(p, resolved, () -> plugin.refreshOpenForPlayer(p));
+                    }
+                }
+                case "sk" -> {
+                    String resolved = plugin.resolveText(p, arg).trim();
+                    int sc = resolved.indexOf(':');
+                    String actName = (sc < 0 ? resolved : resolved.substring(0, sc)).trim();
+                    String actArg = (sc < 0 ? "" : resolved.substring(sc + 1)).trim();
+                    if (!actName.isEmpty()) {
+                        plugin.getServer().getPluginManager().callEvent(
+                                new kz.kaizercore.api.event.MenuActionEvent(
+                                        p, menu != null ? menu.id : "", elId, actName, actArg, bedrock));
+                    }
+                }
                 case "input" -> {
                     MenuDef.Element targetEl = findInputElement(menu, arg);
                     if (targetEl != null) {
@@ -257,10 +320,18 @@ public final class Actions {
                 }
                 case "message", "msg" -> p.sendMessage(Texts.component(plugin.resolveText(p, arg)));
                 case "sound" -> playSound(p, arg);
+                case "playertime" -> setPlayerTime(p, plugin.resolveText(p, arg));
+                case "playerweather" -> setPlayerWeather(p, plugin.resolveText(p, arg));
                 case "server" -> sendToServer(plugin, p, arg);
                 default -> {
-                    // A line without a known prefix is treated as a player command
-                    if (!a.isEmpty()) {
+                    if (plugin.addons() != null && plugin.addons().hasAction(kind)) {
+                        String resolvedArg = plugin.resolveText(p, arg);
+                        kz.kaizercore.api.addon.ActionResult res = plugin.addons().invokeAction(
+                                p, menu != null ? menu.id : "", elId, kind, resolvedArg, bedrock);
+                        if (res == kz.kaizercore.api.addon.ActionResult.CLOSE) after = After.CLOSE;
+                        else if (res == kz.kaizercore.api.addon.ActionResult.SWITCHED) after = After.OPENED_OTHER;
+                    } else if (!a.isEmpty()) {
+                        // A line without a known prefix is treated as a player command
                         String cmd = stripSlash(plugin.resolveText(p, a));
                         if (!cmd.isEmpty()) {
                             if (!bedrock && willClose) deferredPlayerCmds.add(cmd);
@@ -422,7 +493,7 @@ public final class Actions {
         if (parts == null) return econFail(p, "&cInvalid buy syntax (expected buy:<item>:<qty>:<price>).");
         // never round a bad amount into a free item / free money: -1 used to become 1 item for $0
         int qty = (int) Math.round(parseAmt(parts[1], 1));
-        double price = parseAmt(parts[2], 0);
+        double price = parseAmt(parts[2], -1);   // "{price}" that was never filled in is refused, not free
         if (qty < 1) return econFail(p, "&cChoose an amount of at least 1.");
         if (price < 0) return econFail(p, "&cInvalid price.");
         org.bukkit.inventory.ItemStack stack = Items.resolve(plugin, p, parts[0], false);
@@ -443,7 +514,7 @@ public final class Actions {
         if (parts == null) return econFail(p, "&cInvalid sell syntax (expected sell:<item>:<qty>:<price>).");
         // never round a bad amount into a free item / free money: -1 used to become 1 item for $0
         int qty = (int) Math.round(parseAmt(parts[1], 1));
-        double price = parseAmt(parts[2], 0);
+        double price = parseAmt(parts[2], -1);   // "{price}" that was never filled in is refused, not free
         if (qty < 1) return econFail(p, "&cChoose an amount of at least 1.");
         if (price < 0) return econFail(p, "&cInvalid price.");
         org.bukkit.inventory.ItemStack stack = Items.resolve(plugin, p, parts[0], false);
@@ -499,6 +570,31 @@ public final class Actions {
         }
         if (mode.startsWith("SELL")) return execSell(plugin, p, rest);
         return execBuy(plugin, p, rest);
+    }
+
+    /** playertime:day / noon / sunset / night / midnight / reset / <ticks> — the time only this player sees */
+    private static void setPlayerTime(Player p, String arg) {
+        String a = arg == null ? "" : arg.trim().toLowerCase(java.util.Locale.ROOT);
+        long ticks = switch (a) {
+            case "day", "morning" -> 1000L;
+            case "noon" -> 6000L;
+            case "sunset", "evening" -> 12500L;
+            case "night" -> 14000L;
+            case "midnight" -> 18000L;
+            default -> (long) parseAmt(a, -1);
+        };
+        if (ticks < 0) p.resetPlayerTime();
+        else p.setPlayerTime(ticks, false);
+    }
+
+    /** playerweather:clear / rain / reset — the weather only this player sees */
+    private static void setPlayerWeather(Player p, String arg) {
+        String a = arg == null ? "" : arg.trim().toLowerCase(java.util.Locale.ROOT);
+        switch (a) {
+            case "clear", "sun", "sunny" -> p.setPlayerWeather(org.bukkit.WeatherType.CLEAR);
+            case "rain", "storm", "downfall" -> p.setPlayerWeather(org.bukkit.WeatherType.DOWNFALL);
+            default -> p.resetPlayerWeather();
+        }
     }
 
     static String stripSlash(String s) {

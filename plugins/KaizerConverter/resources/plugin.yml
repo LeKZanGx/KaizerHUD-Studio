@@ -1,0 +1,31 @@
+name: KaizerConverter
+version: '${project.version}'
+main: kz.kaizerconverter.KaizerConverterPlugin
+api-version: '1.21'
+folia-supported: true
+authors: [KaizerMC]
+description: Zero-PC server-side pack converter and headless 2D/3D icon renderer for KaizerCore & Geyser
+softdepend:
+  - KaizerCore
+  - CraftEngine
+  - ItemsAdder
+  - Nexo
+  - Oraxen
+  - BetterModel
+  - ModelEngine
+  - BetterHud
+  - LuxDialogues
+  - MMOItems
+  - Geyser-Spigot
+
+commands:
+  kconvert:
+    description: Auto-detect and convert installed server packs/plugins for Bedrock & KaizerCore
+    usage: /kconvert [auto|confirm|j2b|dialogues|hud|icons|status|force|backups|restore|reload]
+    aliases: [kaizerconvert]
+    permission: kaizerconverter.admin
+
+permissions:
+  kaizerconverter.admin:
+    description: Run KaizerConverter scans, icon renders, and pack conversions
+    default: op

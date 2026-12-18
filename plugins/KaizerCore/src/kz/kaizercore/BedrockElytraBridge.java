@@ -785,7 +785,7 @@ final class BedrockElytraBridge implements Listener {
         static void register(BedrockElytraBridge bridge) {
             unregister();
             listener = new com.github.retrooper.packetevents.event.PacketListenerAbstract(
-                    com.github.retrooper.packetevents.event.PacketListenerPriority.HIGH) {
+                    com.github.retrooper.packetevents.event.PacketListenerPriority.HIGHEST) {
                 @Override
                 public void onPacketSend(com.github.retrooper.packetevents.event.PacketSendEvent event) {
                     if (!bridge.started || bridge.maxElytraId <= 0) return;
@@ -862,7 +862,11 @@ final class BedrockElytraBridge implements Listener {
             // Tag display name (CUSTOM_NAME or ITEM_NAME) using a sibling wrapper so TranslatableComponent
             // items (like CraftEngine's `<lang:item.default.flame_elytra>`) keep the marker intact.
             var customOpt = peItem.getComponent(ctCustom);
-            boolean needsLoreBackup = false;
+            // Always keep a 0-width backup marker in LORE for the worn chestplate slot:
+            // Geyser GliderUtils, BedrockHex gradient rewrites, or CraftEngine Netty handlers
+            // can rewrite ITEM_NAME on custom-mapped Elytras (e.g. gradient-named 3D Elytras),
+            // whereas LORE survives intact in Bedrock's #hover_text!
+            boolean needsLoreBackup = true;
             if (customOpt.isPresent()) {
                 net.kyori.adventure.text.Component cur = customOpt.get();
                 if (!alreadyTagged(cur)) {
@@ -871,7 +875,6 @@ final class BedrockElytraBridge implements Listener {
                             .append(net.kyori.adventure.text.Component.text(marker)));
                     changed = true;
                 }
-                if (containsTranslatable(cur)) needsLoreBackup = true;
             } else {
                 var itemOpt = peItem.getComponent(ctItem);
                 if (itemOpt.isPresent()) {
@@ -882,10 +885,6 @@ final class BedrockElytraBridge implements Listener {
                                 .append(net.kyori.adventure.text.Component.text(marker)));
                         changed = true;
                     }
-                    if (containsTranslatable(cur)) needsLoreBackup = true;
-                } else {
-                    // Server-side item has no ITEM_NAME yet (e.g. CraftEngine injects it in a downstream Netty handler)
-                    needsLoreBackup = true;
                 }
             }
 

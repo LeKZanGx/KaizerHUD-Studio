@@ -386,6 +386,8 @@
         pixelOnly: false,
         icon: null,           // { prefix, name, set, license, author, attribution, body, w, h }
         io: { size: 24, detail: 4, color: '#ffffff', look: 'pixel', outline: false, outlineColor: '#14161c', shadow: true, keepColors: false },
+        // UI presets (gs_presets.js)
+        ps: { look: 'pixel', cat: 'buttons', kind: 'button', color: 'green', custom: '#3c8527', state: 'normal', on: true, w: 80, h: 20, tone: 'full', alpha: 100, round: false, depth: 0, glyph: 'close', title: 16, body: 'dark', value: 60, shadow: true, pack: '', item: '' },
         hover: true
     };
 
@@ -442,6 +444,111 @@
         if (o.look !== 'pixel') h += field('Detail (smooth edges)', 'io.detail', o.detail || 4, 'select', { options: DETAILS });
         h += '<div class="gs-hint">Pixel icons look sharpest at their own size or 2×, 3× (24, 48, 72 px for the built-in sets).</div>';
         return h;
+    }
+
+    /* ───────────── UI presets tab ───────────── */
+
+    const P = () => GS.Presets;
+    const presetHasStates = (o) => { const K = P().KINDS[o.kind]; return !!(K && K.states); };
+
+    function presetsTabHtml() {
+        const o = state.ps, Pr = P();
+        let h = `<div class="gsa-searchbar">${seg('ps.cat', o.cat, Pr.CATS)}</div>`;
+        if (o.cat === 'imported') {
+            const packs = Pr.packs();
+            h += `<div class="gsa-imp">
+                <button class="ghost-btn" data-pimport="folder">Import folder…</button>
+                <button class="ghost-btn" data-pimport="files">Import PNG + JSON files…</button>
+                <input type="file" id="gsa-imp-folder" webkitdirectory directory multiple hidden>
+                <input type="file" id="gsa-imp-files" accept=".png,.json,image/png,application/json" multiple hidden>
+              </div>
+              <div class="gs-hint">PNG textures, each with an optional Bedrock .json of the same name (<code>nineslice_size</code>, <code>base_size</code>) — they stretch to any size like in game. They stay on this computer only. Check the textures' licence before you share a project or pack made with them.</div>`;
+            h += '<div class="gsa-packs">';
+            if (!packs.length) h += '<div class="gs-hint gsa-empty">Nothing imported yet.</div>';
+            packs.forEach(p => {
+                h += `<div class="gsa-pack"><div class="gsa-pack-head"><b>${esc(p.name)}</b><span>${esc(p.source || '')} · ${p.items.length} textures</span><button class="icon-btn small danger" data-pdel="${esc(p.id)}" title="Remove this pack from the studio"><svg><use href="#g-trash"/></svg></button></div>
+                      <div class="gsa-grid gsa-ptiles">${p.items.map(it => `<button class="gsa-tile gsa-ptile ${o.kind === 'imported' && o.pack === p.id && o.item === it.name ? 'active' : ''}" data-pimp="${esc(p.id)}|${esc(it.name)}" title="${esc(it.name)}${it.slice ? ' · 9-slice ' + it.slice.join(',') : ''}"><canvas width="64" height="40"></canvas><span>${esc(it.name)}</span></button>`).join('')}</div></div>`;
+            });
+            return h + '</div>';
+        }
+        const sw = Pr.COLORS.map(([id, name, hex]) => `<button class="gsa-swatch ${o.color === id ? 'active' : ''}" data-pcol="${id}" title="${name}" style="background:${hex}"></button>`).join('');
+        h += `<div class="gsa-swatches">${sw}<label class="gsa-swatch gsa-swatch-custom ${o.color === 'custom' ? 'active' : ''}" title="Your own colour"><input type="color" id="gsa-pcustom" value="${esc(o.custom)}"></label></div>`;
+        const inCat = Object.entries(Pr.KINDS).filter(([, K]) => K.cat === o.cat);
+        const anyStates = inCat.some(([, K]) => K.states), anyOnOff = inCat.some(([, K]) => K.onoff);
+        h += `<div class="gsa-row">${anyStates ? seg('ps.state', o.state, Pr.STATES) : ''}${anyOnOff ? seg('ps.on', o.on ? '1' : '0', [['1', 'On'], ['0', 'Off']]) : ''}</div>`;
+        const tiles = o.cat === 'icons'
+            ? Object.keys(Pr.GLYPHS).map(g => `<button class="gsa-tile gsa-ptile ${o.kind === 'icon' && o.glyph === g ? 'active' : ''}" data-pkind="icon" data-pglyph="${g}" title="${esc(Pr.GLYPH_LABELS[g] || g)}"><canvas width="64" height="40"></canvas><span>${esc(Pr.GLYPH_LABELS[g] || g)}</span></button>`)
+            : inCat.map(([id, K]) => `<button class="gsa-tile gsa-ptile ${o.kind === id ? 'active' : ''}" data-pkind="${id}" title="${esc(K.label)}"><canvas width="64" height="40"></canvas><span>${esc(K.label)}</span></button>`);
+        h += `<div class="gsa-grid gsa-ptiles">${tiles.join('')}</div>`;
+        h += '<div class="gsa-foot">Drawn by KaizerStudio in the style of the new Bedrock UI — free to use in your packs.</div>';
+        return h;
+    }
+
+    function presetOptionsHtml(ctx) {
+        const o = state.ps, Pr = P();
+        if (o.kind === 'imported') {
+            const f = Pr.findItem(o.pack, o.item);
+            let h = f && f.item ? `<div class="gsa-iconinfo"><b>${esc(f.item.name)}</b><br><span>${esc(f.pack.name)} · ${f.item.w} × ${f.item.h}${f.item.slice ? ` · 9-slice ${f.item.slice.join(', ')}` : ' · stretched (no 9-slice)'}</span></div>` : '<div class="gs-hint">Pick a texture on the left.</div>';
+            h += `<div class="gs-grid2">${field('Width', 'ps.w', o.w, 'number', { min: 1, max: 960 })}${field('Height', 'ps.h', o.h, 'number', { min: 1, max: 960 })}</div>`;
+            if (f && f.item) h += `<div class="gsa-sizes"><button class="ghost-btn small" data-psize="${f.item.w}x${f.item.h}">Original ${f.item.w}×${f.item.h}</button></div>`;
+            return h;
+        }
+        const K = Pr.KINDS[o.kind] || Pr.KINDS.button;
+        let h = `<div class="gsa-iconinfo"><b>${esc(K.label)}</b><br><span>${esc(Pr.labelOf(o))}</span></div>`;
+        h += `<div class="gsa-sizes">${Pr.sizesFor(o.kind).map(([v, l]) => `<button class="ghost-btn small ${`${o.w}x${o.h}` === v ? 'active' : ''}" data-psize="${v}" title="${v.replace('x', ' × ')}">${l}</button>`).join('')}</div>`;
+        h += `<div class="gs-grid2">${field('Width', 'ps.w', o.w, 'number', { min: 2, max: 960 })}${field('Height', 'ps.h', o.h, 'number', { min: 1, max: 960 })}</div>`;
+        if (K.glyph) h += field('Symbol', 'ps.glyph', o.glyph, 'select', { options: Object.keys(Pr.GLYPHS).map(g => [g, Pr.GLYPH_LABELS[g] || g]) });
+        if (K.alpha) h += `<div class="gs-grid2">${field('Tint', 'ps.tone', o.tone, 'select', { options: [['full', 'Full colour'], ['dark', 'Dark'], ['soft', 'Soft (light)']] })}${field('Opacity %', 'ps.alpha', o.alpha, 'number', { min: 0, max: 100 })}</div>`;
+        if (K.title) h += `<div class="gs-grid2">${field('Title height', 'ps.title', o.title, 'number', { min: 8, max: 64 })}${field('Body', 'ps.body', o.body, 'select', { options: [['dark', 'Dark'], ['light', 'Light']] })}</div>`;
+        else if (o.kind === 'card') h += field('Body', 'ps.body', o.body, 'select', { options: [['dark', 'Dark'], ['light', 'Light']] });
+        if (K.value) h += field('Value %', 'ps.value', o.value, 'number', { min: 0, max: 100 });
+        if (['button', 'button_secondary', 'button_icon', 'button_close', 'dropdown'].includes(o.kind)) h += field('Lip depth (0 = auto)', 'ps.depth', o.depth, 'number', { min: 0, max: 6 });
+        const checks = [];
+        if (['button', 'button_secondary', 'button_icon', 'button_close', 'dropdown', 'panel', 'panel_flat'].includes(o.kind)) checks.push(field('Rounded corners', 'ps.round', o.round, 'checkbox'));
+        if (o.kind === 'icon') checks.push(field('Drop shadow', 'ps.shadow', o.shadow, 'checkbox'));
+        if (checks.length) h += `<div class="gsa-checks">${checks.join('')}</div>`;
+        if ((ctx.forButton === 'image' || ctx.forButton === 'offImage') && presetHasStates(o)) h += field('Also make the hover picture', 'hover', state.hover, 'checkbox');
+        return h;
+    }
+
+    /** what is kept on the element to draw it again (Edit…); imported ones also keep their pack for credits */
+    function presetGen() {
+        const opts = Object.assign({}, state.ps);
+        const gen = { kind: 'preset', opts };
+        if (opts.kind === 'imported') {
+            const f = P().findItem(opts.pack, opts.item);
+            if (f) gen.imported = { pack: f.pack.name, source: f.pack.source || '' };
+        }
+        return gen;
+    }
+
+    /** small previews in the tiles (drawn at the kind's own size, scaled to fit) */
+    function drawPresetTiles(root) {
+        const Pr = P();
+        $$('.gsa-ptile', root).forEach(b => {
+            const c = $('canvas', b), g = c.getContext('2d');
+            let o;
+            if (b.dataset.pimp) {
+                const [pack, item] = b.dataset.pimp.split('|');
+                const f = Pr.findItem(pack, item);
+                if (!f || !f.item) return;
+                const sl = f.item.slice;
+                const w = sl ? Math.max(f.item.w, 48) : f.item.w, h = sl ? Math.max(f.item.h, 24) : f.item.h;
+                o = { kind: 'imported', pack, item, w, h };
+            } else {
+                const K = Pr.KINDS[b.dataset.pkind];
+                o = Object.assign({}, state.ps, { kind: b.dataset.pkind, w: K.w, h: K.h });
+                if (b.dataset.pglyph) Object.assign(o, { glyph: b.dataset.pglyph, w: 16, h: 16, shadow: true });
+                if (K.cat === 'panels' && K.h > 30) { o.w = 60; o.h = 36; }
+            }
+            const B = Pr.renderBuf(o);
+            const k = Math.max(1, Math.floor(Math.min(60 / B.w, 36 / B.h))) || 1;
+            const fit = Math.min(1, 60 / B.w, 36 / B.h);
+            const dw = Math.max(1, Math.round(B.w * (k > 1 ? k : fit))), dh = Math.max(1, Math.round(B.h * (k > 1 ? k : fit)));
+            g.clearRect(0, 0, 64, 40);
+            g.imageSmoothingEnabled = false;
+            g.drawImage(B.canvas(), Math.floor((64 - dw) / 2), Math.floor((40 - dh) / 2), dw, dh);
+        });
     }
 
     function shapesTabHtml() {
@@ -535,12 +642,21 @@
         if (ctx.gen) {
             if (ctx.gen.kind === 'shape') { state.tab = 'shapes'; state.shape = ctx.gen.shape; Object.assign(state.so, ctx.gen.opts); }
             if (ctx.gen.kind === 'icon') { state.tab = 'icons'; state.icon = Object.assign({}, ctx.gen.icon); Object.assign(state.io, ctx.gen.opts); }
+            if (ctx.gen.kind === 'preset') {
+                state.tab = 'presets'; Object.assign(state.ps, ctx.gen.opts);
+                const K = P().KINDS[state.ps.kind];
+                state.ps.cat = state.ps.kind === 'imported' ? 'imported' : K ? K.cat : 'buttons';
+            }
         }
         if (ctx.size && state.tab === 'shapes') { state.so.w = ctx.size.w; state.so.h = ctx.size.h; }
+        if (ctx.size && state.tab === 'presets') { state.ps.w = ctx.size.w; state.ps.h = ctx.size.h; }
+        // a switch's "off" pictures are drawn in the off state
+        if (ctx.forButton) state.ps.on = !/^off/.test(ctx.forButton);
+        if (GS.Presets) { try { await GS.Presets.ready(); } catch (e) { /* imported textures are optional */ } }
         let current = null, hoverPic = null;
 
         const body = `<div class="gsa">
-            <div class="gsa-tabs">${seg('tab', state.tab, [['shapes', 'Shapes'], ['icons', 'Icons']])}</div>
+            <div class="gsa-tabs">${seg('tab', state.tab, [['shapes', 'Shapes'], ['icons', 'Icons']].concat(GS.Presets ? [['presets', 'UI Presets']] : []))}${ctx.onPicture ? '<button type="button" class="ghost-btn" data-btn="picture">My own picture…</button>' : ''}</div>
             <div class="gsa-main">
               <div class="gsa-left" id="gsa-left"></div>
               <div class="gsa-right">
@@ -548,7 +664,7 @@
                 <div class="gsa-opts" id="gsa-opts"></div>
               </div>
             </div></div>`;
-        const res = await GS.modal(ctx.gen ? 'Edit picture' : 'Shapes & Icons', body, [['cancel', 'Cancel'], ['ok', ctx.gen || ctx.forButton ? 'Apply' : 'Insert', 'primary']], {
+        const res = await GS.modal(ctx.gen || ctx.replace ? 'Edit picture' : 'Shapes, Icons & Presets', body, [['cancel', 'Cancel'], ['ok', ctx.gen || ctx.forButton || ctx.replace ? 'Apply' : 'Insert', 'primary']], {
             wide: true, cls: 'xwide gsa-window',
             onOpen: (root) => {
                 const left = $('#gsa-left', root), opts = $('#gsa-opts', root);
@@ -558,6 +674,10 @@
                         if (state.tab === 'shapes') {
                             current = renderShape(state.shape, state.so);
                             hoverPic = (ctx.forButton === 'image' && state.hover && state.so.look === 'pixel') ? renderShape(state.shape, Object.assign({}, state.so, { lighter: true })) : null;
+                        } else if (state.tab === 'presets') {
+                            const o = state.ps;
+                            current = (o.kind === 'imported' && !(o.pack && o.item)) ? null : P().render(o);
+                            hoverPic = ((ctx.forButton === 'image' || ctx.forButton === 'offImage') && state.hover && presetHasStates(o)) ? P().render(Object.assign({}, o, { state: 'hover' })) : null;
                         } else {
                             current = state.icon ? await renderIcon(state.icon, Object.assign({ native: state.icon.native }, state.io)) : null;
                             hoverPic = null;
@@ -589,10 +709,19 @@
                     });
                 };
                 const renderLeft = () => {
-                    left.innerHTML = state.tab === 'shapes' ? shapesTabHtml() : iconsTabHtml();
-                    if (state.tab === 'shapes') drawShapeTiles(); else fillIcons(root);
+                    left.innerHTML = state.tab === 'shapes' ? shapesTabHtml() : state.tab === 'presets' ? presetsTabHtml() : iconsTabHtml();
+                    if (state.tab === 'shapes') drawShapeTiles(); else if (state.tab === 'presets') drawPresetTiles(root); else fillIcons(root);
                 };
-                const renderOpts = () => { opts.innerHTML = state.tab === 'shapes' ? shapeOptionsHtml(ctx) : iconOptionsHtml(); };
+                const renderOpts = () => { opts.innerHTML = state.tab === 'shapes' ? shapeOptionsHtml(ctx) : state.tab === 'presets' ? presetOptionsHtml(ctx) : iconOptionsHtml(); };
+                const presetsChanged = () => { renderLeft(); renderOpts(); redraw(); };
+                const doImport = async (files, label) => {
+                    if (!files || !files.length) return;
+                    try {
+                        const r = await P().importFiles(files, label);
+                        GS.toast(r.added ? `Imported ${r.added} textures${r.skipped ? ` (${r.skipped} skipped: too big or not a picture)` : ''}` : 'No PNG textures found', r.added ? 'ok' : 'error');
+                    } catch (err) { GS.toast(err.message, 'error'); }
+                    presetsChanged();
+                };
                 const all = () => { $$('.gsa-tabs [data-v]', root).forEach(b => b.classList.toggle('active', b.dataset.v === state.tab)); renderLeft(); renderOpts(); redraw(); };
 
                 root.addEventListener('click', (ev) => {
@@ -602,9 +731,52 @@
                         if (key === 'tab') { state.tab = v; return all(); }
                         if (key === 'source') { state.source = v; state.icon = null; renderLeft(); renderOpts(); return redraw(); }
                         const [grp, k] = key.split('.');
+                        if (grp === 'ps') {
+                            if (k === 'on') state.ps.on = v === '1';
+                            else if (k === 'cat') {
+                                state.ps.cat = v;
+                                if (v === 'icons') { state.ps.kind = 'icon'; if (!ctx.size) { state.ps.w = 15; state.ps.h = 15; } }
+                                else if (v !== 'imported') {
+                                    const first = Object.entries(P().KINDS).find(([, K]) => K.cat === v);
+                                    if (first && (P().KINDS[state.ps.kind] || {}).cat !== v) { state.ps.kind = first[0]; if (!ctx.size) { state.ps.w = first[1].w; state.ps.h = first[1].h; } }
+                                }
+                            } else state.ps[k] = v;
+                            return presetsChanged();
+                        }
                         state[grp][k] = v;
                         renderOpts(); return redraw();
                     }
+                    const pk = ev.target.closest('[data-pkind]');
+                    if (pk) {
+                        const kind = pk.dataset.pkind, K = P().KINDS[kind];
+                        if (state.ps.kind !== kind && !ctx.size) { state.ps.w = K.w; state.ps.h = K.h; }
+                        if (kind === 'icon' && state.ps.kind !== 'icon' && !ctx.size) { state.ps.w = 15; state.ps.h = 15; }
+                        state.ps.kind = kind;
+                        if (pk.dataset.pglyph) state.ps.glyph = pk.dataset.pglyph;
+                        $$('.gsa-ptile', root).forEach(b => b.classList.toggle('active', b === pk));
+                        renderOpts(); return redraw();
+                    }
+                    const pc = ev.target.closest('[data-pcol]');
+                    if (pc) { state.ps.color = pc.dataset.pcol; return presetsChanged(); }
+                    const psz = ev.target.closest('[data-psize]');
+                    if (psz) { const [w, h] = psz.dataset.psize.split('x').map(Number); state.ps.w = w; state.ps.h = h; renderOpts(); return redraw(); }
+                    const pim = ev.target.closest('[data-pimp]');
+                    if (pim) {
+                        const [pack, item] = pim.dataset.pimp.split('|');
+                        const f = P().findItem(pack, item);
+                        Object.assign(state.ps, { kind: 'imported', pack, item });
+                        if (f && f.item && !ctx.size) { state.ps.w = f.item.slice ? Math.max(f.item.w, 64) : f.item.w; state.ps.h = f.item.slice ? Math.max(f.item.h, 20) : f.item.h; }
+                        $$('.gsa-ptile', root).forEach(b => b.classList.toggle('active', b === pim));
+                        renderOpts(); return redraw();
+                    }
+                    const pdel = ev.target.closest('[data-pdel]');
+                    if (pdel) {
+                        P().removePack(pdel.dataset.pdel);
+                        if (state.ps.pack === pdel.dataset.pdel) { state.ps.pack = ''; state.ps.item = ''; }
+                        return presetsChanged();
+                    }
+                    const pimp = ev.target.closest('[data-pimport]');
+                    if (pimp) { const inp = $(pimp.dataset.pimport === 'folder' ? '#gsa-imp-folder' : '#gsa-imp-files', root); if (inp) inp.click(); return; }
                     const sh = ev.target.closest('[data-shape]');
                     if (sh) {
                         state.shape = sh.dataset.shape;
@@ -618,6 +790,11 @@
                 root.addEventListener('input', (ev) => {
                     const t = ev.target;
                     if (t.id === 'gsa-q') { state.query = t.value; fillIcons(root); return; }
+                    if (t.id === 'gsa-pcustom') {
+                        state.ps.custom = t.value; state.ps.color = 'custom';
+                        $$('.gsa-swatch', root).forEach(b => b.classList.toggle('active', b.classList.contains('gsa-swatch-custom')));
+                        drawPresetTiles(root); return redraw();
+                    }
                     if (t.dataset.o && (t.type === 'number' || t.type === 'color')) {
                         const [grp, k] = t.dataset.o.split('.');
                         state[grp][k] = t.type === 'number' ? Number(t.value) : t.value;
@@ -628,6 +805,8 @@
                     const t = ev.target;
                     if (t.id === 'gsa-lic') { state.licence = t.value; return fillIcons(root); }
                     if (t.id === 'gsa-pix') { state.pixelOnly = t.checked; return fillIcons(root); }
+                    if (t.id === 'gsa-imp-folder' || t.id === 'gsa-imp-files') return doImport(t.files);
+                    if (t.id === 'gsa-pcustom') return;
                     if (!t.dataset.o) return;
                     if (t.dataset.o === 'hover') { state.hover = t.checked; return redraw(); }
                     // numbers / colours were already taken on 'input'; re-building the panel here would
@@ -635,16 +814,20 @@
                     if (t.type === 'number' || t.type === 'color') return;
                     const [grp, k] = t.dataset.o.split('.');
                     state[grp][k] = t.type === 'checkbox' ? t.checked : t.value;
+                    if (grp === 'ps') return presetsChanged();
                     renderOpts(); redraw();
                 });
                 all();
             }
         });
+        if (res && res.button === 'picture') { if (ctx.onPicture) ctx.onPicture(); return; }
         if (!res || res.button !== 'ok' || !current) return;
         const gen = state.tab === 'shapes'
             ? { kind: 'shape', shape: state.shape, opts: Object.assign({}, state.so) }
-            : { kind: 'icon', icon: Object.assign({}, state.icon), opts: Object.assign({}, state.io) };
-        const label = state.tab === 'shapes' ? `${SHAPES[state.shape].label}` : `${state.icon.name}`;
+            : state.tab === 'presets'
+                ? presetGen()
+                : { kind: 'icon', icon: Object.assign({}, state.icon), opts: Object.assign({}, state.io) };
+        const label = state.tab === 'shapes' ? `${SHAPES[state.shape].label}` : state.tab === 'presets' ? P().labelOf(state.ps) : `${state.icon.name}`;
         current.name = `${M().slug(label, 'pic')}.png`;
         if (hoverPic) hoverPic.name = `${M().slug(label, 'pic')}_hover.png`;
         if (ctx.onApply) ctx.onApply(current, gen, hoverPic);
@@ -652,15 +835,21 @@
 
     /** Credits for icons whose licence asks for one (README of the export) */
     function credits(project) {
-        const seen = new Map();
+        const seen = new Map(), imported = new Map();
         (project.menus || []).forEach(m => (m.elements || []).forEach(e => {
             const g = e.gen;
+            if (g && g.kind === 'preset' && g.imported) {
+                const key = `${g.imported.source}/${g.imported.pack}`;
+                if (!imported.has(key)) imported.set(key, { src: g.imported, items: new Set() });
+                imported.get(key).items.add(g.opts && g.opts.item);
+            }
             if (!g || g.kind !== 'icon' || !g.icon || !g.icon.attribution) return;
             const key = g.icon.prefix;
             if (!seen.has(key)) seen.set(key, { set: g.icon.setName || key, author: (g.icon.author || {}).name || '', license: (g.icon.license || {}).title || '', url: (g.icon.license || {}).url || '', icons: new Set() });
             seen.get(key).icons.add(g.icon.name);
         }));
-        return [...seen.values()].map(c => `- ${c.set}${c.author ? ` by ${c.author}` : ''} — ${c.license}${c.url ? ` (${c.url})` : ''}: ${[...c.icons].join(', ')}`);
+        return [...seen.values()].map(c => `- ${c.set}${c.author ? ` by ${c.author}` : ''} — ${c.license}${c.url ? ` (${c.url})` : ''}: ${[...c.icons].join(', ')}`)
+            .concat([...imported.values()].map(c => `- Imported textures "${c.src.pack}"${c.src.source ? ` from ${c.src.source}` : ''} (licence: see their source): ${[...c.items].filter(Boolean).join(', ')}`));
     }
 
     GS.Assets = { SHAPES, renderShape, renderIcon, rampFrom, ramps, open, credits, offlineIcon };

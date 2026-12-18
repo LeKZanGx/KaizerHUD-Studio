@@ -100,6 +100,16 @@ pub fn discover_all(vfs: &mut PackVfs) -> DiscoveryOutput {
     }
 }
 
+/// Only the items the plugin configs declare (ItemsAdder / Nexo / Oraxen / CraftEngine), with their model,
+/// plus the sprite aliases needed to resolve it. Used by GUI Studio's plugin packs.
+pub fn discover_plugin_items(vfs: &PackVfs) -> (Vec<DiscoveredItem>, HashMap<String, String>) {
+    let mut ecosystems = BTreeSet::new();
+    let aliases = build_sprite_aliases(vfs, &mut ecosystems);
+    let mut items = Vec::new();
+    discover_plugin_yamls(vfs, &mut items, &mut BTreeMap::new(), &mut ecosystems, &mut Vec::new());
+    (items, aliases)
+}
+
 /* ───────────────────────── 1. Atlas Sprite Remapping ───────────────────────── */
 
 fn build_sprite_aliases(vfs: &PackVfs, ecosystems: &mut BTreeSet<String>) -> HashMap<String, String> {
@@ -407,6 +417,13 @@ fn discover_modern_items(
             continue;
         };
         let item_id = rel.strip_suffix(".json").unwrap_or(&rel).to_string();
+        // ItemsAdder internal player-skin emote / humanoid-equipment helper items are not real items.
+        if ns == "_iainternal" {
+            let low_id = item_id.to_ascii_lowercase();
+            if low_id.starts_with("player_model") || low_id.starts_with("humanoid_equipment") {
+                continue;
+            }
+        }
         let Ok(raw) = std::str::from_utf8(bytes) else {
             continue;
         };
@@ -435,7 +452,10 @@ fn discover_modern_items(
         let is_vanilla_ns = ns == "minecraft";
         let full_model_id = format!("{}:{}", ns, item_id);
         let base_item = if is_vanilla_ns {
-            full_model_id.clone()
+            match normalize_vanilla_item_stem(&item_id) {
+                Some(norm) => format!("minecraft:{}", norm),
+                None => continue,
+            }
         } else if ns == "modelengine" || ns == "bettermodel" {
             // ModelEngine 4 (1.21.4+) & BetterModel ALWAYS send `ITEM_DISPLAY` bones on `minecraft:bone`
             // with `minecraft:item_model = "modelengine:..."` (even when legacy `leather_horse_armor.json`
@@ -556,6 +576,7 @@ fn walk_item_model_tree(
                 inline_textures: BTreeMap::new(),
                 inline_parent: None,
                 is_chest_glider: matches!(kind, ItemKind::Elytra),
+                gui_model_ref: None,
             });
         }
         "range_dispatch" => {
@@ -696,6 +717,11 @@ fn walk_item_model_tree(
                     }
                 }
                 let fallback_non_empty = node.get("fallback").filter(|m| !is_empty_node(m));
+                // Dedicated 2D inventory icon (`when: "gui"`) used when it differs from the in-hand model.
+                let gui_ref = picked_gui
+                    .and_then(primary_model_ref)
+                    .filter(|r| !is_vanilla_fallback_model(vfs, base_item, r));
+                let start_len = out.len();
                 if let Some(child) = picked_hand
                     .or(fallback_non_empty)
                     .or(picked_gui)
@@ -715,6 +741,13 @@ fn walk_item_model_tree(
                         diagnostics,
                         synthesized_models,
                     );
+                }
+                if let Some(g) = gui_ref {
+                    for it in out[start_len..].iter_mut() {
+                        if it.gui_model_ref.is_none() && it.model_ref != g {
+                            it.gui_model_ref = Some(g.clone());
+                        }
+                    }
                 }
                 return;
             }
@@ -986,6 +1019,41 @@ fn walk_item_model_tree(
                 message: format!("Skipped unsupported 1.21.4+ item model node type `{}`", other),
             });
         }
+    }
+}
+
+/// First concrete model reference of a 1.21.4+ item model node (`model`, `special.base`, then the
+/// first branch of `condition` / `select` / `range_dispatch` / `composite`), normalized to `ns:path`.
+fn primary_model_ref(node: &Value) -> Option<String> {
+    let raw_ty = node.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    let ty = raw_ty.strip_prefix("minecraft:").unwrap_or(raw_ty);
+    match ty {
+        "model" => node.get("model").and_then(|v| v.as_str()).map(normalize_ref),
+        "special" => node.get("base").and_then(|v| v.as_str()).map(normalize_ref),
+        "condition" => node
+            .get("on_false")
+            .and_then(primary_model_ref)
+            .or_else(|| node.get("on_true").and_then(primary_model_ref)),
+        "select" => node
+            .get("cases")
+            .and_then(|v| v.as_array())
+            .and_then(|a| a.first())
+            .and_then(|c| c.get("model"))
+            .and_then(primary_model_ref)
+            .or_else(|| node.get("fallback").and_then(primary_model_ref)),
+        "range_dispatch" => node
+            .get("entries")
+            .and_then(|v| v.as_array())
+            .and_then(|a| a.first())
+            .and_then(|e| e.get("model"))
+            .and_then(primary_model_ref)
+            .or_else(|| node.get("fallback").and_then(primary_model_ref)),
+        "composite" => node
+            .get("models")
+            .and_then(|v| v.as_array())
+            .and_then(|a| a.first())
+            .and_then(primary_model_ref),
+        _ => None,
     }
 }
 
@@ -1299,8 +1367,17 @@ fn discover_legacy_overrides(
             continue;
         }
 
+        let norm_stem = if ns == "minecraft" {
+            match normalize_vanilla_item_stem(item_stem) {
+                Some(s) => s,
+                None => continue,
+            }
+        } else {
+            item_stem.to_string()
+        };
+
         ecosystems.insert("Vanilla Legacy CMD".into());
-        let base_item = format!("{}:{}", ns, item_stem);
+        let base_item = format!("{}:{}", ns, norm_stem);
         let max_dmg = vanilla_max_damage(&base_item);
         let kind = infer_item_kind(&base_item);
 
@@ -1388,6 +1465,7 @@ fn discover_legacy_overrides(
                 inline_textures: BTreeMap::new(),
                 inline_parent: None,
                 is_chest_glider: matches!(kind, ItemKind::Elytra),
+                gui_model_ref: None,
             });
         }
     }
@@ -1648,6 +1726,7 @@ fn discover_plugin_yamls(
                 inline_textures,
                 inline_parent: parent_model.map(|p| normalize_ref(&p)),
                 is_chest_glider,
+                gui_model_ref: None,
             });
         }
         let _ = found_nexo_or_oraxen;
@@ -2106,6 +2185,7 @@ fn parse_itemsadder_map(
             inline_textures,
             inline_parent: Some("minecraft:item/generated".into()),
             is_chest_glider: matches!(kind, ItemKind::Elytra),
+            gui_model_ref: None,
         });
     }
 }
@@ -2321,6 +2401,7 @@ fn parse_craftengine_map(
             inline_textures,
             inline_parent,
             is_chest_glider,
+            gui_model_ref: None,
         });
     }
 }
@@ -2818,5 +2899,62 @@ fn parse_tints_default_rgb(tints: Option<&Value>) -> Option<[u8; 3]> {
         None
     } else {
         Some(rgb)
+    }
+}
+
+/// Maps vanilla sub-model stems (e.g. `spyglass_in_hand`, `shield_blocking`) back to the real Java
+/// item stem, or returns `None` for non-item parent templates / stage helpers.
+fn normalize_vanilla_item_stem(stem: &str) -> Option<String> {
+    if stem.is_empty() {
+        return None;
+    }
+    let lo = stem.to_ascii_lowercase();
+    if lo == "generated"
+        || lo == "handheld"
+        || lo == "handheld_rod"
+        || lo == "handheld_mace"
+        || lo.starts_with("template_")
+        || lo.starts_with("destroy_stage")
+        || lo.ends_with("_open_back")
+        || lo.ends_with("_open_front")
+    {
+        return None;
+    }
+    let mapped = match lo.as_str() {
+        "spyglass_in_hand" => "spyglass",
+        "trident_in_hand" | "trident_throwing" => "trident",
+        "shield_blocking" => "shield",
+        "fishing_rod_cast" => "fishing_rod",
+        "broken_elytra" => "elytra",
+        "tooting_goat_horn" => "goat_horn",
+        _ if lo.starts_with("bow_pulling_") => "bow",
+        _ if lo.starts_with("crossbow_pulling_")
+            || lo == "crossbow_arrow"
+            || lo == "crossbow_firework"
+            || lo == "crossbow_standby" =>
+        {
+            "crossbow"
+        }
+        _ if lo.starts_with("brush_brushing_") => "brush",
+        _ if lo.ends_with("_in_hand") && lo.len() > "_in_hand".len() => {
+            &lo[..lo.len() - "_in_hand".len()]
+        }
+        _ => lo.as_str(),
+    };
+    Some(mapped.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_vanilla_item_stem;
+
+    #[test]
+    fn normalizes_vanilla_submodel_stems() {
+        assert_eq!(normalize_vanilla_item_stem("spyglass_in_hand").as_deref(), Some("spyglass"));
+        assert_eq!(normalize_vanilla_item_stem("trident_throwing").as_deref(), Some("trident"));
+        assert_eq!(normalize_vanilla_item_stem("shield_blocking").as_deref(), Some("shield"));
+        assert_eq!(normalize_vanilla_item_stem("bow_pulling_1").as_deref(), Some("bow"));
+        assert_eq!(normalize_vanilla_item_stem("destroy_stage_4"), None);
+        assert_eq!(normalize_vanilla_item_stem("handheld"), None);
     }
 }

@@ -492,6 +492,7 @@ pub struct CompiledNativeModel {
     pub bedrock_entries: IndexMap<String, Vec<u8>>,
 }
 
+#[derive(Clone)]
 struct AtlasTexRect {
     ox: f64,
     oy: f64,
@@ -804,7 +805,7 @@ fn convert_data_point(dp: &Value, channel: &str, invert_anim_axes: bool) -> Valu
 
 /// Compile a Blockbench `.bbmodel` blueprint into a complete native Bedrock custom entity
 /// (`kaizer_meg:<model_id>`) with 1 stitched atlas texture, full hierarchical geometry,
-/// all bone animations, 24-bit bitmask animation controllers, bone visibility bitmasks,
+/// all bone animations, 19-bit bitmask animation controllers, bone visibility bitmasks,
 /// and `overlay_color` hurt/tint support on `minecraft:client_entity`.
 pub fn compile_native_bbmodel_bytes(
     raw_bytes: &[u8],
@@ -839,10 +840,36 @@ pub fn compile_native_bbmodel_bytes(
         .unwrap_or(16.0)
         .max(1.0);
 
-    // 1. Decode all embedded textures & stitch into a single compact atlas (1 draw call!)
-    let mut decoded_tex: Vec<(RgbaImage, f64, f64)> = Vec::new();
+    // Pre-scan visible cubes to find which texture indices are actually referenced
+    let mut used_tex_indices: HashSet<usize> = HashSet::new();
+    if let Some(elements) = doc.get("elements").and_then(|v| v.as_array()) {
+        for el in elements {
+            let visible = el.get("visibility").and_then(|v| v.as_bool()).unwrap_or(true);
+            if !visible {
+                continue;
+            }
+            let el_type = el.get("type").and_then(|v| v.as_str()).unwrap_or("cube");
+            if !el_type.eq_ignore_ascii_case("cube") {
+                continue;
+            }
+            if let Some(faces) = el.get("faces").and_then(|v| v.as_object()) {
+                for (_, face_val) in faces {
+                    if let Some(idx) = face_val.get("texture").and_then(|v| v.as_u64()) {
+                        used_tex_indices.insert(idx as usize);
+                    }
+                }
+            }
+        }
+    }
+
+    // 1. Decode only referenced embedded textures & stitch into a compact height-sorted align4 atlas
+    let mut decoded_tex: Vec<Option<(RgbaImage, f64, f64)>> = Vec::new();
     if let Some(textures) = doc.get("textures").and_then(|v| v.as_array()) {
-        for tex in textures {
+        for (idx, tex) in textures.iter().enumerate() {
+            if !used_tex_indices.is_empty() && !used_tex_indices.contains(&idx) {
+                decoded_tex.push(None);
+                continue;
+            }
             let uv_w = tex
                 .get("uv_width")
                 .or_else(|| tex.get("width"))
@@ -861,10 +888,12 @@ pub fn compile_native_bbmodel_bytes(
                 if let Ok(png_bytes) = base64::engine::general_purpose::STANDARD.decode(b64.trim()) {
                     if let Ok(dyn_img) = image::load_from_memory(&png_bytes) {
                         let (aw, ah) = dyn_img.dimensions();
-                        // Animated vertical strip (e.g. 32x512 with uv_h=32): crop frame 0 so eyes never stretch
-                        let crop_h = uv_h.round() as u32;
-                        let rgba = if crop_h > 0 && ah > crop_h && (ah % crop_h == 0) {
-                            dyn_img.crop_imm(0, 0, aw, crop_h).to_rgba8()
+                        // True animated vertical strip (e.g. 32x512 with uv=32x32): strictly taller than wide
+                        // and an exact integer multiple of the aspect-scaled single-frame height.
+                        // Never crop square skins (e.g. 64x64 with res=64x32) or HD textures (e.g. 512x512 with uv=64x64).
+                        let frame_h = ((aw as f64) * (uv_h / uv_w)).round() as u32;
+                        let rgba = if ah > aw && frame_h > 0 && ah > frame_h && (ah % frame_h == 0) {
+                            dyn_img.crop_imm(0, 0, aw, frame_h).to_rgba8()
                         } else {
                             dyn_img.to_rgba8()
                         };
@@ -873,7 +902,7 @@ pub fn compile_native_bbmodel_bytes(
                 }
             }
             let img = img_opt.unwrap_or_else(|| RgbaImage::from_pixel(16, 16, image::Rgba([255, 255, 255, 255])));
-            decoded_tex.push((img, uv_w, uv_h));
+            decoded_tex.push(Some((img, uv_w, uv_h)));
         }
     }
 
@@ -1070,6 +1099,8 @@ pub fn compile_native_bbmodel_bytes(
         geo_bones.insert(0, Value::Object(root_obj));
         bone_order.insert(0, rname);
     }
+
+    mitigate_bbmodel_z_fighting(&mut geo_bones);
 
     // Compute generous visible bounds in blocks (16 px = 1 block) so bosses never frustum-cull
     let (vb_w, vb_h, vb_oy) = if bbox_min[0].is_finite() {
@@ -1305,11 +1336,12 @@ pub fn compile_native_bbmodel_bytes(
         );
     }
 
-    // 5. Animation Controllers (1 per animation, 24-bit bitmask in `kaizer:a0..`)
+    // 5. Animation Controllers (1 per animation, 19-bit bitmask in `kaizer:a0..`, <1M for Geyser)
+    const BITMASK_BITS: usize = 19;
     let mut anim_controllers = Map::new();
     for (idx, aid) in anim_ids.iter().enumerate() {
-        let word = idx / 24;
-        let bit = 1u32 << (idx % 24);
+        let word = idx / BITMASK_BITS;
+        let bit = 1u32 << (idx % BITMASK_BITS);
         let q = format!("math.mod(math.floor(q.property('kaizer:a{}') / {}), 2)", word, bit);
         anim_controllers.insert(
             format!("controller.animation.kaizer_meg.{}.{}", model_id, aid),
@@ -1331,8 +1363,8 @@ pub fn compile_native_bbmodel_bytes(
     }
 
     // 6. Render Controller (`part_visibility` bitmask `kaizer:b0..` + `overlay_color` via `kaizer:tint`)
-    let anim_words = (anim_ids.len() + 23) / 24;
-    let bone_words = (bone_order.len() + 23) / 24;
+    let anim_words = (anim_ids.len() + BITMASK_BITS - 1) / BITMASK_BITS;
+    let bone_words = (bone_order.len() + BITMASK_BITS - 1) / BITMASK_BITS;
     let use_part_vis = (anim_words + bone_words + 1) <= 32 && !bone_order.is_empty();
     let rc_id = format!("controller.render.kaizer_meg.{}", model_id);
     let mut rc_body = Map::new();
@@ -1342,8 +1374,8 @@ pub fn compile_native_bbmodel_bytes(
     if use_part_vis {
         let mut pvis: Vec<Value> = Vec::with_capacity(bone_order.len());
         for (idx, bname) in bone_order.iter().enumerate() {
-            let word = idx / 24;
-            let bit = 1u32 << (idx % 24);
+            let word = idx / BITMASK_BITS;
+            let bit = 1u32 << (idx % BITMASK_BITS);
             let mut m = Map::new();
             m.insert(
                 bname.clone(),
@@ -1463,16 +1495,33 @@ pub fn compile_native_bbmodel_bytes(
     })
 }
 
-fn stitch_model_atlas(decoded: &[(RgbaImage, f64, f64)]) -> (RgbaImage, Vec<AtlasTexRect>) {
-    if decoded.is_empty() {
+fn stitch_model_atlas(decoded: &[Option<(RgbaImage, f64, f64)>]) -> (RgbaImage, Vec<AtlasTexRect>) {
+    let mut rects = vec![
+        AtlasTexRect {
+            ox: 0.0,
+            oy: 0.0,
+            tw: 1.0,
+            th: 1.0,
+            uv_w: 16.0,
+            uv_h: 16.0,
+        };
+        decoded.len()
+    ];
+    let mut active: Vec<usize> = decoded
+        .iter()
+        .enumerate()
+        .filter_map(|(i, o)| o.as_ref().map(|_| i))
+        .collect();
+    if active.is_empty() {
         return (
             RgbaImage::from_pixel(16, 16, image::Rgba([255, 255, 255, 255])),
-            Vec::new(),
+            rects,
         );
     }
-    if decoded.len() == 1 {
-        let (ref img, uv_w, uv_h) = decoded[0];
-        let rect = AtlasTexRect {
+    if active.len() == 1 {
+        let idx = active[0];
+        let (ref img, uv_w, uv_h) = *decoded[idx].as_ref().unwrap();
+        rects[idx] = AtlasTexRect {
             ox: 0.0,
             oy: 0.0,
             tw: img.width() as f64,
@@ -1480,21 +1529,41 @@ fn stitch_model_atlas(decoded: &[(RgbaImage, f64, f64)]) -> (RgbaImage, Vec<Atla
             uv_w,
             uv_h,
         };
-        return (img.clone(), vec![rect]);
+        return (img.clone(), rects);
     }
 
-    // Shelf-pack multiple textures into one atlas with exact pixel alignment
-    let max_single_w = decoded.iter().map(|(i, _, _)| i.width()).max().unwrap_or(64);
-    let total_area: u64 = decoded.iter().map(|(i, _, _)| i.width() as u64 * i.height() as u64).sum();
-    let target_w = ((total_area as f64).sqrt().ceil() as u32).max(max_single_w);
+    // Height-sorted shelf packing (tallest first) with align4 tight bounds
+    active.sort_by(|&a, &b| {
+        let (ref ia, _, _) = *decoded[a].as_ref().unwrap();
+        let (ref ib, _, _) = *decoded[b].as_ref().unwrap();
+        ib.height()
+            .cmp(&ia.height())
+            .then_with(|| ib.width().cmp(&ia.width()))
+            .then_with(|| a.cmp(&b))
+    });
 
-    let mut placements: Vec<(u32, u32)> = Vec::with_capacity(decoded.len());
+    let max_single_w = active
+        .iter()
+        .map(|&i| decoded[i].as_ref().unwrap().0.width())
+        .max()
+        .unwrap_or(16);
+    let total_area: u64 = active
+        .iter()
+        .map(|&i| {
+            let (ref img, _, _) = *decoded[i].as_ref().unwrap();
+            img.width() as u64 * img.height() as u64
+        })
+        .sum();
+    let target_w = ((total_area as f64 * 1.1).sqrt().ceil() as u32).max(max_single_w);
+
+    let mut placements: Vec<(u32, u32)> = Vec::with_capacity(active.len());
     let mut cur_x = 0u32;
     let mut cur_y = 0u32;
     let mut row_h = 0u32;
-    let mut atlas_w = 0u32;
+    let mut used_w = 0u32;
 
-    for (img, _, _) in decoded {
+    for &idx in &active {
+        let (ref img, _, _) = *decoded[idx].as_ref().unwrap();
         let (w, h) = img.dimensions();
         if cur_x > 0 && cur_x + w > target_w {
             cur_y += row_h;
@@ -1503,28 +1572,29 @@ fn stitch_model_atlas(decoded: &[(RgbaImage, f64, f64)]) -> (RgbaImage, Vec<Atla
         }
         placements.push((cur_x, cur_y));
         cur_x += w;
-        if cur_x > atlas_w {
-            atlas_w = cur_x;
+        if cur_x > used_w {
+            used_w = cur_x;
         }
         if h > row_h {
             row_h = h;
         }
     }
-    let atlas_h = (cur_y + row_h).max(1);
-    let atlas_w = atlas_w.max(1);
+    let align4 = |v: u32| -> u32 { ((v + 3) & !3).max(4) };
+    let atlas_w = align4(used_w);
+    let atlas_h = align4(cur_y + row_h);
 
     let mut canvas = RgbaImage::from_pixel(atlas_w, atlas_h, image::Rgba([0, 0, 0, 0]));
-    let mut rects = Vec::with_capacity(decoded.len());
-    for ((img, uv_w, uv_h), (px, py)) in decoded.iter().zip(placements.iter()) {
+    for (&orig_idx, (px, py)) in active.iter().zip(placements.iter()) {
+        let (ref img, uv_w, uv_h) = *decoded[orig_idx].as_ref().unwrap();
         image::imageops::replace(&mut canvas, img, *px as i64, *py as i64);
-        rects.push(AtlasTexRect {
+        rects[orig_idx] = AtlasTexRect {
             ox: *px as f64,
             oy: *py as f64,
             tw: img.width() as f64,
             th: img.height() as f64,
-            uv_w: *uv_w,
-            uv_h: *uv_h,
-        });
+            uv_w,
+            uv_h,
+        };
     }
     (canvas, rects)
 }
@@ -1714,6 +1784,229 @@ fn sanitize_animation_name(raw: &str, used: &mut HashSet<String>, idx: usize) ->
     format!("{}alt", clean)
 }
 
+const ZF_BB_PLANE_EPS: f64 = 0.02;
+const ZF_BB_COPLANAR_TOL: f64 = 0.015;
+const ZF_BB_OVERLAP_MIN: f64 = 0.01;
+const ZF_BB_BIAS: f64 = 0.02;
+const ZF_BB_NEG_FACES: [&str; 3] = ["east", "down", "north"];
+const ZF_BB_POS_FACES: [&str; 3] = ["west", "up", "south"];
+
+fn bb_read_vec3(obj: &Value, key: &str) -> [f64; 3] {
+    let Some(arr) = obj.get(key).and_then(|v| v.as_array()) else {
+        return [0.0, 0.0, 0.0];
+    };
+    if arr.len() < 3 {
+        return [0.0, 0.0, 0.0];
+    }
+    [
+        arr[0].as_f64().unwrap_or(0.0),
+        arr[1].as_f64().unwrap_or(0.0),
+        arr[2].as_f64().unwrap_or(0.0),
+    ]
+}
+
+fn bb_has_face(cube: &Value, face_name: &str) -> bool {
+    match cube.get("uv") {
+        Some(Value::Object(m)) => m.contains_key(face_name),
+        Some(Value::Array(_)) => true,
+        _ => false,
+    }
+}
+
+fn bb_quantized_cube_rot_key(cube: &Value) -> String {
+    let r = bb_read_vec3(cube, "rotation");
+    if r[0].abs() <= 1e-4 && r[1].abs() <= 1e-4 && r[2].abs() <= 1e-4 {
+        return "0".to_string();
+    }
+    let p = bb_read_vec3(cube, "pivot");
+    format!("{:.2},{:.2},{:.2}@{:.2},{:.2},{:.2}", r[0], r[1], r[2], p[0], p[1], p[2])
+}
+
+fn is_zero_rest_rot_chain(
+    bone_name: &str,
+    bone_meta: &HashMap<String, (bool, Option<String>)>,
+    cache: &mut HashMap<String, bool>,
+    visiting: &mut HashSet<String>,
+) -> bool {
+    if bone_name.is_empty() {
+        return true;
+    }
+    if let Some(&v) = cache.get(bone_name) {
+        return v;
+    }
+    if !visiting.insert(bone_name.to_string()) {
+        return true;
+    }
+    let res = if let Some((zero_rot, parent)) = bone_meta.get(bone_name) {
+        if !*zero_rot {
+            false
+        } else if let Some(p) = parent {
+            is_zero_rest_rot_chain(p, bone_meta, cache, visiting)
+        } else {
+            true
+        }
+    } else {
+        true
+    };
+    cache.insert(bone_name.to_string(), res);
+    res
+}
+
+fn mitigate_bbmodel_z_fighting(bones: &mut [Value]) {
+    if bones.is_empty() {
+        return;
+    }
+    let mut bone_meta: HashMap<String, (bool, Option<String>)> = HashMap::new();
+    for b in bones.iter() {
+        let Some(name) = b.get("name").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let r = bb_read_vec3(b, "rotation");
+        let zero_rot = r[0].abs() <= 1e-4 && r[1].abs() <= 1e-4 && r[2].abs() <= 1e-4;
+        let parent = b.get("parent").and_then(|v| v.as_str()).map(|s| s.to_string());
+        bone_meta.insert(name.to_string(), (zero_rot, parent));
+    }
+    let mut zero_chain_cache: HashMap<String, bool> = HashMap::new();
+
+    let mut coords: Vec<(usize, usize, String)> = Vec::new();
+    for (bone_idx, b) in bones.iter_mut().enumerate() {
+        let bone_name = b.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let zero_chain = is_zero_rest_rot_chain(&bone_name, &bone_meta, &mut zero_chain_cache, &mut HashSet::new());
+        let Some(cubes) = b.get_mut("cubes").and_then(|v| v.as_array_mut()) else {
+            continue;
+        };
+        for (cube_idx, cube) in cubes.iter_mut().enumerate() {
+            if !cube.is_object() {
+                continue;
+            }
+            let mut orig = bb_read_vec3(cube, "origin");
+            let mut size = bb_read_vec3(cube, "size");
+            let mut flat_axis = None;
+            let mut flat_count = 0usize;
+            for a in 0..3 {
+                if size[a] < 0.001 {
+                    flat_axis = Some(a);
+                    flat_count += 1;
+                }
+            }
+            if let Some(a) = flat_axis.filter(|_| flat_count == 1) {
+                let neg = ZF_BB_NEG_FACES[a];
+                let pos = ZF_BB_POS_FACES[a];
+                let has_both = cube
+                    .get("uv")
+                    .and_then(|v| v.as_object())
+                    .map(|uv| uv.contains_key(neg) && uv.contains_key(pos))
+                    .unwrap_or(false);
+                if has_both {
+                    orig[a] -= ZF_BB_PLANE_EPS * 0.5;
+                    size[a] = ZF_BB_PLANE_EPS;
+                    if let Some(obj) = cube.as_object_mut() {
+                        obj.insert("origin".into(), json!([r4(orig[0]), r4(orig[1]), r4(orig[2])]));
+                        obj.insert("size".into(), json!([r4(size[0]), r4(size[1]), r4(size[2])]));
+                        if let Some(Value::Object(uv)) = obj.get_mut("uv") {
+                            uv.retain(|k, _| k == neg || k == pos);
+                        }
+                    }
+                }
+            }
+            let cube_rot = bb_quantized_cube_rot_key(cube);
+            let rot_key = if zero_chain && cube_rot == "0" {
+                "0".to_string()
+            } else {
+                format!("{}:{}", bone_idx, cube_rot)
+            };
+            coords.push((bone_idx, cube_idx, rot_key));
+        }
+    }
+
+    let count = coords.len();
+    if count < 2 {
+        return;
+    }
+    let mut mins = vec![[0.0_f64; 3]; count];
+    let mut maxs = vec![[0.0_f64; 3]; count];
+    let mut vols = vec![0.0_f64; count];
+
+    for _pass in 0..3 {
+        for (idx, (bi, ci, _)) in coords.iter().enumerate() {
+            let cube = &bones[*bi]["cubes"][*ci];
+            let orig = bb_read_vec3(cube, "origin");
+            let size = bb_read_vec3(cube, "size");
+            let inf = cube.get("inflate").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let mut v = 1.0;
+            for a in 0..3 {
+                mins[idx][a] = orig[a] - inf;
+                maxs[idx][a] = orig[a] + size[a] + inf;
+                v *= (maxs[idx][a] - mins[idx][a]).max(1e-4);
+            }
+            vols[idx] = v.max(1e-4);
+        }
+
+        let mut nudge = vec![[false; 6]; count];
+        let mut any = false;
+        for i in 0..count {
+            let (bi, ci, ref ri) = coords[i];
+            for j in (i + 1)..count {
+                let (bj, cj, ref rj) = coords[j];
+                if ri != rj {
+                    continue;
+                }
+                let cube_i = &bones[bi]["cubes"][ci];
+                let cube_j = &bones[bj]["cubes"][cj];
+                for a in 0..3 {
+                    let o1 = (a + 1) % 3;
+                    let o2 = (a + 2) % 3;
+                    let ov1 = maxs[i][o1].min(maxs[j][o1]) - mins[i][o1].max(mins[j][o1]);
+                    let ov2 = maxs[i][o2].min(maxs[j][o2]) - mins[i][o2].max(mins[j][o2]);
+                    if ov1 <= ZF_BB_OVERLAP_MIN || ov2 <= ZF_BB_OVERLAP_MIN {
+                        continue;
+                    }
+                    if bb_has_face(cube_i, ZF_BB_NEG_FACES[a])
+                        && bb_has_face(cube_j, ZF_BB_NEG_FACES[a])
+                        && (mins[i][a] - mins[j][a]).abs() < ZF_BB_COPLANAR_TOL
+                    {
+                        let w = if vols[i] < vols[j] - 1e-3 { i } else { j };
+                        nudge[w][a * 2] = true;
+                        any = true;
+                    }
+                    if bb_has_face(cube_i, ZF_BB_POS_FACES[a])
+                        && bb_has_face(cube_j, ZF_BB_POS_FACES[a])
+                        && (maxs[i][a] - maxs[j][a]).abs() < ZF_BB_COPLANAR_TOL
+                    {
+                        let w = if vols[i] < vols[j] - 1e-3 { i } else { j };
+                        nudge[w][a * 2 + 1] = true;
+                        any = true;
+                    }
+                }
+            }
+        }
+        if !any {
+            break;
+        }
+        for (idx, (bi, ci, _)) in coords.iter().enumerate() {
+            if !nudge[idx].iter().any(|&b| b) {
+                continue;
+            }
+            let cube = &mut bones[*bi]["cubes"][*ci];
+            let mut orig = bb_read_vec3(cube, "origin");
+            let mut size = bb_read_vec3(cube, "size");
+            for a in 0..3 {
+                if nudge[idx][a * 2] {
+                    orig[a] -= ZF_BB_BIAS;
+                    size[a] += ZF_BB_BIAS;
+                }
+                if nudge[idx][a * 2 + 1] {
+                    size[a] += ZF_BB_BIAS;
+                }
+            }
+            if let Some(obj) = cube.as_object_mut() {
+                obj.insert("origin".into(), json!([r4(orig[0]), r4(orig[1]), r4(orig[2])]));
+                obj.insert("size".into(), json!([r4(size[0]), r4(size[1]), r4(size[2])]));
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1864,5 +2157,221 @@ mod tests {
             fs::write(&out_pack, &bytes).unwrap();
             println!("Exported {} native models -> {} ({} bytes)", count, out_pack, bytes.len());
         }
+    }
+
+    #[test]
+    fn test_bbmodel_texture_crop_skins_hd_and_anim_strips() {
+        fn encode_png(w: u32, h: u32) -> String {
+            let img = RgbaImage::from_pixel(w, h, image::Rgba([60, 160, 60, 255]));
+            let mut png = Cursor::new(Vec::new());
+            img.write_to(&mut png, ImageFormat::Png).unwrap();
+            base64::engine::general_purpose::STANDARD.encode(png.into_inner())
+        }
+
+        // 1. Skin with 64x32 res (zombie-style): 64x64 PNG, resolution 64x32, no uv_width/uv_height
+        let b64_skin = encode_png(64, 64);
+        let bb_skin = json!({
+            "meta": { "format_version": "4.0", "model_format": "free" },
+            "resolution": { "width": 64, "height": 32 },
+            "textures": [
+                { "name": "zombie.png", "source": format!("data:image/png;base64,{}", b64_skin) }
+            ],
+            "elements": [
+                {
+                    "uuid": "el_h", "name": "head", "type": "cube",
+                    "from": [-4, 24, -4], "to": [4, 32, 4], "origin": [0, 24, 0],
+                    "faces": { "north": { "uv": [8, 4, 16, 8], "texture": 0 } }
+                }
+            ],
+            "outliner": [
+                { "uuid": "b_h", "name": "h_head", "origin": [0, 24, 0], "children": ["el_h"] }
+            ]
+        });
+        let c_skin = compile_native_bbmodel_bytes(&serde_json::to_vec(&bb_skin).unwrap(), "zombie_skin").unwrap();
+        let slug_skin = short_model_hash("zombie_skin");
+        let skin_png = image::load_from_memory(&c_skin.bedrock_entries[&format!("textures/entity/km/{}.png", slug_skin)]).unwrap();
+        assert_eq!(skin_png.dimensions(), (64, 64));
+        let skin_geo: Value = serde_json::from_slice(&c_skin.bedrock_entries[&format!("models/entity/{}.geo.json", slug_skin)]).unwrap();
+        assert_eq!(skin_geo["minecraft:geometry"][0]["description"]["texture_width"], json!(64));
+        assert_eq!(skin_geo["minecraft:geometry"][0]["description"]["texture_height"], json!(64));
+        let skin_north = &skin_geo["minecraft:geometry"][0]["bones"][0]["cubes"][0]["uv"]["north"];
+        assert_eq!(skin_north["uv"], json!([8.0, 8.0]));
+        assert_eq!(skin_north["uv_size"], json!([8.0, 8.0]));
+
+        // 2. HD square texture (m4a1-style): 128x128 PNG with uv_width/uv_height=32
+        let b64_hd = encode_png(128, 128);
+        let bb_hd = json!({
+            "meta": { "format_version": "5.0", "model_format": "free" },
+            "resolution": { "width": 32, "height": 32 },
+            "textures": [
+                { "name": "hd.png", "width": 128, "height": 128, "uv_width": 32, "uv_height": 32, "source": format!("data:image/png;base64,{}", b64_hd) }
+            ],
+            "elements": [
+                {
+                    "uuid": "el_g", "name": "gun", "type": "cube",
+                    "from": [-1, 0, -1], "to": [1, 2, 1], "origin": [0, 0, 0],
+                    "faces": { "north": { "uv": [4, 8, 12, 16], "texture": 0 } }
+                }
+            ],
+            "outliner": [
+                { "uuid": "b_g", "name": "root", "origin": [0, 0, 0], "children": ["el_g"] }
+            ]
+        });
+        let c_hd = compile_native_bbmodel_bytes(&serde_json::to_vec(&bb_hd).unwrap(), "hd_gun").unwrap();
+        let slug_hd = short_model_hash("hd_gun");
+        let hd_png = image::load_from_memory(&c_hd.bedrock_entries[&format!("textures/entity/km/{}.png", slug_hd)]).unwrap();
+        assert_eq!(hd_png.dimensions(), (128, 128));
+        let hd_geo: Value = serde_json::from_slice(&c_hd.bedrock_entries[&format!("models/entity/{}.geo.json", slug_hd)]).unwrap();
+        assert_eq!(hd_geo["minecraft:geometry"][0]["description"]["texture_width"], json!(128));
+        assert_eq!(hd_geo["minecraft:geometry"][0]["description"]["texture_height"], json!(128));
+        let hd_north = &hd_geo["minecraft:geometry"][0]["bones"][0]["cubes"][0]["uv"]["north"];
+        assert_eq!(hd_north["uv"], json!([16.0, 32.0]));
+        assert_eq!(hd_north["uv_size"], json!([32.0, 32.0]));
+
+        // 3. True animated vertical strip (skeleton_boss_eyes_anim-style): 16x128 PNG with uv_width/uv_height=16
+        let b64_strip = encode_png(16, 128);
+        let bb_strip = json!({
+            "meta": { "format_version": "4.10", "model_format": "free" },
+            "resolution": { "width": 16, "height": 16 },
+            "textures": [
+                { "name": "eyes_anim", "width": 16, "height": 128, "uv_width": 16, "uv_height": 16, "source": format!("data:image/png;base64,{}", b64_strip) }
+            ],
+            "elements": [
+                {
+                    "uuid": "el_e", "name": "eyes", "type": "cube",
+                    "from": [-2, 26, -4], "to": [2, 28, -3], "origin": [0, 27, -3.5],
+                    "faces": { "north": { "uv": [2, 4, 10, 12], "texture": 0 } }
+                }
+            ],
+            "outliner": [
+                { "uuid": "b_e", "name": "h_head", "origin": [0, 24, 0], "children": ["el_e"] }
+            ]
+        });
+        let c_strip = compile_native_bbmodel_bytes(&serde_json::to_vec(&bb_strip).unwrap(), "eyes_anim").unwrap();
+        let slug_strip = short_model_hash("eyes_anim");
+        let strip_png = image::load_from_memory(&c_strip.bedrock_entries[&format!("textures/entity/km/{}.png", slug_strip)]).unwrap();
+        assert_eq!(strip_png.dimensions(), (16, 16));
+        let strip_geo: Value = serde_json::from_slice(&c_strip.bedrock_entries[&format!("models/entity/{}.geo.json", slug_strip)]).unwrap();
+        assert_eq!(strip_geo["minecraft:geometry"][0]["description"]["texture_width"], json!(16));
+        assert_eq!(strip_geo["minecraft:geometry"][0]["description"]["texture_height"], json!(16));
+        let strip_north = &strip_geo["minecraft:geometry"][0]["bones"][0]["cubes"][0]["uv"]["north"];
+        assert_eq!(strip_north["uv"], json!([2.0, 4.0]));
+    }
+
+    #[test]
+    fn z_fighting_mitigation_separates_chest_gorget_helm_stack() {
+        let b64 = {
+            let img = RgbaImage::from_pixel(64, 64, image::Rgba([60, 60, 90, 255]));
+            let mut png = Cursor::new(Vec::new());
+            img.write_to(&mut png, ImageFormat::Png).unwrap();
+            base64::engine::general_purpose::STANDARD.encode(png.into_inner())
+        };
+        let bb = json!({
+            "meta": { "format_version": "4.10", "model_format": "free" },
+            "resolution": { "width": 64, "height": 64 },
+            "textures": [
+                { "name": "boss.png", "width": 64, "height": 64, "uv_width": 64, "uv_height": 64, "source": format!("data:image/png;base64,{}", b64) }
+            ],
+            "elements": [
+                {
+                    "uuid": "el_chest", "name": "chest", "type": "cube",
+                    "from": [-8, 24, -4.5], "to": [8, 34, 4.5], "origin": [0, 24, 0],
+                    "faces": { "north": { "uv": [0, 0, 16, 10], "texture": 0 } }
+                },
+                {
+                    "uuid": "el_gorget", "name": "gorget", "type": "cube",
+                    "from": [-5.5, 31.5, -4.5], "to": [5.5, 36.0, 3.5], "origin": [0, 24, 0],
+                    "faces": { "north": { "uv": [0, 0, 11, 4], "texture": 0 } }
+                },
+                {
+                    "uuid": "el_helm", "name": "helm", "type": "cube",
+                    "from": [-3.5, 34.0, -4.5], "to": [3.5, 40.0, 2.5], "origin": [0, 34, 0],
+                    "faces": { "north": { "uv": [0, 0, 7, 6], "texture": 0 } }
+                }
+            ],
+            "outliner": [
+                {
+                    "uuid": "b_body", "name": "body", "origin": [0, 24, 0],
+                    "children": [
+                        "el_chest", "el_gorget",
+                        { "uuid": "b_head", "name": "h_head", "origin": [0, 34, 0], "children": ["el_helm"] }
+                    ]
+                }
+            ]
+        });
+        let compiled = compile_native_bbmodel_bytes(&serde_json::to_vec(&bb).unwrap(), "stack_boss").unwrap();
+        let slug = short_model_hash("stack_boss");
+        let geo: Value = serde_json::from_slice(&compiled.bedrock_entries[&format!("models/entity/{}.geo.json", slug)]).unwrap();
+        let bones = geo["minecraft:geometry"][0]["bones"].as_array().unwrap();
+        let mut min_zs: Vec<f64> = Vec::new();
+        for b in bones {
+            if let Some(cubes) = b["cubes"].as_array() {
+                for c in cubes {
+                    min_zs.push(c["origin"][2].as_f64().unwrap());
+                }
+            }
+        }
+        min_zs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        assert_eq!(min_zs.len(), 3);
+        assert!((min_zs[0] - (-4.54)).abs() < 1e-4, "helm should move to -4.54, got {:?}", min_zs);
+        assert!((min_zs[1] - (-4.52)).abs() < 1e-4, "gorget should move to -4.52, got {:?}", min_zs);
+        assert!((min_zs[2] - (-4.50)).abs() < 1e-4, "chest should stay -4.50, got {:?}", min_zs);
+    }
+
+    #[test]
+    fn bbmodel_splits_animations_at_19_bits_below_1m() {
+        let anims: Vec<Value> = (0..22)
+            .map(|i| json!({ "name": format!("anim_{}", i), "length": 0.5 }))
+            .collect();
+        let bb = json!({
+            "model_identifier": "bit19_rust_boss",
+            "animations": anims,
+            "elements": [{ "uuid": "c1", "from": [-4, 0, -4], "to": [4, 8, 4], "faces": {} }],
+            "outliner": [{ "uuid": "g1", "name": "root", "children": ["c1"] }]
+        });
+        let compiled = compile_native_bbmodel_bytes(&serde_json::to_vec(&bb).unwrap(), "bit19_rust_boss").unwrap();
+        let slug = short_model_hash("bit19_rust_boss");
+        let ac_str = std::str::from_utf8(&compiled.bedrock_entries[&format!("animation_controllers/{}.ac.json", slug)]).unwrap();
+        assert!(ac_str.contains("q.property('kaizer:a0') / 262144"));
+        assert!(ac_str.contains("q.property('kaizer:a1') / 1"));
+        assert!(ac_str.contains("q.property('kaizer:a1') / 4"));
+        assert!(!ac_str.contains("524288"));
+    }
+
+    #[test]
+    fn bbmodel_skips_unused_textures_and_uses_tight_align4_atlas() {
+        use base64::Engine as _;
+        let make_png = |w: u32, h: u32, c: [u8; 4]| -> String {
+            let img = image::RgbaImage::from_pixel(w, h, image::Rgba(c));
+            let png = crate::j2b::atlas::encode_rgba_png(&img).unwrap();
+            format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png))
+        };
+        let bb = json!({
+            "model_identifier": "tight_atlas_boss",
+            "resolution": { "width": 16, "height": 16 },
+            "textures": [
+                { "name": "tex_0", "uv_width": 16, "uv_height": 16, "source": make_png(30, 30, [200, 50, 50, 255]) },
+                { "name": "unused", "uv_width": 16, "uv_height": 16, "source": make_png(512, 512, [0, 255, 0, 255]) },
+                { "name": "tex_2", "uv_width": 16, "uv_height": 16, "source": make_png(18, 50, [50, 50, 220, 255]) }
+            ],
+            "elements": [{
+                "uuid": "c1", "from": [-4, 0, -4], "to": [4, 8, 4],
+                "faces": {
+                    "north": { "uv": [0, 0, 16, 16], "texture": 0 },
+                    "south": { "uv": [0, 0, 16, 16], "texture": 2 }
+                }
+            }],
+            "outliner": [{ "uuid": "g1", "name": "root", "children": ["c1"] }]
+        });
+        let compiled = compile_native_bbmodel_bytes(&serde_json::to_vec(&bb).unwrap(), "tight_atlas_boss").unwrap();
+        let slug = short_model_hash("tight_atlas_boss");
+        let geo: Value = serde_json::from_slice(&compiled.bedrock_entries[&format!("models/entity/{}.geo.json", slug)]).unwrap();
+        let desc = &geo["minecraft:geometry"][0]["description"];
+        let tw = desc["texture_width"].as_u64().unwrap();
+        let th = desc["texture_height"].as_u64().unwrap();
+        assert_eq!(tw % 4, 0);
+        assert_eq!(th % 4, 0);
+        // Unused 512x512 texture must NOT bloat atlas!
+        assert!(tw <= 128 && th <= 128, "Expected compact align4 atlas without unused 512x512, got {}x{}", tw, th);
     }
 }

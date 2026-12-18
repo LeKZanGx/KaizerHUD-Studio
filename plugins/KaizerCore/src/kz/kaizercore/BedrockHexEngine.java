@@ -4,7 +4,10 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextColor;
 
 import java.io.File;
 import java.io.Reader;
@@ -168,6 +171,8 @@ final class BedrockHexEngine {
     private volatile List<ColorEntry> plainTable = List.of();
     private volatile List<Map<Integer, MatchResult>> tierCaches = List.of();
     private final Map<Integer, MatchResult> plainCache = new ConcurrentHashMap<>();
+    private volatile char[] glyphToOrigChar = new char[65536];
+    private volatile int[] glyphToBaseRgb = new int[65536];
 
     BedrockHexEngine() {
         this.layout = buildDefaultLayout();
@@ -475,6 +480,146 @@ final class BedrockHexEngine {
         this.tierTables = builtTierTables;
         this.tierCaches = builtTierCaches;
         this.plainCache.clear();
+
+        // Build reverse decode table (BedrockHex Unicode glyph -> original char + base RGB) so already-encoded items heal cleanly on Java
+        char[] revCh = new char[65536];
+        int[] revRgb = new int[65536];
+        int[] c2t = l.charToTier();
+        int[] c2i = l.charToIndex();
+        int[] bases = l.baseColors();
+        Tier[] tiers = l.tiers();
+        for (int orig = 0; orig < 65536; orig++) {
+            int ti = c2t[orig];
+            int ci = c2i[orig];
+            if (ti < 0 || ti >= tiers.length || ci < 0) continue;
+            Tier tier = tiers[ti];
+            int cc = tier.charCount();
+            char[] slots = tier.slotCodepoints();
+            for (int bi = 0; bi < tier.baseCount() && bi < bases.length; bi++) {
+                int sIdx = bi * cc + ci;
+                if (sIdx >= 0 && sIdx < slots.length) {
+                    char g = slots[sIdx];
+                    if (g > 127 && revCh[g] == 0) {
+                        revCh[g] = (char) orig;
+                        revRgb[g] = bases[bi];
+                    }
+                }
+            }
+        }
+        this.glyphToOrigChar = revCh;
+        this.glyphToBaseRgb = revRgb;
+    }
+
+    /** Decodes any BedrockHex Unicode glyphs inside {@code s} back into plain original characters. */
+    String decodeString(String s) {
+        if (s == null || s.isEmpty()) return s;
+        char[] rev = this.glyphToOrigChar;
+        StringBuilder sb = null;
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            char dec = rev[ch];
+            if (dec != 0) {
+                if (sb == null) {
+                    sb = new StringBuilder(s.length());
+                    sb.append(s, 0, i);
+                }
+                sb.append(dec);
+            } else if (sb != null) {
+                sb.append(ch);
+            }
+        }
+        return sb == null ? s : sb.toString();
+    }
+
+    /** Decodes BedrockHex glyphs in an Adventure component tree back into crisp Java characters + blended RGB colors. */
+    Component decodeComponent(Component comp) {
+        if (comp == null) return null;
+        return decodeRec(comp, NamedTextColor.WHITE);
+    }
+
+    private Component decodeRec(Component comp, TextColor inherited) {
+        TextColor effColor = comp.color() != null ? comp.color() : inherited;
+        List<Component> kids = comp.children();
+        if (comp instanceof TextComponent tc) {
+            String content = tc.content();
+            if (hasEncodedGlyph(content)) {
+                var builder = Component.text().style(tc.style());
+                char[] revCh = this.glyphToOrigChar;
+                int[] revRgb = this.glyphToBaseRgb;
+                int curTint = effColor.value();
+                int tr = (curTint >> 16) & 0xFF, tg = (curTint >> 8) & 0xFF, tb = curTint & 0xFF;
+                StringBuilder run = new StringBuilder();
+                int runRgb = -1;
+                for (int i = 0; i < content.length(); i++) {
+                    char ch = content.charAt(i);
+                    // Track inline legacy § color codes inside raw NBT text strings
+                    if (ch == '\u00A7' && i + 1 < content.length()) {
+                        char code = Character.toLowerCase(content.charAt(i + 1));
+                        Tint t = findTint(code);
+                        if (t != null) {
+                            flushRun(builder, run, runRgb);
+                            runRgb = -1;
+                            tr = t.r(); tg = t.g(); tb = t.b();
+                            if (i + 2 < content.length() && revCh[content.charAt(i + 2)] != 0) {
+                                i++;
+                                continue;
+                            }
+                        } else if (code == 'r') {
+                            flushRun(builder, run, runRgb);
+                            runRgb = -1;
+                            tr = 255; tg = 255; tb = 255;
+                        }
+                    }
+                    char dec = revCh[ch];
+                    if (dec != 0) {
+                        int base = revRgb[ch];
+                        int br = (base >> 16) & 0xFF, bg = (base >> 8) & 0xFF, bb = base & 0xFF;
+                        int blended = (((br * tr) / 255) << 16) | (((bg * tg) / 255) << 8) | ((bb * tb) / 255);
+                        if (runRgb != blended && run.length() > 0) flushRun(builder, run, runRgb);
+                        runRgb = blended;
+                        run.append(dec);
+                    } else {
+                        if (runRgb != -1 && run.length() > 0) flushRun(builder, run, runRgb);
+                        runRgb = -1;
+                        run.append(ch);
+                    }
+                }
+                flushRun(builder, run, runRgb);
+                for (Component k : kids) builder.append(decodeRec(k, effColor));
+                return builder.build();
+            }
+        }
+        if (kids.isEmpty()) return comp;
+        boolean anyChanged = false;
+        List<Component> outKids = new ArrayList<>(kids.size());
+        for (Component k : kids) {
+            Component dk = decodeRec(k, effColor);
+            if (dk != k) anyChanged = true;
+            outKids.add(dk);
+        }
+        return anyChanged ? comp.children(outKids) : comp;
+    }
+
+    private boolean hasEncodedGlyph(String s) {
+        if (s == null || s.isEmpty()) return false;
+        char[] rev = this.glyphToOrigChar;
+        for (int i = 0; i < s.length(); i++) {
+            if (rev[s.charAt(i)] != 0) return true;
+        }
+        return false;
+    }
+
+    private static void flushRun(TextComponent.Builder b, StringBuilder run, int rgb) {
+        if (run.isEmpty()) return;
+        if (rgb >= 0) b.append(Component.text(run.toString(), TextColor.color(rgb)));
+        else b.append(Component.text(run.toString()));
+        run.setLength(0);
+    }
+
+    private static Tint findTint(char code) {
+        for (Tint t : TINTS_16) if (t.code() == code) return t;
+        for (Tint t : TINTS_MATERIAL) if (t.code() == code) return t;
+        return null;
     }
 
     /** Match the best glyph base color + Bedrock tint for the specific character's tier. */
@@ -506,7 +651,36 @@ final class BedrockHexEngine {
         return computed;
     }
 
+    /**
+     * Tint-sticky glyph match used by Bedrock {@code DebugText} 128-byte per-line budget fitting:
+     * penalizes switching away from {@code currentTintCode} by {@code switchPenalty} (squared OKLab distance)
+     * so adjacent gradient letters reuse the active tint across all 69 base colors at 0 extra UTF-8 bytes.
+     */
+    MatchResult matchGlyphForCharSticky(int rgb, char c, char currentTintCode, double switchPenalty) {
+        if (switchPenalty <= 0.0 || currentTintCode == 0) {
+            return matchGlyphForChar(rgb, c);
+        }
+        Layout l = this.layout;
+        int tierIdx = l.charToTier()[c];
+        List<List<ColorEntry>> tables = this.tierTables;
+        if (tierIdx < 0 || tierIdx >= tables.size()) {
+            return matchPlainSticky(rgb, currentTintCode, switchPenalty);
+        }
+        return computeBestSticky(rgb & 0xFFFFFF, tables.get(tierIdx), l.luminanceWeight(), currentTintCode, switchPenalty);
+    }
+
+    MatchResult matchPlainSticky(int rgb, char currentTintCode, double switchPenalty) {
+        if (switchPenalty <= 0.0 || currentTintCode == 0) {
+            return matchPlain(rgb);
+        }
+        return computeBestSticky(rgb & 0xFFFFFF, plainTable, this.layout.luminanceWeight(), currentTintCode, switchPenalty);
+    }
+
     private static MatchResult computeBest(int rgb, List<ColorEntry> table, double wL) {
+        return computeBestSticky(rgb, table, wL, (char) 0, 0.0);
+    }
+
+    private static MatchResult computeBestSticky(int rgb, List<ColorEntry> table, double wL, char currentTintCode, double switchPenalty) {
         int r = (rgb >> 16) & 0xFF;
         int g = (rgb >> 8) & 0xFF;
         int b = rgb & 0xFF;
@@ -521,6 +695,9 @@ final class BedrockHexEngine {
             double da = target[1] - e.a();
             double db = target[2] - e.b();
             double dist = dl * dl + da * da + db * db;
+            if (switchPenalty > 0.0 && currentTintCode != 0 && e.tint().code() != currentTintCode) {
+                dist += switchPenalty;
+            }
             if (dist < bestDist) {
                 bestDist = dist;
                 best = e;

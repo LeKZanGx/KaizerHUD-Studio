@@ -2563,6 +2563,56 @@ const collapsedAnsKeys = new Set();
     setStatus('Reset custom PNG overrides to active template');
   }
 
+  /** own pictures for some of the slots: { dialogueBg: dataUrl, ... } */
+  function applyCustomTextures(map) {
+    proj.customTextures = proj.customTextures || {};
+    Object.assign(proj.customTextures, map);
+    if (map.avatar) proj.avatarId = proj.id;
+    // own pictures need a Bedrock picture slot no other open dialogue uses
+    stashDlgTab();
+    const me = DTabs.list[DTabs.active];
+    if (DTabs.list.some(o => o !== me && hasOwnPictures(o.proj) && skinSlotOf(o.proj) === skinSlotOf(proj))) proj.bedrockSkinSlot = freeSkinSlot(me);
+    else if (!Number.isInteger(proj.bedrockSkinSlot)) proj.bedrockSkinSlot = skinSlotOf(proj);
+    syncStyleInputs();
+    renderPreview(false);
+    saveLocal();
+  }
+
+  /* Pixel Studio (pixelstudio.js): every dialogue picture as a tab, starting from the own PNG or the template */
+  const TEX_SLOTS = [
+    ['dialogueBg', 'Dialogue Frame', (t) => t.bgPreview, [256, 64]],
+    ['portraitFrame', 'Portrait Frame', (t) => t.portraitPreview, [64, 64]],
+    ['avatar', 'NPC Avatar', () => '', [48, 48]],
+    ['nameplate', 'Nameplate', (t) => t.answerPreview, [96, 16]],
+    ['answerBg', 'Answer Box', (t) => t.answerBoxPreview || t.answerPreview, [160, 20]],
+  ];
+  function drawTextures() {
+    if (!window.KzPixelStudio) { setStatus('Pixel Studio is not available here'); return; }
+    const t = activeThemeObj();
+    const docs = proj.pixelDocs || {};
+    const pages = TEX_SLOTS.map(([key, label, tpl, size]) => {
+      const own = (proj.customTextures && proj.customTextures[key]) || '';
+      return { id: key, label, name: key, image: own || tpl(t) || null, doc: own ? docs[key] : null, w: size[0], h: size[1], target: true };
+    });
+    KzPixelStudio.open({
+      title: 'Pixel Studio · Dialogue pictures', saveLabel: 'Use pictures', pages,
+      onSave: (r) => {
+        const map = {};
+        proj.pixelDocs = proj.pixelDocs || {};
+        for (const x of [r].concat(r.extra || [])) {
+          // only the pictures that were drawn on become own PNGs; new tabs have no slot
+          if (!x.id || !x.edited) continue;
+          map[x.id] = x.data;
+          if (x.doc) proj.pixelDocs[x.id] = x.doc; else delete proj.pixelDocs[x.id];
+        }
+        const n = Object.keys(map).length;
+        if (!n) { setStatus('Pixel Studio: nothing was changed'); return; }
+        applyCustomTextures(map);
+        setStatus(`Pixel Studio: ${n} picture${n > 1 ? 's' : ''} updated (${Object.keys(map).join(', ')})`);
+      },
+    }).catch(err => setStatus('Could not open Pixel Studio: ' + err.message));
+  }
+
   async function importLux() {
     if (!invoke) { setStatus('Import requires the KaizerHUD Studio desktop app.'); return; }
     try {
@@ -2835,6 +2885,7 @@ const collapsedAnsKeys = new Set();
       case 'del-page': deletePage(); break;
       case 'add-answer': addAnswer(); break;
       case 'reset-tex': resetTextures(); break;
+      case 'draw-tex': drawTextures(); break;
       case 'make-start': makeStartPage(); break;
       case 'split-overflow': splitOverflow(); break;
       case 'view-preview': setCenterView('preview'); break;
@@ -3099,17 +3150,7 @@ const collapsedAnsKeys = new Set();
       const key = inp.dataset.tex;
       const reader = new FileReader();
       reader.onload = () => {
-        proj.customTextures = proj.customTextures || {};
-        proj.customTextures[key] = String(reader.result || '');
-        if (key === 'avatar') proj.avatarId = proj.id;
-        // own pictures need a Bedrock picture slot no other open dialogue uses
-        stashDlgTab();
-        const me = DTabs.list[DTabs.active];
-        if (DTabs.list.some(o => o !== me && hasOwnPictures(o.proj) && skinSlotOf(o.proj) === skinSlotOf(proj))) proj.bedrockSkinSlot = freeSkinSlot(me);
-        else if (!Number.isInteger(proj.bedrockSkinSlot)) proj.bedrockSkinSlot = skinSlotOf(proj);
-        syncStyleInputs();
-        renderPreview(false);
-        saveLocal();
+        applyCustomTextures({ [key]: String(reader.result || '') });
         setStatus(`Loaded custom PNG for ${key}`);
       };
       reader.readAsDataURL(f);
@@ -3132,6 +3173,7 @@ const collapsedAnsKeys = new Set();
       else if (e.ctrlKey && k === 'n') { e.preventDefault(); runCommand('new'); }
       else if (e.ctrlKey && k === 'm') { e.preventDefault(); addPage(); }
       else if (!e.ctrlKey && !e.altKey && k === 'm' && !typing) { e.preventDefault(); openTemplateModal(); }
+      else if (!e.ctrlKey && !e.altKey && e.shiftKey && k === 'p' && !typing && !$('.dlg-wmodal')) { e.preventDefault(); drawTextures(); }
       else if (e.key === ' ' && !typing && $('#dlg-tpl-modal').hidden && !$('.dlg-wmodal')) {
         e.preventDefault();
         if (previewInteract === 'test') replay(); else setPlayMode(true);
@@ -3192,6 +3234,16 @@ const collapsedAnsKeys = new Set();
       return r;
     },
     render: () => { renderAll(); saveLocal(); },
+    /** own pictures for dialogue slots (+ their Pixel Studio layers): MCP pixel_place / pixel_studio */
+    setTextures(map, docs) {
+      const clean = {};
+      for (const [k, v] of Object.entries(map || {})) if (TEX_SLOTS.some(s => s[0] === k) && typeof v === 'string' && /^data:image\/png;/.test(v)) clean[k] = v;
+      proj.pixelDocs = proj.pixelDocs || {};
+      for (const k of Object.keys(clean)) { if (docs && docs[k]) proj.pixelDocs[k] = docs[k]; else delete proj.pixelDocs[k]; }
+      if (Object.keys(clean).length) applyCustomTextures(clean);
+      return { updated: Object.keys(clean) };
+    },
+    drawTextures: () => drawTextures(),
     /** Replace the project and park it in a NEW storage entry (old one is preserved). */
     adoptNew(p) {
       splitLiteralNewlines(p);

@@ -41,6 +41,7 @@ import io.papermc.paper.chat.ChatRenderer;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
@@ -180,6 +181,28 @@ final class BedrockHex implements Listener {
     BedrockHexEngine engine() { return engine; }
 
     BedrockHexConverter converter() { return converter; }
+
+    private static final LegacyComponentSerializer LEGACY_SEC = LegacyComponentSerializer.legacySection();
+
+    /**
+     * Converts hex-colored text into Bedrock RGB glyph/material-color section string for Dynamic HUD payloads
+     * (applied ONLY to the text payload after the fixed 29-char KZH1 header so wire framing stays untouched).
+     */
+    String convertForHud(String raw) {
+        if (!enabled || raw == null || raw.isEmpty()) return null;
+        if (raw.indexOf('#') < 0 && raw.indexOf("<gradient") < 0 && raw.indexOf("<GRADIENT") < 0
+                && raw.indexOf("&x") < 0 && raw.indexOf("&X") < 0 && raw.indexOf("§x") < 0 && raw.indexOf("§X") < 0) {
+            return null;
+        }
+        try {
+            Component comp = Texts.component(raw);
+            var res = converter.convert(comp);
+            if (res != null && res.component() != null) {
+                return LEGACY_SEC.serialize(res.component());
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
 
     boolean togglePreview(UUID uuid) {
         if (previewPlayers.remove(uuid)) return false;
@@ -466,6 +489,10 @@ final class BedrockHex implements Listener {
             WrapperPlayServerBossBar w = new WrapperPlayServerBossBar(event);
             var action = w.getAction();
             if (action == WrapperPlayServerBossBar.Action.ADD || action == WrapperPlayServerBossBar.Action.UPDATE_TITLE) {
+                if (w.getTitle() instanceof net.kyori.adventure.text.TextComponent tc
+                        && tc.content().startsWith("KZH")) {
+                    return;
+                }
                 var res = hex.converter.convert(w.getTitle());
                 if (res.changed()) {
                     w.setTitle(res.component());
@@ -564,7 +591,12 @@ final class BedrockHex implements Listener {
             if (changed) event.markForReEncode(true);
         }
 
+        private static boolean isCreativePlayer(PacketSendEvent event) {
+            return event.getPlayer() instanceof Player bp && bp.getGameMode() == org.bukkit.GameMode.CREATIVE;
+        }
+
         private static void handleSetSlot(BedrockHex hex, PacketSendEvent event) {
+            if (isCreativePlayer(event)) return;
             WrapperPlayServerSetSlot w = new WrapperPlayServerSetSlot(event);
             ItemStack item = w.getItem();
             if (convertItemStack(hex, item)) {
@@ -574,6 +606,7 @@ final class BedrockHex implements Listener {
         }
 
         private static void handleWindowItems(BedrockHex hex, PacketSendEvent event) {
+            if (isCreativePlayer(event)) return;
             WrapperPlayServerWindowItems w = new WrapperPlayServerWindowItems(event);
             boolean changed = false;
             List<ItemStack> items = w.getItems();
@@ -588,6 +621,7 @@ final class BedrockHex implements Listener {
         }
 
         private static void handleSetCursorItem(BedrockHex hex, PacketSendEvent event) {
+            if (isCreativePlayer(event)) return;
             WrapperPlayServerSetCursorItem w = new WrapperPlayServerSetCursorItem(event);
             ItemStack item = w.getStack();
             if (convertItemStack(hex, item)) {
@@ -638,7 +672,7 @@ final class BedrockHex implements Listener {
                     }
                 } else if (data.getType() == EntityDataTypes.ADV_COMPONENT) {
                     Component comp = (Component) data.getValue();
-                    var res = hex.converter.convert(comp);
+                    var res = hex.converter.convertForDebugText(comp);
                     if (res.changed()) {
                         data.setValue(res.component());
                         changed = true;

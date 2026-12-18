@@ -198,6 +198,14 @@
     function whitePixelPng() {
         return 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP4////fwAJ+wP99djxmgAAAABJRU5ErkJggg==';
     }
+    /** 1 x 1 fully transparent PNG (base64): hides Minecraft's yellow dialog warning button */
+    function transparentPixelPng() {
+        return 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAALSURBVBhXY2AAAgAABQABqtXIUQAAAABJRU5ErkJggg==';
+    }
+    /** 1 x 9 black alpha=1/255 PNG (base64): row boundary mark for DialogCanvas lines */
+    function dlgMarkPng() {
+        return 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAAJCAYAAADzRkbkAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAAQSURBVBhXY2BgYGBkIJIAAADqAAoZvYf0AAAAAElFTkSuQmCC';
+    }
 
     function defaultCursorPng() {
         const rows = [
@@ -289,6 +297,481 @@
             return tileGrid(w, h, max).map(t => Object.assign({ x: t.x, y: t.y }, this.get(imageId, w, h, t, d)));
         }
         all() { return [...this.byKey.values()]; }
+    }
+
+    /* ───────────── Java: Real mouse (Minecraft Dialog) glyphs & layers ───────────── */
+
+    const DLG_DETAIL = 4;          // 4 texture px per GUI px so static Thai text stays sharp
+    const DLG_MAX_TILE = 64;       // 64 GUI px * 4 = 256 texture px max per atlas glyph
+
+    /** Non-overlapping tile split (never overlaps neighbours, so semi-transparent panels have no seams). */
+    function dlgTileGrid(w, h, max) {
+        max = max || DLG_MAX_TILE;
+        const out = [];
+        for (let y = 0; y < h; y += max) {
+            const th = Math.min(max, h - y);
+            for (let x = 0; x < w; x += max) {
+                const tw = Math.min(max, w - x);
+                out.push({ x, y, w: tw, h: th });
+            }
+        }
+        return out;
+    }
+
+    /** Dialog font glyph table (font <ns>:dlg, code points starting at U+E000). */
+    class DlgTable {
+        constructor(ns) {
+            this.ns = ns;
+            this.byKey = new Map();
+            this.next = FIRST_GLYPH;
+        }
+        add(file, y, h) {
+            const hh = Math.max(1, Math.round(h));
+            let yy = Math.round(y);
+            // Minecraft bitmap rule: ascent <= height (ascent = 7 - y)
+            if (LINE_ASCENT - yy > hh) yy = LINE_ASCENT - hh;
+            const ascent = LINE_ASCENT - yy;
+            const key = `${file}|${ascent}|${hh}`;
+            let g = this.byKey.get(key);
+            if (!g) {
+                if (this.next > 0xF8FF) throw new Error('Too many Real mouse dialog glyphs (more than 6400)');
+                g = { cp: this.next++, file, ascent, height: hh };
+                this.byKey.set(key, g);
+            }
+            return g;
+        }
+        all() { return [...this.byKey.values()]; }
+    }
+
+    function dlgBoxOf(menu, els) {
+        let x0 = menu.width, y0 = menu.height, x1 = 0, y1 = 0;
+        els.forEach(item => {
+            const e = item.el || item;
+            // Pad static text / button label bounds slightly so font ascenders / Thai tone marks never clip
+            const padY = (!item.faceOnly && (e.type === 'text' || (e.type === 'button' && e.label))) ? 2 : 0;
+            const ex0 = Math.max(0, M().int(e.x, 0));
+            const ey0 = Math.max(0, M().int(e.y, 0) - padY);
+            const ex1 = Math.min(menu.width, M().int(e.x, 0) + Math.max(1, M().int(e.w, 1)));
+            const ey1 = Math.min(menu.height, M().int(e.y, 0) + Math.max(1, M().int(e.h, 1)) + padY);
+            if (ex1 > ex0 && ey1 > ey0) {
+                x0 = Math.min(x0, ex0); y0 = Math.min(y0, ey0);
+                x1 = Math.max(x1, ex1); y1 = Math.max(y1, ey1);
+            }
+        });
+        if (x1 <= x0 || y1 <= y0) return null;
+        return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    }
+
+    function dlgTextSpec(e) {
+        const x = M().int(e.x, 0);
+        const y = M().int(e.y, 0) + Math.round((Math.max(1, M().int(e.h, 1)) - 8) / 2);
+        const w = Math.max(1, M().int(e.w, 1));
+        return { x, y, w, live: true };
+    }
+
+    /**
+     * Sync (no canvas) planner for one Real mouse page: groups consecutive static elements into flattened
+     * background layers and separates dynamic elements (toggles, visibility, live text, inputs).
+     */
+    function mouseLayers(p, menu, dlgTable) {
+        const ROW = (GS.Mouse && GS.Mouse.ROW) || 9;
+        const lines = Math.max(1, Math.ceil(menu.height / ROW));
+        const visible = menu.elements.filter(e =>
+            !e.hidden
+            && !(e.type === 'image' && !p.images[e.image])
+            && !(e.type === 'item' && !String(e.item || '').trim())
+            && !(e.type === 'custom_model' && !String(e.modelId || '').trim())
+            && !(e.type === 'input' && !String(e.varName || '').trim())
+            && !(e.type === 'control' && !String(e.varName || '').trim())
+            && !(GS.Mouse && GS.Mouse.elementOff(e, menu))
+        );
+        const menuSlug = M().slug(menu.id, 'menu');
+        const layers = [];
+        const byEl = new Map();
+        let bgBatch = [];
+        let layerIdx = 0;
+
+        const makeTiles = (box, prefix) => {
+            if (!box) return [];
+            const grid = dlgTileGrid(box.w, box.h, DLG_MAX_TILE);
+            return grid.map((t, ti) => {
+                const file = `${prefix}_${ti}`;
+                const g = dlgTable.add(file, box.y + t.y, t.h);
+                return { x: box.x + t.x, y: box.y + t.y, w: t.w, h: t.h, file, cp: g.cp, ascent: g.ascent };
+            });
+        };
+
+        const flushBg = () => {
+            if (!bgBatch.length) return;
+            const box = dlgBoxOf(menu, bgBatch);
+            if (box) {
+                const idx = layerIdx++;
+                const tiles = makeTiles(box, `dlg_${menuSlug}_${idx}`);
+                layers.push({ kind: 'bg', items: bgBatch, box, tiles });
+            }
+            bgBatch = [];
+        };
+
+        visible.forEach(e => {
+            const hasVis = hasVisibility(e);
+            const isTog = isToggleBtn(e);
+            const liveTxt = GS.Mouse ? GS.Mouse.isLiveText(e) : false;
+
+            // Static button picture with live text label: picture joins static bg, live label becomes dlg-text
+            if (e.type === 'button' && !hasVis && !isTog && liveTxt) {
+                if (e.image && p.images[e.image]) bgBatch.push({ el: e, faceOnly: true });
+                flushBg();
+                const info = { dlg: [], dlgOff: [], dlgText: dlgTextSpec(e), dlgHead: null };
+                byEl.set(e.id, info);
+                layers.push({ kind: 'el', id: e.id, el: e, on: null, off: null, text: info.dlgText });
+                return;
+            }
+
+            // Player head: 8x8 pixel glyphs using kz_px.png at exact head cell size and row y
+            if (e.type === 'player_head') {
+                flushBg();
+                const ew = Math.max(8, M().int(e.w, 32)), eh = Math.max(8, M().int(e.h, 32));
+                const k = Math.max(1, Math.floor(Math.min(ew, eh) / 8));
+                const hx = Math.max(0, M().int(e.x, 0) + Math.floor((ew - k * 8) / 2));
+                const hy = Math.max(0, M().int(e.y, 0) + Math.floor((eh - k * 8) / 2));
+                const rows = [];
+                for (let r = 0; r < 8; r++) {
+                    const g = dlgTable.add('kz_px', hy + r * k, k);
+                    rows.push(g.cp);
+                }
+                const info = { dlg: [], dlgOff: [], dlgText: null, dlgHead: { x: hx, k, rows } };
+                byEl.set(e.id, info);
+                layers.push({ kind: 'el', id: e.id, el: e, on: null, off: null, text: null });
+                return;
+            }
+
+            // Inline stateful control (slider, stepper, segmented, dropdown, switch, checkbox)
+            if (e.type === 'control' && GS.Controls) {
+                flushBg();
+                const idx = layerIdx++;
+                const vals = GS.Controls.valuesOf(e);
+                const zones = GS.Controls.zonesOf(e);
+                const box = dlgBoxOf(menu, [{ el: e }]);
+                const statesMap = {};
+                const extraSpecs = [];
+                vals.forEach((val, si) => {
+                    const tiles = box ? makeTiles(box, `dlg_${menuSlug}_${idx}_s${si}`) : [];
+                    statesMap[val] = tiles;
+                    if (tiles.length) {
+                        extraSpecs.push({ box, items: [{ el: e, controlValue: val }], tiles });
+                    }
+                });
+                let popup = null;
+                if (e.controlKind === 'dropdown') {
+                    const lay = GS.Controls.popupLayoutOf(e, menu);
+                    const popBox = { x: lay.x, y: lay.y, w: lay.w, h: lay.h };
+                    const bgTiles = makeTiles(popBox, `dlg_${menuSlug}_${idx}_popbg`);
+                    extraSpecs.push({ box: popBox, items: [{ el: e, dropdownPopupBg: lay }], tiles: bgTiles });
+                    const popItems = lay.items.map((it, ii) => {
+                        const ibox = { x: lay.x, y: it.y, w: lay.w, h: it.h };
+                        const selTiles = makeTiles(ibox, `dlg_${menuSlug}_${idx}_popsel${ii}`);
+                        extraSpecs.push({ box: ibox, items: [{ el: e, dropdownPopupSel: { value: it.value, x: lay.x, y: it.y, w: lay.w, h: it.h } }], tiles: selTiles });
+                        return { value: it.value, y: it.y, h: it.h, sel: selTiles };
+                    });
+                    popup = { x: lay.x, y: lay.y, w: lay.w, h: lay.h, bg: bgTiles, items: popItems };
+                }
+                const info = { dlg: [], dlgOff: [], dlgText: null, dlgHead: null, dlgControl: { values: vals, states: statesMap, zones, popup } };
+                byEl.set(e.id, info);
+                layers.push({ kind: 'el', id: e.id, el: e, on: null, off: null, text: null, extraSpecs });
+                return;
+            }
+
+            const rawItem = e.type === 'item' ? String(e.item || '').trim() : '';
+            const isDynItem = e.type === 'item' && isDynamicItemSpec(rawItem);
+
+            // Purely static element: flatten into bg layer (static buttons still stay clickable via elements list)
+            if (!hasVis && !isTog && !liveTxt && !isDynItem && e.type !== 'input') {
+                const hasVisual = (e.type === 'image' && e.image && p.images[e.image])
+                    || (e.type === 'button' && ((e.image && p.images[e.image]) || String(e.label || '').length > 0))
+                    || (e.type === 'text' && String(e.text || '').length > 0)
+                    || e.type === 'item'
+                    || e.type === 'custom_model';
+                if (hasVisual) bgBatch.push({ el: e, faceOnly: false });
+                return;
+            }
+
+            // Dynamic element: flush bg first, then emit its own layer
+            flushBg();
+            const idx = layerIdx++;
+            const box = dlgBoxOf(menu, [{ el: e }]);
+            const needsOnPic = (e.type === 'image' && e.image && p.images[e.image])
+                || ((e.type === 'item' && !isDynItem) || e.type === 'custom_model' || e.type === 'input')
+                || (e.type === 'text' && !liveTxt && String(e.text || '').length > 0)
+                || (e.type === 'button' && ((e.image && p.images[e.image]) || (!liveTxt && String(e.label || '').length > 0)));
+            const needsOffPic = isTog && ((e.offImage && p.images[e.offImage]) || (!liveTxt && String(e.label || '').length > 0 && needsOnPic));
+
+            const onTiles = needsOnPic && box ? makeTiles(box, `dlg_${menuSlug}_${idx}`) : [];
+            const offTiles = needsOffPic && box ? makeTiles(box, `dlg_${menuSlug}_${idx}_off`) : [];
+            const dlgText = (liveTxt || e.type === 'input') ? dlgTextSpec(e) : null;
+
+            const info = { dlg: onTiles, dlgOff: offTiles, dlgText };
+            byEl.set(e.id, info);
+            layers.push({
+                kind: 'el',
+                id: e.id,
+                el: e,
+                on: onTiles.length ? { box, items: [{ el: e, faceOnly: !!dlgText, state: 'on' }], tiles: onTiles } : null,
+                off: offTiles.length ? { box, items: [{ el: e, faceOnly: !!dlgText, state: 'off' }], tiles: offTiles } : null,
+                text: dlgText
+            });
+        });
+
+        flushBg();
+        return {
+            width: menu.width,
+            lines,
+            closeLabel: menu.mouseClose || 'Close',
+            showTitle: !!menu.mouseTitle,
+            layers,
+            byEl
+        };
+    }
+
+    /** assets/<ns>/font/dlg_sp.json — binary space steps (+/-1..+/-512, +0.5) and row mark U+E130. */
+    function dlgSpaceFontJson(ns) {
+        const advances = {};
+        for (let i = 0; i <= 9; i++) advances[String.fromCodePoint(0xE100 + i)] = 1 << i;
+        for (let i = 0; i <= 9; i++) advances[String.fromCodePoint(0xE110 + i)] = -(1 << i);
+        advances['\uE120'] = 0.5;
+        return JSON.stringify({
+            providers: [
+                { type: 'space', advances },
+                { type: 'bitmap', file: `${ns}:gui/dlg_mark.png`, ascent: 7, height: 9, chars: ['\uE130'] }
+            ]
+        }, null, 2) + '\n';
+    }
+
+    /** assets/<ns>/font/dlg_t<s>.json — vanilla ASCII bitmap shifted down by s (0..8) px. */
+    function dlgTextFontJson(shift) {
+        const chars = [];
+        for (let r = 0; r < 16; r++) {
+            let row = '';
+            for (let c = 0; c < 16; c++) {
+                const code = r * 16 + c;
+                row += (code >= 0x20 && code <= 0x7E) ? String.fromCharCode(code) : '\u0000';
+            }
+            chars.push(row);
+        }
+        return JSON.stringify({
+            providers: [
+                { type: 'space', advances: { ' ': 4 } },
+                { type: 'bitmap', file: 'minecraft:font/ascii.png', ascent: 7 - shift, chars }
+            ]
+        }, null, 2) + '\n';
+    }
+
+    const MC_HEX_COLORS = {
+        '0': '#000000', '1': '#0000aa', '2': '#00aa00', '3': '#00aaaa',
+        '4': '#aa0000', '5': '#aa00aa', '6': '#ffaa00', '7': '#aaaaaa',
+        '8': '#555555', '9': '#5555ff', 'a': '#55ff55', 'b': '#55ffff',
+        'c': '#ff5555', 'd': '#ff55ff', 'e': '#ffff55', 'f': '#ffffff'
+    };
+
+    function darkenColor25(hex) {
+        const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+        if (!m) return '#3f3f3f';
+        const v = parseInt(m[1], 16);
+        const r = ((v >> 16) & 255) >> 2, g = ((v >> 8) & 255) >> 2, b = (v & 255) >> 2;
+        return `rgb(${r},${g},${b})`;
+    }
+
+    function parseMcTextRuns(raw, defaultColor) {
+        const lines = String(raw || '').split('\n');
+        const out = [];
+        let color = defaultColor || '#ffffff', bold = false, italic = false;
+        const thaiRe = /([\u0E00-\u0E7F]+)/;
+        for (const line of lines) {
+            const runs = [];
+            let buf = '';
+            const pushBuf = () => {
+                if (!buf) return;
+                buf.split(thaiRe).forEach(part => {
+                    if (!part) return;
+                    runs.push({ text: part, color, bold, italic, thai: /[\u0E00-\u0E7F]/.test(part) });
+                });
+                buf = '';
+            };
+            for (let i = 0; i < line.length; i++) {
+                const ch = line[i];
+                if ((ch === '&' || ch === '\u00A7') && i + 1 < line.length) {
+                    const nx = line[i + 1];
+                    if (nx === '#' && i + 7 < line.length && /^[0-9a-f]{6}$/i.test(line.slice(i + 2, i + 8))) {
+                        pushBuf(); color = '#' + line.slice(i + 2, i + 8); bold = italic = false; i += 7; continue;
+                    }
+                    const lc = nx.toLowerCase();
+                    if (MC_HEX_COLORS[lc]) { pushBuf(); color = MC_HEX_COLORS[lc]; bold = italic = false; i++; continue; }
+                    if (lc === 'l') { pushBuf(); bold = true; i++; continue; }
+                    if (lc === 'o') { pushBuf(); italic = true; i++; continue; }
+                    if (lc === 'r') { pushBuf(); color = defaultColor || '#ffffff'; bold = italic = false; i++; continue; }
+                    if ('mnk'.includes(lc)) { i++; continue; }
+                }
+                buf += ch;
+            }
+            pushBuf();
+            out.push(runs);
+        }
+        return out;
+    }
+
+    function drawMouseText(ctx, text, box, opts) {
+        const scale = Math.max(0.25, M().num(opts.scale, 1));
+        const px = 8 * scale;
+        const thaiPx = Math.max(7.2, px * 1.42);
+        const lineH = Math.max(1, px * 1.15);
+        const lines = parseMcTextRuns(text, opts.color || '#ffffff');
+        const fontOf = (r) => r.thai
+            ? `${r.italic ? 'italic ' : ''}${r.bold ? '700' : '600'} ${thaiPx}px "Leelawadee UI", Tahoma, "Noto Sans Thai", sans-serif`
+            : `${r.italic ? 'italic ' : ''}${r.bold ? 'bold ' : ''}${px}px "Minecraftia", monospace`;
+        ctx.save();
+        ctx.textBaseline = 'middle';
+        const totalH = lines.length * lineH;
+        const startY = box.y + (box.h - totalH) / 2 + lineH / 2;
+        lines.forEach((runs, li) => {
+            let lineW = 0;
+            const widths = runs.map(r => { ctx.font = fontOf(r); const w = ctx.measureText(r.text).width; lineW += w; return w; });
+            const align = opts.align || 'center';
+            let x = align === 'left' ? box.x : align === 'right' ? box.x + box.w - lineW : box.x + (box.w - lineW) / 2;
+            const y = startY + li * lineH;
+            runs.forEach((r, ri) => {
+                ctx.font = fontOf(r);
+                // Minecraftia draws its letters 0.74em above a "middle" baseline
+                const dy = r.thai ? 0 : px * 0.74;
+                if (opts.shadow) {
+                    ctx.fillStyle = darkenColor25(r.color);
+                    ctx.fillText(r.text, x + 1, y + dy + 1);
+                }
+                ctx.fillStyle = r.color;
+                ctx.fillText(r.text, x, y + dy);
+                x += widths[ri];
+            });
+        });
+        ctx.restore();
+    }
+
+    async function resolveMouseItemUrl(e) {
+        const id = e.type === 'custom_model' ? e.modelId : e.item;
+        if (!id) return null;
+        if (GS.CustomAssets && GS.CustomAssets.isCustomId && GS.CustomAssets.isCustomId(id)) {
+            const meta = GS.CustomAssets.findItem && GS.CustomAssets.findItem(id);
+            if (meta && meta.hasModel && GS.BbModel && GS.BbModel.renderThumbnail) {
+                try {
+                    const mod = await GS.CustomAssets.getModel(id);
+                    if (mod) {
+                        const data = GS.BbModel.renderThumbnail(mod, Math.max(64, Math.min(256, Math.max(e.w, e.h) * DLG_DETAIL)), { useGui: e.type === 'item' });
+                        if (data) return data;
+                    }
+                } catch (err) { /* fall back to iconUrl */ }
+            }
+            const icon = GS.CustomAssets.iconUrl && GS.CustomAssets.iconUrl(id);
+            if (icon) return icon;
+        }
+        return GS.Items && GS.Items.url ? GS.Items.url(id) : null;
+    }
+
+    async function drawMouseElement(ctx, p, item, warnings) {
+        const e = item.el;
+        const x = M().int(e.x, 0), y = M().int(e.y, 0);
+        const w = Math.max(1, M().int(e.w, 1)), h = Math.max(1, M().int(e.h, 1));
+        if (e.type === 'image' || e.type === 'button') {
+            const imgId = item.state === 'off' ? (e.offImage || e.image) : e.image;
+            if (imgId && p.images[imgId] && p.images[imgId].data) {
+                const img = await loadImage(p.images[imgId].data);
+                ctx.save();
+                ctx.imageSmoothingEnabled = (e.detail || 1) > 1;
+                ctx.drawImage(img, x, y, w, h);
+                ctx.restore();
+            }
+            if (e.type === 'button' && !item.faceOnly && e.label && !(GS.Mouse && GS.Mouse.isLiveText(e))) {
+                drawMouseText(ctx, e.label, { x, y, w, h }, { color: e.labelColor || '#ffffff', scale: e.labelScale || 1, shadow: e.labelShadow !== false, align: 'center' });
+            }
+            return;
+        }
+        if (e.type === 'text') {
+            if (!item.faceOnly && e.text && !(GS.Mouse && GS.Mouse.isLiveText(e))) {
+                drawMouseText(ctx, e.text, { x, y, w, h }, { color: e.color || '#ffffff', scale: e.scale || 1, shadow: !!e.shadow, align: e.align || 'center' });
+            }
+            return;
+        }
+        if (item.dropdownPopupBg && GS.Controls) {
+            const lay = item.dropdownPopupBg;
+            ctx.save();
+            ctx.translate(lay.x, lay.y);
+            GS.Controls.drawDropdownPopupBg(ctx, e, lay);
+            ctx.restore();
+            return;
+        }
+        if (item.dropdownPopupSel && GS.Controls) {
+            const s = item.dropdownPopupSel;
+            ctx.save();
+            ctx.translate(s.x, s.y);
+            GS.Controls.drawDropdownPopupSel(ctx, e, s.value, s.w, s.h);
+            ctx.restore();
+            return;
+        }
+        if (e.type === 'control' && GS.Controls) {
+            ctx.save();
+            ctx.translate(x, y);
+            if (GS.Controls.preload) await GS.Controls.preload(e);
+            GS.Controls.drawControl(ctx, e, item.controlValue, w, h);
+            ctx.restore();
+            return;
+        }
+        if (e.type === 'input') {
+            ctx.save();
+            ctx.fillStyle = e.bgColor || '#161b26';
+            ctx.fillRect(x, y, w, h);
+            ctx.strokeStyle = e.borderColor || '#52a0f0';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x + 0.5, y + 0.5, Math.max(0, w - 1), Math.max(0, h - 1));
+            ctx.restore();
+            return;
+        }
+        if (e.type === 'item' || e.type === 'custom_model') {
+            const url = await resolveMouseItemUrl(e);
+            if (url) {
+                try {
+                    const img = await loadImage(url);
+                    ctx.save();
+                    ctx.imageSmoothingEnabled = false;
+                    ctx.drawImage(img, x, y, w, h);
+                    ctx.restore();
+                    return;
+                } catch (err) { /* fall through to warning */ }
+            }
+            if (warnings) warnings.push({ level: 'warn', element: e.id, msg: `Real mouse: no icon picture available for "${e.type === 'custom_model' ? e.modelId : e.item}" (left blank)` });
+        }
+    }
+
+    async function drawMouseLayer(p, spec, warnings) {
+        const box = spec.box;
+        const cv = document.createElement('canvas');
+        cv.width = box.w * DLG_DETAIL;
+        cv.height = box.h * DLG_DETAIL;
+        const ctx = cv.getContext('2d');
+        ctx.save();
+        ctx.scale(DLG_DETAIL, DLG_DETAIL);
+        ctx.translate(-box.x, -box.y);
+        for (const item of spec.items) {
+            await drawMouseElement(ctx, p, item, warnings);
+        }
+        ctx.restore();
+        const out = [];
+        for (const t of spec.tiles) {
+            const tcv = document.createElement('canvas');
+            tcv.width = t.w * DLG_DETAIL;
+            tcv.height = t.h * DLG_DETAIL;
+            const tg = tcv.getContext('2d');
+            tg.imageSmoothingEnabled = false;
+            tg.drawImage(cv, (t.x - box.x) * DLG_DETAIL, (t.y - box.y) * DLG_DETAIL, tcv.width, tcv.height, 0, 0, tcv.width, tcv.height);
+            pinWidth(tcv);
+            out.push({ file: t.file, base64: tcv.toDataURL('image/png').split(',')[1] });
+        }
+        return out;
     }
 
     function packMcmeta(desc) {
@@ -813,6 +1296,47 @@
                 ]
             };
         }
+        if (el.type === 'control') {
+            const cm = bedrockElement.ctrlMeta && bedrockElement.ctrlMeta.get(el.id);
+            const dynImg = (alpha) => ({
+                type: 'image',
+                size: ['100%', '100%'],
+                keep_ratio: false,
+                bilinear: true,
+                ...(alpha < 1 ? { alpha } : {}),
+                layer: 1,
+                bindings: [
+                    { binding_type: 'collection', binding_collection_name: 'form_buttons', binding_name: '#form_button_texture', binding_name_override: '#texture', binding_condition: 'once' },
+                    { binding_type: 'collection', binding_collection_name: 'form_buttons', binding_name: '#form_button_texture_file_system', binding_name_override: '#texture_file_system', binding_condition: 'once' }
+                ]
+            });
+            if (cm && !cm.singleSlot) {
+                return {
+                    type: 'panel', ...pos,
+                    bindings: [COLLECTION_TEXT, showIfSlot(slot)],
+                    controls: [{ pic: dynImg(1) }]
+                };
+            }
+            const btnBase = commonNs
+                ? { _inherit: `${commonNs}.form_btn_base` }
+                : {
+                    type: 'button', default_control: 'default', hover_control: 'hover', pressed_control: 'pressed',
+                    sound_name: 'random.click', sound_volume: 1.0,
+                    button_mappings: [
+                        { from_button_id: 'button.menu_select', to_button_id: 'button.form_button_click', mapping_type: 'pressed' },
+                        { from_button_id: 'button.menu_ok', to_button_id: 'button.form_button_click', mapping_type: 'focused' }
+                    ]
+                };
+            return {
+                ...btnBase, ...pos,
+                bindings: [{ binding_type: 'collection_details', binding_collection_name: 'form_buttons' }, COLLECTION_TEXT, showIfSlot(slot)],
+                controls: [
+                    { default: { type: 'panel', size: ['100%', '100%'], controls: [{ pic: dynImg(1) }] } },
+                    { hover: { type: 'panel', size: ['100%', '100%'], controls: [{ pic: dynImg(0.92) }, { [solidTag('hi')]: Object.assign({}, solidBase, { color: [1, 1, 1], alpha: 0.08, layer: 2 }) }] } },
+                    { pressed: { type: 'panel', size: ['100%', '100%'], controls: [{ pic: dynImg(0.84) }] } }
+                ]
+            };
+        }
         if (el.type === 'text') {
             if (slot != null) {
                 return {
@@ -1021,6 +1545,17 @@
         return { binding_type: 'view', source_property_name: `(not ((#form_button_text - '${sp}') = #form_button_text))`, target_property_name: '#visible', binding_condition: 'once' };
     }
 
+    const STATIC_ITEM_PREFIXES = new Set(['minecraft', 'itemsadder', 'ia', 'nexo', 'oraxen', 'craftengine', 'ce', 'custom', 'model']);
+    function isDynamicItemSpec(raw) {
+        const s = String(raw || '').trim();
+        if (!s) return false;
+        if (s.includes('{') || s.includes('%')) return true;
+        const lo = s.toLowerCase();
+        if (lo.startsWith('slot:') || lo.startsWith('ah:')) return true;
+        const col = lo.indexOf(':');
+        return col > 0 && !STATIC_ITEM_PREFIXES.has(lo.slice(0, col));
+    }
+
     function isDynamicBedrockItem(e) {
         return !!e && e.type === 'item' && !String(e.bedrockTexture || '').trim() && GS.Items && GS.Items.isDynamic(e.item);
     }
@@ -1037,17 +1572,40 @@
         return out;
     }
 
-    /** Which elements become form buttons (slots) on Bedrock: buttons, dynamic texts, inputs, dynamic items, visibility-gated */
-    function bedrockSlots(menu) {
+    /** Which elements become form buttons (slots) on Bedrock: buttons, dynamic texts, inputs, controls, dynamic items, visibility-gated */
+    function bedrockSlots(menu, ns) {
         const els = menu.elements.filter(e => !e.hidden);
         const slots = new Map();
+        const ctrlMeta = new Map();
         let n = 0;
         els.filter(e => e.type === 'button').forEach(e => slots.set(e.id, n++));
         els.filter(e => isDynamicBedrockText(e)).forEach(e => slots.set(e.id, n++));
         els.filter(e => e.type === 'input').forEach(e => slots.set(e.id, n++));
+        els.filter(e => e.type === 'control').forEach(e => {
+            const visualSlot = n++;
+            slots.set(e.id, visualSlot);
+            const mSlug = M().slug(menu.id, 'm');
+            const eSlug = M().slug(e.id, 'c');
+            const texPrefix = ns ? `textures/${ns}_gui/ctrl_${mSlug}_${eSlug}` : '';
+            const rawZones = GS.Controls ? GS.Controls.zonesOf(e) : [{ x: e.x, y: e.y, w: e.w, h: e.h, op: 'toggle', val: '' }];
+            const singleSlot = rawZones.length === 1;
+            const zones = singleSlot
+                ? [{ slot: visualSlot, x: e.x, y: e.y, w: e.w, h: e.h, op: rawZones[0].op, val: rawZones[0].val }]
+                : rawZones.map(z => ({ slot: n++, x: z.x, y: z.y, w: z.w, h: z.h, op: z.op, val: z.val }));
+            let popup = null;
+            if (e.controlKind === 'dropdown' && GS.Controls) {
+                const lay = GS.Controls.popupLayoutOf(e, menu);
+                const popVisSlot = n++;
+                const popItems = lay.items.map(it => ({ slot: n++, value: it.value, y: it.y, h: it.h }));
+                popup = { visualSlot: popVisSlot, x: lay.x, y: lay.y, w: lay.w, h: lay.h, items: popItems };
+            }
+            ctrlMeta.set(e.id, { visualSlot, singleSlot, texPrefix, zones, popup });
+        });
         els.filter(e => isDynamicBedrockItem(e)).forEach(e => slots.set(e.id, n++));
         els.filter(e => e.type === 'map').forEach(e => slots.set(e.id, n++));
         els.filter(e => !slots.has(e.id) && hasVisibility(e)).forEach(e => slots.set(e.id, n++));
+        slots._total = ctrlMeta.size ? n : slots.size;
+        slots._ctrlMeta = ctrlMeta;
         return slots;
     }
 
@@ -1317,7 +1875,7 @@
             // pages bigger than the Bedrock size are drawn smaller on Bedrock only
             const kB = bedrockScale(menu0);
             const menu = kB < 1 ? scaledMenu(menu0, kB) : menu0;
-            const slots = bedrockSlots(menu);
+            const slots = bedrockSlots(menu0, ns);
             const marker = bedrockMarker(ns, menu.id);
             const mNs = `kz_${ns}_m_${menu.id}`;
             const mDoc = { namespace: mNs };
@@ -1334,9 +1892,9 @@
                 const scEntry = e.scrollGroup ? scrollAreas.get(e.scrollGroup) : null;
                 const relEl = scEntry ? Object.assign({}, e, { x: e.x - scEntry.area.x, y: e.y - scEntry.area.y }) : e;
                 const key = `${e.type}_${M().slug(e.id, 'el')}`;
-                bedrockElement.ns = ns; bedrockElement.menuId = menu.id;   // for the big map's toggle group names
+                bedrockElement.ns = ns; bedrockElement.menuId = menu.id; bedrockElement.ctrlMeta = slots._ctrlMeta;   // for big map & inline controls
                 let def = bedrockElement(relEl, slots.get(e.id), i + 1, texOf, stripOf, commonNs);
-                const needsVisBind = slots.has(e.id) && e.type !== 'button' && e.type !== 'input' && !(e.type === 'text' && isDynamicBedrockText(e)) && !(e.type === 'item' && isDynamicBedrockItem(e));
+                const needsVisBind = slots.has(e.id) && e.type !== 'button' && e.type !== 'input' && e.type !== 'control' && !(e.type === 'text' && isDynamicBedrockText(e)) && !(e.type === 'item' && isDynamicBedrockItem(e));
                 const visBind = isToggleBtn(e) ? showIfToggleSlot(slots.get(e.id)) : showIfSlot(slots.get(e.id));
                 const cl = clips.elements[e.id] || {};
                 const steps = [];
@@ -1377,6 +1935,66 @@
                 } else {
                     (slots.has(e.id) ? slotControls : controls).push(c);
                 }
+                if (e.type === 'control' && slots._ctrlMeta && slots._ctrlMeta.has(e.id)) {
+                    const cm = slots._ctrlMeta.get(e.id);
+                    const sc = (v) => Math.round(v * kB);
+                    const zoneBtn = (zSlot, zx, zy, zw, zh, layerNum, hiAlpha) => ({
+                        _inherit: `${commonNs}.form_btn_base`,
+                        anchor_from: 'top_left', anchor_to: 'top_left',
+                        offset: [sc(zx) - (scEntry ? scEntry.area.x : 0), sc(zy) - (scEntry ? scEntry.area.y : 0)],
+                        size: [Math.max(1, sc(zw)), Math.max(1, sc(zh))],
+                        layer: layerNum,
+                        bindings: [{ binding_type: 'collection_details', binding_collection_name: 'form_buttons' }, COLLECTION_TEXT, showIfSlot(zSlot)],
+                        controls: [
+                            { default: { type: 'panel', size: ['100%', '100%'] } },
+                            { hover: { [`h@${commonNs}.solid`]: { color: [1, 1, 1], alpha: hiAlpha || 0.14 } } },
+                            { pressed: { [`p@${commonNs}.solid`]: { color: [1, 1, 1], alpha: 0.22 } } }
+                        ]
+                    });
+                    if (!cm.singleSlot) {
+                        cm.zones.forEach((z, zi) => {
+                            const zc = ctrlEntry(`cz_${M().slug(e.id, 'c')}_${zi}`, zoneBtn(z.slot, z.x, z.y, z.w, z.h, i + 2, 0.14));
+                            if (scEntry) scEntry.slotControls.push({ c: zc, relX: sc(z.x) - scEntry.area.x, w: Math.max(1, sc(z.w)) });
+                            else slotControls.push(zc);
+                        });
+                    }
+                }
+            });
+            // Dropdown popups float ABOVE every normal control on the screen (layers 120..125)
+            shown.filter(e => e.type === 'control' && slots._ctrlMeta && slots._ctrlMeta.get(e.id) && slots._ctrlMeta.get(e.id).popup).forEach(e => {
+                const cm = slots._ctrlMeta.get(e.id);
+                const pop = cm.popup;
+                const sc = (v) => Math.round(v * kB);
+                const ps = M().slug(e.id, 'dd');
+                slotControls.push(ctrlEntry(`ddpop_${ps}`, {
+                    type: 'panel', anchor_from: 'top_left', anchor_to: 'top_left',
+                    offset: [sc(pop.x), sc(pop.y)], size: [Math.max(1, sc(pop.w)), Math.max(1, sc(pop.h))],
+                    layer: 120,
+                    bindings: [COLLECTION_TEXT, showIfSlot(pop.visualSlot)],
+                    controls: [{
+                        pic: {
+                            type: 'image', size: ['100%', '100%'], keep_ratio: false, bilinear: true, layer: 1,
+                            bindings: [
+                                { binding_type: 'collection', binding_collection_name: 'form_buttons', binding_name: '#form_button_texture', binding_name_override: '#texture', binding_condition: 'once' },
+                                { binding_type: 'collection', binding_collection_name: 'form_buttons', binding_name: '#form_button_texture_file_system', binding_name_override: '#texture_file_system', binding_condition: 'once' }
+                            ]
+                        }
+                    }]
+                }));
+                pop.items.forEach((it, ii) => {
+                    slotControls.push(ctrlEntry(`ddit_${ps}_${ii}`, {
+                        _inherit: `${commonNs}.form_btn_base`,
+                        anchor_from: 'top_left', anchor_to: 'top_left',
+                        offset: [sc(pop.x), sc(it.y)], size: [Math.max(1, sc(pop.w)), Math.max(1, sc(it.h))],
+                        layer: 125,
+                        bindings: [{ binding_type: 'collection_details', binding_collection_name: 'form_buttons' }, COLLECTION_TEXT, showIfSlot(it.slot)],
+                        controls: [
+                            { default: { type: 'panel', size: ['100%', '100%'] } },
+                            { hover: { [`h@${commonNs}.solid`]: { color: [1, 1, 1], alpha: 0.14 } } },
+                            { pressed: { [`p@${commonNs}.solid`]: { color: [1, 1, 1], alpha: 0.22 } } }
+                        ]
+                    }));
+                });
             });
             const shiftScrollCtrl = (entryObj, dx) => {
                 const clone = JSON.parse(JSON.stringify(entryObj));
@@ -1553,7 +2171,7 @@
             });
 
             // In-place Bedrock Animated Spin overlays on the same menu page (supports csgo, tease, slot_v, flash, flip)
-            const winSlotIdx = slots.size;
+            const winSlotIdx = slots._total != null ? slots._total : slots.size;
             for (const el of shown.filter(x => x.type === 'roulette')) {
                 const rslug = M().slug(el.id, 'r');
                 const rewards = Array.isArray(el.rewards) && el.rewards.length ? el.rewards : [{ name: 'Prize', item: 'minecraft:diamond', color: '#3b82f6' }];
@@ -2036,10 +2654,516 @@
         guiFormBranches().forEach(b => { root[b] = Object.assign({}, KZ_FORM_BRANCH_STUB); });
         root[mySlot] = { type: 'panel', size: ['100%', '100%'], controls: wrapperControls };
         root.kz_dlg_forms = Object.assign({}, KZ_FORM_BRANCH_STUB);
+
+        const hasMouse = p.menus.some(m => m.javaMode === 'mouse');
+        let hudScreenJson = null;
+        if (hasMouse) {
+            const bhud = buildBedrockHudUi();
+            uiDefs.push('ui/kz_bhud.json');
+            files.push({ path: 'ui/kz_bhud.json', text: bhud.kzBhudJson });
+            hudScreenJson = bhud.hudScreenJson;
+            root.third_party_server_screen = {
+                force_render_below: true,
+                '$screen_animations': [],
+                '$background_animations': []
+            };
+            const clickEntry = { 'bhud_click@kz_bhud.click_screen': {} };
+            if (mySlot === 'kz_gui_forms_15') {
+                root[mySlot].controls.push(clickEntry);
+            } else {
+                root.kz_gui_forms_15 = { type: 'panel', size: ['100%', '100%'], controls: [clickEntry] };
+            }
+        }
+
         return {
             defsJson: JSON.stringify({ ui_defs: uiDefs }, null, 2) + '\n',
             serverFormJson: JSON.stringify(root, null, 2) + '\n',
+            hudScreenJson,
             files
+        };
+    }
+
+    /* ───────────── Bedrock: Dynamic HUD Menu Renderer (hud_screen.json + kz_bhud.json) ───────────── */
+
+    const BHUD_SLOT_COUNT = 128;
+    const BEDROCK_TOOLTIP_STYLES = Object.freeze({
+        kaizer_slate: {
+            label: 'Kaizer Slate',
+            fill: '#0e1525', border: '#38bdf8', accent: '#7dd3fc',
+            base64: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAVElEQVR4nGNgYGBgYOUQ+E8OZoBpttj7gywMNgREqCYv/S+mZPWDFAzSg2FA7eU///lEVb/gwyA1OA0gpBmGRw0YNQCvAWQnZQmTGLIwSo4kNzsDAHwKcCAk38VGAAAAAElFTkSuQmCC',
+            slice: 4
+        },
+        amethyst_dark: {
+            label: 'Amethyst',
+            fill: '#120c1c', border: '#c084fc', accent: '#d8b4fe',
+            base64: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAVElEQVR4nGNgYGBgYGfh+U8OZoBpPtDyhywMNgRE1Fkd+S8nbPCDFAzSg2HAjS3//gvxyHzBh0FqcBpASDMMjxowagBeA8hOyj6yVWRhlBxJbnYGAMCXdjBQpQfBAAAAAElFTkSuQmCC',
+            slice: 4
+        },
+        emerald_dark: {
+            label: 'Emerald',
+            fill: '#0b1915', border: '#34d399', accent: '#6ee7b7',
+            base64: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAVElEQVR4nGNgYGBgYOHi+E8OZoBpNrk8kywMNgRECEzM+C+oofiDFAzSg2FA3vPt/7klRb/gwyA1OA0gpBmGRw0YNQCvAWQnZa4gO7IwSo4kNzsDAEGDW+Box/BbAAAAAElFTkSuQmCC',
+            slice: 4
+        },
+        crimson_dark: {
+            label: 'Crimson',
+            fill: '#1a0d12', border: '#fb7185', accent: '#fda4af',
+            base64: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAVElEQVR4nGNgYGBg4GJh/08OZoBp/l3YShYGGwIi9un5/dcSlvlBCgbpwTDg75L1/6V4hb7gwyA1OA0gpBmGRw0YNQCvAWQn5WIJPbIwSo4kNzsDAKoqZrxN3Jg0AAAAAElFTkSuQmCC',
+            slice: 4
+        },
+        frosted_slate: {
+            label: 'Frosted',
+            fill: '#161a22', border: '#cbd5e1', accent: '#f1f5f9',
+            base64: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAVElEQVR4nGNgYGBg4OQW+E8OZoBpPn31IVkYbAiISCnp/q+gZvSNFAzSg2HAx68//4tJKX3Ch0FqcBpASDMMjxowagBeA8hOysaOoWRhlBxJbnYGALqthYRCd97oAAAAAElFTkSuQmCC',
+            slice: 4
+        }
+    });
+
+    function pngDimensionsFromBase64(b64) {
+        try {
+            const clean = String(b64 || '').replace(/^data:[^,]+,/, '');
+            const bin = atob(clean.slice(0, 64));
+            if (bin.length >= 24 && bin.charCodeAt(1) === 0x50 && bin.charCodeAt(2) === 0x4E && bin.charCodeAt(3) === 0x47) {
+                const w = ((bin.charCodeAt(16) << 24) | (bin.charCodeAt(17) << 16) | (bin.charCodeAt(18) << 8) | bin.charCodeAt(19)) >>> 0;
+                const h = ((bin.charCodeAt(20) << 24) | (bin.charCodeAt(21) << 16) | (bin.charCodeAt(22) << 8) | bin.charCodeAt(23)) >>> 0;
+                if (w > 0 && h > 0 && w <= 2048 && h <= 2048) return [w, h];
+            }
+        } catch {}
+        return [16, 16];
+    }
+
+    function bhudTexturesFor(project) {
+        const s = (project && project.settings) || {};
+        const key = String(s.bedrockTooltipStyle || 'kaizer_slate');
+        const customRaw = String(s.bedrockTooltipImage || '').trim();
+        let tipB64 = BEDROCK_TOOLTIP_STYLES.kaizer_slate.base64;
+        let tipSlice = 4;
+        let tipSize = [16, 16];
+        if (key === 'custom' && customRaw) {
+            tipB64 = customRaw.replace(/^data:[^,]+,/, '');
+            tipSize = pngDimensionsFromBase64(tipB64);
+            tipSlice = Math.max(2, Math.min(Math.floor(Math.min(tipSize[0], tipSize[1]) / 2) - 1, parseInt(s.bedrockTooltipSlice, 10) || 4));
+        } else if (BEDROCK_TOOLTIP_STYLES[key]) {
+            tipB64 = BEDROCK_TOOLTIP_STYLES[key].base64;
+            tipSlice = BEDROCK_TOOLTIP_STYLES[key].slice;
+        }
+        return [
+            { path: 'textures/kz_bhud/white.png', base64: 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAADklEQVR4nGP4DwUMMAYAj4IP8TylVlEAAAAASUVORK5CYII=' },
+            { path: 'textures/kz_bhud/tip_bg.png', base64: tipB64 },
+            { path: 'textures/kz_bhud/tip_bg.json', text: JSON.stringify({ nineslice_size: tipSlice, base_size: tipSize }) + '\n' },
+            { path: 'textures/kz_bhud/input_bg.png', base64: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAI0lEQVR4nGMIWvDhPyWYAUSISGt8IgePGjBqwKgB1DaAEgwAcWOosBMmKxUAAAAASUVORK5CYII=' },
+            { path: 'textures/kz_bhud/input_bg.json', text: '{"nineslice_size":2,"base_size":[16,16]}\n' }
+        ];
+    }
+
+    function buildBedrockHudUi() {
+        const bossBindAlways = { binding_type: 'collection', binding_collection_name: 'boss_bars', binding_name: '#bossName', binding_condition: 'always' };
+        const bossBindVis = { binding_type: 'collection', binding_collection_name: 'boss_bars', binding_name: '#bossName', binding_condition: 'always_when_visible' };
+        const btnBindVis = { binding_type: 'collection', binding_collection_name: 'form_buttons', binding_name: '#form_button_text', binding_condition: 'always_when_visible' };
+        const hudScreen = {
+            namespace: 'hud',
+            hud_screen: { render_only_when_topmost: false },
+            root_panel: {
+                modifications: [{
+                    array_name: 'controls',
+                    operation: 'insert_back',
+                    value: [{ 'kz_bhud_root@kz_bhud.root': {} }]
+                }]
+            },
+            boss_health_panel: {
+                bindings: [
+                    { binding_type: 'collection', binding_collection_name: 'boss_bars', binding_name: '#bar_visible', binding_condition: 'always' },
+                    bossBindAlways,
+                    { binding_type: 'view', source_property_name: "('%.3s' * #bossName)", target_property_name: '#kz_p3', binding_condition: 'always' },
+                    { binding_type: 'view', source_property_name: "('%.6s' * #bossName)", target_property_name: '#kz_p6', binding_condition: 'always' },
+                    { binding_type: 'view', source_property_name: '(#kz_p6 - #kz_p3)', target_property_name: '#kz_sig', binding_condition: 'always' },
+                    { binding_type: 'view', source_property_name: "(#bar_visible and (not (#bossName = '')) and (not (#kz_sig = 'KZH')))", target_property_name: '#visible', binding_condition: 'always' }
+                ]
+            },
+            hotbar_chooser: {
+                bindings: [
+                    { binding_name: '#hud_title_text_string', binding_type: 'global' },
+                    { binding_type: 'view', source_property_name: "((#hud_title_text_string - '~menu') = #hud_title_text_string)", target_property_name: '#visible' }
+                ]
+            },
+            hud_title_text: {
+                bindings: [
+                    { binding_name: '#hud_title_text_string', binding_type: 'global' },
+                    { binding_type: 'view', source_property_name: "((#hud_title_text_string - '@zelisce/custom_bossbars') = #hud_title_text_string)", target_property_name: '#visible' }
+                ]
+            }
+        };
+        const slots = [];
+        for (let i = 0; i < BHUD_SLOT_COUNT; i++) {
+            slots.push({ [`s${i}@kz_bhud.${i === 0 ? 'hud_slot_dim' : 'hud_slot'}`]: { collection_index: i, layer: i + 1 } });
+        }
+        const textBranch = (name, code, align, scale) => ({
+            [name]: {
+                type: 'panel',
+                size: ['100%', '100%'],
+                visible: false,
+                bindings: [{ binding_type: 'view', source_property_name: `(#k = '${code}')`, target_property_name: '#visible', binding_condition: 'always_when_visible', source_control_name: 'dec', resolve_sibling_scope: true }],
+                controls: [{
+                    lbl: {
+                        type: 'label',
+                        size: ['100%', '100%'],
+                        localize: false,
+                        shadow: true,
+                        text: '#text',
+                        text_alignment: align,
+                        font_scale_factor: scale,
+                        bindings: [
+                            bossBindVis,
+                            { binding_type: 'view', source_property_name: "('%.32s' * #bossName)", target_property_name: '#hd', binding_condition: 'always_when_visible' },
+                            { binding_type: 'view', source_property_name: '(#bossName - #hd)', target_property_name: '#text', binding_condition: 'always_when_visible' }
+                        ]
+                    }
+                }]
+            }
+        });
+        const imgBranch = (name, code, bilinear) => ({
+            [name]: {
+                type: 'panel',
+                size: ['100%', '100%'],
+                visible: false,
+                bindings: [{ binding_type: 'view', source_property_name: `(#k = '${code}')`, target_property_name: '#visible', binding_condition: 'always_when_visible', source_control_name: 'dec', resolve_sibling_scope: true }],
+                controls: [{
+                    img: {
+                        type: 'image',
+                        size: ['100%', '100%'],
+                        keep_ratio: false,
+                        bilinear,
+                        bindings: [
+                            bossBindVis,
+                            { binding_type: 'view', source_property_name: "('%.32s' * #bossName)", target_property_name: '#hd', binding_condition: 'always_when_visible' },
+                            { binding_type: 'view', source_property_name: '(#bossName - #hd)', target_property_name: '#texture', binding_condition: 'always_when_visible' }
+                        ]
+                    }
+                }]
+            }
+        });
+        const kzBhud = {
+            namespace: 'kz_bhud',
+            root: {
+                type: 'panel',
+                size: ['100%', '100%'],
+                layer: 250,
+                controls: [{
+                    origin: {
+                        type: 'collection_panel',
+                        collection_name: 'boss_bars',
+                        anchor_from: 'center',
+                        anchor_to: 'center',
+                        size: [1, 1],
+                        controls: slots
+                    }
+                }]
+            },
+            hud_slot_dim: {
+                type: 'panel',
+                size: [1, 1],
+                anchor_from: 'top_left',
+                anchor_to: 'top_left',
+                visible: false,
+                bindings: [
+                    bossBindAlways,
+                    { binding_type: 'view', source_property_name: "('%.3s' * #bossName)", target_property_name: '#p03', binding_condition: 'always' },
+                    { binding_type: 'view', source_property_name: "('%.7s' * #bossName)", target_property_name: '#p07', binding_condition: 'always' },
+                    { binding_type: 'view', source_property_name: '(#p07 - #p03)', target_property_name: '#sig', binding_condition: 'always' },
+                    { binding_type: 'view', source_property_name: "(#sig = 'KZH1')", target_property_name: '#visible', binding_condition: 'always' }
+                ],
+                controls: [
+                    {
+                        dim_bg: {
+                            type: 'image',
+                            texture: 'textures/kz_bhud/white',
+                            color: [0.0, 0.0, 0.0],
+                            alpha: 0.52,
+                            anchor_from: 'center',
+                            anchor_to: 'center',
+                            size: [3000, 2000],
+                            keep_ratio: false,
+                            layer: 0
+                        }
+                    },
+                    { 'slot_fg@kz_bhud.hud_slot': { collection_index: 0, layer: 1 } }
+                ]
+            },
+            hud_slot: {
+                type: 'panel',
+                size: [1, 1],
+                anchor_from: 'top_left',
+                anchor_to: 'top_left',
+                visible: false,
+                bindings: [
+                    bossBindAlways,
+                    { binding_type: 'view', source_property_name: "('%.3s' * #bossName)", target_property_name: '#p03', binding_condition: 'always' },
+                    { binding_type: 'view', source_property_name: "('%.7s' * #bossName)", target_property_name: '#p07', binding_condition: 'always' },
+                    { binding_type: 'view', source_property_name: '(#p07 - #p03)', target_property_name: '#sig', binding_condition: 'always' },
+                    { binding_type: 'view', source_property_name: "(#sig = 'KZH1')", target_property_name: '#visible', binding_condition: 'always' }
+                ],
+                controls: [{
+                    pos: {
+                        type: 'panel',
+                        size: [1, 1],
+                        anchor_from: 'top_left',
+                        anchor_to: 'top_left',
+                        use_anchored_offset: true,
+                        property_bag: { '#anchored_offset_value_x': 0.0, '#anchored_offset_value_y': 0.0 },
+                        bindings: [
+                            bossBindVis,
+                            { binding_type: 'view', source_property_name: "('%.8s' * #bossName)", target_property_name: '#p08', binding_condition: 'always_when_visible' },
+                            { binding_type: 'view', source_property_name: "('%.14s' * #bossName)", target_property_name: '#p14', binding_condition: 'always_when_visible' },
+                            { binding_type: 'view', source_property_name: "('%.20s' * #bossName)", target_property_name: '#p20', binding_condition: 'always_when_visible' },
+                            { binding_type: 'view', source_property_name: '(#p14 - #p08)', target_property_name: '#anchored_offset_value_x', binding_condition: 'always_when_visible' },
+                            { binding_type: 'view', source_property_name: '(#p20 - #p14)', target_property_name: '#anchored_offset_value_y', binding_condition: 'always_when_visible' }
+                        ],
+                        controls: [{
+                            unshift: {
+                                type: 'panel',
+                                size: [1, 1],
+                                anchor_from: 'top_left',
+                                anchor_to: 'top_left',
+                                offset: [-2000, -2000],
+                                controls: [{
+                                    box: {
+                                        type: 'panel',
+                                        size: [1, 1],
+                                        anchor_from: 'top_left',
+                                        anchor_to: 'top_left',
+                                        use_anchored_offset: true,
+                                        property_bag: { '#anchored_offset_value_x': 0.0, '#anchored_offset_value_y': 0.0, '#size_binding_x': 0.0, '#size_binding_y': 0.0 },
+                                        bindings: [
+                                            bossBindVis,
+                                            { binding_type: 'view', source_property_name: "('%.20s' * #bossName)", target_property_name: '#p20', binding_condition: 'always_when_visible' },
+                                            { binding_type: 'view', source_property_name: "('%.26s' * #bossName)", target_property_name: '#p26', binding_condition: 'always_when_visible' },
+                                            { binding_type: 'view', source_property_name: "('%.32s' * #bossName)", target_property_name: '#p32', binding_condition: 'always_when_visible' },
+                                            { binding_type: 'view', source_property_name: '(#p26 - #p20)', target_property_name: '#size_binding_x', binding_condition: 'always_when_visible' },
+                                            { binding_type: 'view', source_property_name: '(#p32 - #p26)', target_property_name: '#size_binding_y', binding_condition: 'always_when_visible' }
+                                        ],
+                                        controls: [
+                                            {
+                                                dec: {
+                                                    type: 'panel',
+                                                    size: [0, 0],
+                                                    bindings: [
+                                                        bossBindVis,
+                                                        { binding_type: 'view', source_property_name: "('%.7s' * #bossName)", target_property_name: '#h7', binding_condition: 'always_when_visible' },
+                                                        { binding_type: 'view', source_property_name: "('%.8s' * #bossName)", target_property_name: '#h8', binding_condition: 'always_when_visible' },
+                                                        { binding_type: 'view', source_property_name: '(#h8 - #h7)', target_property_name: '#k', binding_condition: 'always_when_visible' }
+                                                    ]
+                                                }
+                                            },
+                                            imgBranch('img_crisp', 'I', false),
+                                            imgBranch('img_smooth', 'S', true),
+                                            {
+                                                head_wrap: {
+                                                    type: 'panel',
+                                                    size: ['100%', '100%'],
+                                                    clips_children: true,
+                                                    visible: false,
+                                                    bindings: [{ binding_type: 'view', source_property_name: "(#k = 'H')", target_property_name: '#visible', binding_condition: 'always_when_visible', source_control_name: 'dec', resolve_sibling_scope: true }],
+                                                    controls: [{
+                                                        doll: {
+                                                            type: 'custom',
+                                                            renderer: 'live_player_renderer',
+                                                            anchor_from: 'top_middle',
+                                                            anchor_to: 'top_middle',
+                                                            size: [48, 130],
+                                                            offset: [0, 11],
+                                                            layer: 1,
+                                                            property_bag: { '#look_at_cursor': false, '#use_skin_gui_adjustments': false, '#rotation': 'custom_y', '#rotation_y': 0 }
+                                                        }
+                                                    }]
+                                                }
+                                            },
+                                            textBranch('txt_l', 'T', 'left', 1.0),
+                                            textBranch('txt_c', 'C', 'center', 1.0),
+                                            textBranch('txt_r', 'R', 'right', 1.0),
+                                            textBranch('txt_sl', 't', 'left', 0.75),
+                                            textBranch('txt_sc', 'c', 'center', 0.75),
+                                            textBranch('txt_sr', 'r', 'right', 0.75),
+                                            textBranch('txt_lg', 'B', 'center', 1.25)
+                                        ]
+                                    }
+                                }]
+                            }
+                        }]
+                    }
+                }]
+            },
+            click_screen: {
+                type: 'panel',
+                size: ['100%', '100%'],
+                visible: false,
+                bindings: [
+                    { binding_name: '#title_text', binding_condition: 'always' },
+                    { binding_type: 'view', source_property_name: "(not ((#title_text - 'kz:bhud|') = #title_text))", target_property_name: '#visible', binding_condition: 'always' }
+                ],
+                controls: [
+                    {
+                        cancel_handler: {
+                            type: 'input_panel',
+                            size: ['100%', '100%'],
+                            layer: 1,
+                            button_mappings: [
+                                { from_button_id: 'button.menu_cancel', to_button_id: 'button.menu_exit', mapping_type: 'global' }
+                            ]
+                        }
+                    },
+                    {
+                        btn_factory: {
+                            type: 'stack_panel',
+                            orientation: 'vertical',
+                            anchor_from: 'center',
+                            anchor_to: 'top_left',
+                            size: ['100%', '100%'],
+                            layer: 20,
+                            collection_name: 'form_buttons',
+                            factory: { name: 'buttons', control_name: 'kz_bhud.click_btn' },
+                            bindings: [{ binding_name: '#form_button_length', binding_name_override: '#collection_length', binding_condition: 'always_when_visible' }]
+                        }
+                    }
+                ]
+            },
+            click_btn: {
+                type: 'panel',
+                size: ['100%', 0],
+                anchor_from: 'top_left',
+                anchor_to: 'top_left',
+                controls: [{
+                    unit: {
+                        type: 'panel',
+                        size: [1, 1],
+                        anchor_from: 'top_left',
+                        anchor_to: 'top_left',
+                        controls: [{
+                            pos: {
+                                type: 'panel',
+                                size: [1, 1],
+                                anchor_from: 'top_left',
+                                anchor_to: 'top_left',
+                                use_anchored_offset: true,
+                                property_bag: { '#anchored_offset_value_x': 0.0, '#anchored_offset_value_y': 0.0 },
+                                bindings: [
+                                    btnBindVis,
+                                    { binding_type: 'view', source_property_name: "('%.4s' * #form_button_text)", target_property_name: '#p04', binding_condition: 'always_when_visible' },
+                                    { binding_type: 'view', source_property_name: "('%.10s' * #form_button_text)", target_property_name: '#p10', binding_condition: 'always_when_visible' },
+                                    { binding_type: 'view', source_property_name: "('%.16s' * #form_button_text)", target_property_name: '#p16', binding_condition: 'always_when_visible' },
+                                    { binding_type: 'view', source_property_name: '(#p10 - #p04)', target_property_name: '#anchored_offset_value_x', binding_condition: 'always_when_visible' },
+                                    { binding_type: 'view', source_property_name: '(#p16 - #p10)', target_property_name: '#anchored_offset_value_y', binding_condition: 'always_when_visible' }
+                                ],
+                                controls: [{
+                                    unshift: {
+                                        type: 'panel',
+                                        size: [1, 1],
+                                        anchor_from: 'top_left',
+                                        anchor_to: 'top_left',
+                                        offset: [-2000, -2000],
+                                        controls: [{
+                                            box: {
+                                                type: 'panel',
+                                                size: [1, 1],
+                                                anchor_from: 'top_left',
+                                                anchor_to: 'top_left',
+                                                use_anchored_offset: true,
+                                                property_bag: { '#anchored_offset_value_x': 0.0, '#anchored_offset_value_y': 0.0, '#size_binding_x': 0.0, '#size_binding_y': 0.0 },
+                                                bindings: [
+                                                    btnBindVis,
+                                                    { binding_type: 'view', source_property_name: "('%.16s' * #form_button_text)", target_property_name: '#p16', binding_condition: 'always_when_visible' },
+                                                    { binding_type: 'view', source_property_name: "('%.22s' * #form_button_text)", target_property_name: '#p22', binding_condition: 'always_when_visible' },
+                                                    { binding_type: 'view', source_property_name: "('%.28s' * #form_button_text)", target_property_name: '#p28', binding_condition: 'always_when_visible' },
+                                                    { binding_type: 'view', source_property_name: '(#p22 - #p16)', target_property_name: '#size_binding_x', binding_condition: 'always_when_visible' },
+                                                    { binding_type: 'view', source_property_name: '(#p28 - #p22)', target_property_name: '#size_binding_y', binding_condition: 'always_when_visible' }
+                                                ],
+                                                controls: [{
+                                                    hit: {
+                                                        type: 'button',
+                                                        size: ['100%', '100%'],
+                                                        default_control: 'def',
+                                                        hover_control: 'hov',
+                                                        pressed_control: 'hov',
+                                                        sound_name: 'random.click',
+                                                        sound_volume: 1.0,
+                                                        button_mappings: [
+                                                            { from_button_id: 'button.menu_select', to_button_id: 'button.form_button_click', mapping_type: 'pressed' },
+                                                            { from_button_id: 'button.menu_ok', to_button_id: 'button.form_button_click', mapping_type: 'focused' }
+                                                        ],
+                                                        bindings: [{ binding_type: 'collection_details', binding_collection_name: 'form_buttons' }],
+                                                        controls: [
+                                                            { def: { type: 'panel', size: ['100%', '100%'] } },
+                                                            {
+                                                                hov: {
+                                                                    type: 'panel',
+                                                                    size: ['100%', '100%'],
+                                                                    controls: [
+                                                                        { hl: { type: 'image', texture: 'textures/kz_bhud/white', size: ['100%', '100%'], keep_ratio: false, alpha: 0.18 } },
+                                                                        {
+                                                                            tip: {
+                                                                                type: 'panel',
+                                                                                anchor_from: 'top_middle',
+                                                                                anchor_to: 'bottom_middle',
+                                                                                offset: [0, -6],
+                                                                                size: ['100%c', '100%c'],
+                                                                                layer: 120,
+                                                                                bindings: [
+                                                                                    { binding_name: '#form_button_text', binding_type: 'collection', binding_collection_name: 'form_buttons', binding_condition: 'always_when_visible' },
+                                                                                    { binding_type: 'view', source_property_name: "('%.28s' * #form_button_text)", target_property_name: '#hd', binding_condition: 'always_when_visible' },
+                                                                                    { binding_type: 'view', source_property_name: '(#form_button_text - #hd)', target_property_name: '#tip_s', binding_condition: 'always_when_visible' },
+                                                                                    { binding_type: 'view', source_property_name: "(not (#tip_s = ''))", target_property_name: '#visible', binding_condition: 'always_when_visible' }
+                                                                                ],
+                                                                                controls: [{
+                                                                                    bg: {
+                                                                                        type: 'image',
+                                                                                        texture: 'textures/kz_bhud/tip_bg',
+                                                                                        size: ['100%c + 16px', '100%c + 12px'],
+                                                                                        keep_ratio: false,
+                                                                                        bilinear: false,
+                                                                                        layer: 1,
+                                                                                        controls: [{
+                                                                                            lbl: {
+                                                                                                type: 'label',
+                                                                                                text: '#text',
+                                                                                                size: ['default', 'default'],
+                                                                                                max_size: [220, 'default'],
+                                                                                                anchor_from: 'center',
+                                                                                                anchor_to: 'center',
+                                                                                                text_alignment: 'left',
+                                                                                                font_scale_factor: 1.0,
+                                                                                                localize: false,
+                                                                                                shadow: true,
+                                                                                                color: [1.0, 1.0, 1.0],
+                                                                                                layer: 2,
+                                                                                                bindings: [
+                                                                                                    { binding_name: '#form_button_text', binding_type: 'collection', binding_collection_name: 'form_buttons', binding_condition: 'always_when_visible' },
+                                                                                                    { binding_type: 'view', source_property_name: "('%.28s' * #form_button_text)", target_property_name: '#hd', binding_condition: 'always_when_visible' },
+                                                                                                    { binding_type: 'view', source_property_name: '(#form_button_text - #hd)', target_property_name: '#text', binding_condition: 'always_when_visible' }
+                                                                                                ]
+                                                                                            }
+                                                                                        }]
+                                                                                    }
+                                                                                }]
+                                                                            }
+                                                                        }
+                                                                    ]
+                                                                }
+                                                            }
+                                                        ]
+                                                    }
+                                                }]
+                                            }
+                                        }]
+                                    }
+                                }]
+                            }
+                        }]
+                    }
+                }]
+            }
+        };
+        return {
+            hudScreenJson: JSON.stringify(hudScreen, null, 2) + '\n',
+            kzBhudJson: formatBedrockJson(kzBhud) + '\n'
         };
     }
 
@@ -2221,7 +3345,7 @@
             const refNs = clean.slice(0, dot);
             const refName = clean.slice(dot + 1);
             if (!nsSymbols.has(refNs)) return; // vanilla namespace (e.g. common.*)
-            // Vanilla server_form built-ins extended by our pack
+            // Vanilla server_form & chest built-ins extended by our pack
             if (refNs === 'server_form' && (refName === 'long_form' || refName === 'custom_form')) return;
             if (!nsSymbols.get(refNs).has(refName)) {
                 add('error', `Bedrock UI ${ctxPath} references undefined control/animation "@${refNs}.${refName}".`, menuId);
@@ -2358,8 +3482,77 @@
         return JSON.stringify(v).replace(/[\ue000-\uf8ff]/g, ch => '\\u' + ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0'));
     }
 
-    function menuYaml(p, menu, tilesOf) {
-        const slots = bedrockSlots(menu);
+    /**
+     * Plans the single baked static background PNG for Bedrock Dynamic HUD on a Real mouse page.
+     * Flattens all static images, buttons, items, and labels that do not sit on top of an earlier
+     * dynamic element into one high-res PNG so Bedrock only needs a handful of live BossBar slots.
+     */
+    function planBedrockHudSheet(p, menu) {
+        const visible = (menu.elements || []).filter(e => !e.hidden
+            && !(e.type === 'image' && !p.images[e.image])
+            && !(e.type === 'item' && !String(e.item || '').trim())
+            && !(e.type === 'custom_model' && !String(e.modelId || '').trim())
+            && !(e.type === 'input' && !String(e.varName || '').trim()));
+        const dynBoxes = [];
+        const items = [];
+        const bakedIds = new Set();
+        const bakedBgIds = new Set();
+        const hasThinScript = (s) => /[\u0E00-\u109F]/.test(String(s || ''));
+        let nativeScriptCount = 0;
+        const boxOf = (e) => ({ x: M().int(e.x, 0), y: M().int(e.y, 0), w: Math.max(1, M().int(e.w, 1)), h: Math.max(1, M().int(e.h, 1)) });
+        const overlapsAny = (b) => dynBoxes.some(d => b.x < d.x + d.w && b.x + b.w > d.x && b.y < d.y + d.h && b.y + b.h > d.y);
+        for (const e of visible) {
+            const b = boxOf(e);
+            const hasVis = hasVisibility(e);
+            const isTog = isToggleBtn(e);
+            const liveTxt = GS.Mouse ? GS.Mouse.isLiveText(e) : false;
+            const rawItem = String(e.item || '').trim();
+            const isDynItem = e.type === 'item' && isDynamicItemSpec(rawItem);
+            const hasAnim = (e.type === 'image' || e.type === 'button') && Array.isArray(e.frames) && e.frames.some(id => id && p.images[id]);
+            const keepTextNative = nativeScriptCount < 24 && (
+                (e.type === 'text' && hasThinScript(e.text)) ||
+                (e.type === 'button' && hasThinScript(e.label))
+            );
+            if (e.type === 'button' && !hasVis && !isTog && !hasAnim && (liveTxt || keepTextNative)) {
+                if (keepTextNative && !liveTxt) nativeScriptCount++;
+                if (e.image && p.images[e.image] && !overlapsAny(b)) {
+                    items.push({ el: e, faceOnly: true });
+                    bakedBgIds.add(e.id);
+                }
+                dynBoxes.push(b);
+                continue;
+            }
+            if (e.type === 'text' && keepTextNative && !liveTxt) {
+                nativeScriptCount++;
+                dynBoxes.push(b);
+                continue;
+            }
+            const isStaticType = e.type === 'image' || e.type === 'button' || e.type === 'text' || e.type === 'item' || e.type === 'custom_model';
+            if (isStaticType && !hasVis && !isTog && !hasAnim && !liveTxt && !isDynItem) {
+                const hasVisual = (e.type === 'image' && e.image && p.images[e.image])
+                    || (e.type === 'button' && ((e.image && p.images[e.image]) || String(e.label || '').length > 0))
+                    || (e.type === 'text' && String(e.text || '').length > 0)
+                    || e.type === 'item'
+                    || e.type === 'custom_model';
+                if (hasVisual && !overlapsAny(b)) {
+                    items.push({ el: e, faceOnly: false });
+                    bakedIds.add(e.id);
+                    continue;
+                }
+            }
+            dynBoxes.push(b);
+        }
+        const mSlug = M().slug(menu.id, 'm');
+        return {
+            sheetPath: items.length ? `textures/${p.namespace}_gui/bhud_${mSlug}` : '',
+            items,
+            bakedIds,
+            bakedBgIds
+        };
+    }
+
+    function menuYaml(p, menu, tilesOf, mouseInfo) {
+        const slots = bedrockSlots(menu, p.namespace);
         const clips = GS.Motion.resolve(menu);
         const L = [];
         L.push(`# Menu "${menu.id}" — generated by KaizerHUD Studio (GUI Studio). Export again to change it.`);
@@ -2371,10 +3564,38 @@
         L.push(`refresh-ticks: ${Math.max(0, M().int(menu.refreshTicks, 20))}`);
         L.push(`open-sound: ${q(menu.openSound || '')}`);
         L.push(`bedrock-title: ${q(bedrockMarker(p.namespace, menu.id) + (menu.title || ''))}`);
-        L.push(`bedrock-slots: ${slots.size}`);
+        L.push(`bedrock-slots: ${slots._total != null ? slots._total : slots.size}`);
+        const bhudSheet = mouseInfo ? planBedrockHudSheet(p, menu) : null;
+        if (bhudSheet && bhudSheet.sheetPath) L.push(`bedrock-sheet: ${q(bhudSheet.sheetPath)}`);
         L.push(`fullscreen: ${!!menu.fullscreen}`);
         L.push(`backdrop: ${q(menu.backdrop || '#000000')}`);
         L.push(`backdrop-alpha: ${M().clamp(M().num(menu.backdropAlpha, 0.6), 0, 1)}`);
+        if (mouseInfo) {
+            L.push('java-mode: mouse');
+            L.push('mouse:');
+            L.push(`  width: ${mouseInfo.width}`);
+            L.push(`  lines: ${mouseInfo.lines}`);
+            L.push(`  close-label: ${q(mouseInfo.closeLabel)}`);
+            L.push(`  title: ${!!mouseInfo.showTitle}`);
+            if (mouseInfo.layers.length) {
+                L.push('  layers:');
+                mouseInfo.layers.forEach(ly => {
+                    if (ly.kind === 'bg') {
+                        const arr = ly.tiles.map(t => `{ x: ${t.x}, w: ${t.w}, g: ${glyphEsc(t.cp)} }`).join(', ');
+                        L.push(`    - bg: [ ${arr} ]`);
+                    } else {
+                        L.push(`    - el: ${q(ly.id)}`);
+                    }
+                });
+            } else {
+                L.push('  layers: []');
+            }
+        }
+        const startVars = Object.entries(menu.vars || {});
+        if (startVars.length) {
+            L.push('vars:');
+            startVars.forEach(([k, v]) => L.push(`  ${q(k)}: ${q(v)}`));
+        }
         if (menu.prevPage) L.push(`prev-page: ${q(menu.prevPage)}`);
         if (menu.nextPage) L.push(`next-page: ${q(menu.nextPage)}`);
         if (clips.open) L.push(`motion: ${flow({ open: clips.open })}`);
@@ -2389,6 +3610,10 @@
             L.push(`    y: ${M().int(e.y, 0)}`);
             L.push(`    w: ${M().int(e.w, 1)}`);
             L.push(`    h: ${M().int(e.h, 1)}`);
+            if (bhudSheet) {
+                if (bhudSheet.bakedIds.has(e.id)) L.push('    bedrock-baked: true');
+                else if (bhudSheet.bakedBgIds.has(e.id)) L.push('    bedrock-baked-bg: true');
+            }
             if (e.scrollGroup) L.push(`    scroll-group: ${q(e.scrollGroup)}`);
             const pictureYaml = (imageId, key, tilesKey) => {
                 const ts = tilesOf(imageId, M().int(e.w, 1), M().int(e.h, 1), e.detail || 1);
@@ -2403,7 +3628,10 @@
                 }
             };
             if (e.type === 'image' || e.type === 'button') {
-                if (e.image && p.images[e.image]) pictureYaml(e.image, 'glyph');
+                if (e.image && p.images[e.image]) {
+                    pictureYaml(e.image, 'glyph');
+                    if (mouseInfo) L.push(`    bedrock-image: ${q(`textures/${p.namespace}_gui/${e.image}`)}`);
+                }
                 const frames = [e.image].concat(e.frames || []).filter(id => id && p.images[id]);
                 if (e.image && p.images[e.image] && frames.length > 1) {
                     // animated picture: every frame as its own glyph(s), same layout as `tiles`
@@ -2435,7 +3663,10 @@
                     if (e.togglePapi) L.push(`    toggle-papi: ${q(e.togglePapi)}`);
                     if (e.toggleOnValue) L.push(`    toggle-on-value: ${q(e.toggleOnValue)}`);
                     L.push(`    toggle-default: ${e.toggleDefault !== false}`);
-                    if (e.offImage && p.images[e.offImage]) pictureYaml(e.offImage, 'off-glyph', 'off-tiles');
+                    if (e.offImage && p.images[e.offImage]) {
+                        pictureYaml(e.offImage, 'off-glyph', 'off-tiles');
+                        if (mouseInfo) L.push(`    bedrock-off-image: ${q(`textures/${p.namespace}_gui/${e.offImage}`)}`);
+                    }
                     if (e.offHoverImage && p.images[e.offHoverImage]) pictureYaml(e.offHoverImage, 'off-hover-glyph', 'off-hover-tiles');
                     const onActs = (e.onActions || []).map(a => String(a).trim()).filter(Boolean);
                     if (onActs.length) { L.push('    on-actions:'); onActs.forEach(a => L.push(`      - ${q(a)}`)); }
@@ -2466,6 +3697,9 @@
                     L.push(`    bedrock-slot: ${slots.get(e.id)}`);
                     // the picture packed into the Bedrock pack (item pictures from the game files / plugin packs,
                     // or the Bedrock texture override): the plugin cannot know these paths by itself
+                    const tex = GS.Items ? GS.Items.bedrockTexture(e) : null;
+                    if (tex && (String(e.bedrockTexture || '').trim() || tex.startsWith('textures/kaizerui/'))) L.push(`    bedrock-texture: ${q(tex)}`);
+                } else if (mouseInfo) {
                     const tex = GS.Items ? GS.Items.bedrockTexture(e) : null;
                     if (tex && (String(e.bedrockTexture || '').trim() || tex.startsWith('textures/kaizerui/'))) L.push(`    bedrock-texture: ${q(tex)}`);
                 }
@@ -2529,6 +3763,51 @@
                 if (acts.length) { L.push('    actions:'); acts.forEach(a => L.push(`      - ${q(a)}`)); }
                 else L.push('    actions: []');
             }
+            if (e.type === 'control') {
+                const cvals = GS.Controls ? GS.Controls.valuesOf(e) : [];
+                L.push(`    control-kind: ${q(e.controlKind || 'slider')}`);
+                L.push(`    var-name: ${q(e.varName || 'setting')}`);
+                L.push(`    default-value: ${q(GS.Controls ? GS.Controls.resolveValue(e) : (e.defaultValue || ''))}`);
+                if (e.unit) L.push(`    unit: ${q(e.unit)}`);
+                if (e.controlKind === 'switch' || e.controlKind === 'checkbox') {
+                    L.push(`    on-label: ${q(e.onLabel != null ? e.onLabel : 'On')}`);
+                    L.push(`    off-label: ${q(e.offLabel != null ? e.offLabel : 'Off')}`);
+                }
+                if (cvals.length) L.push(`    control-values: [ ${cvals.map(v => q(v)).join(', ')} ]`);
+                if (GS.Controls && GS.Controls.labelOf) {
+                    const named = cvals.filter(v => GS.Controls.labelOf(e, v) !== v);
+                    if (named.length) L.push(`    choice-labels: { ${named.map(v => `${q(v)}: ${q(GS.Controls.labelOf(e, v))}`).join(', ')} }`);
+                }
+                if (e.remember) L.push('    remember: true');
+                if (e.remember && e.applyOnJoin) L.push('    apply-on-join: true');
+                [['onActions', 'on-actions'], ['offActions', 'off-actions']].forEach(([k, yk]) => {
+                    const list = (e[k] || []).map(a => String(a).trim()).filter(Boolean);
+                    if (list.length) { L.push(`    ${yk}:`); list.forEach(a => L.push(`      - ${q(a)}`)); }
+                });
+                if (slots.has(e.id)) L.push(`    bedrock-slot: ${slots.get(e.id)}`);
+                const bcm = slots._ctrlMeta && slots._ctrlMeta.get(e.id);
+                if (bcm) {
+                    L.push('    bedrock-ctrl:');
+                    L.push(`      visual-slot: ${bcm.visualSlot}`);
+                    L.push(`      tex-prefix: ${q(bcm.texPrefix)}`);
+                    L.push('      zones:');
+                    bcm.zones.forEach(z => {
+                        const vp = z.val !== '' && z.val != null ? `, val: ${q(z.val)}` : '';
+                        L.push(`        - { slot: ${z.slot}, op: ${q(z.op)}${vp} }`);
+                    });
+                    if (bcm.popup) {
+                        L.push('      popup:');
+                        L.push(`        visual-slot: ${bcm.popup.visualSlot}`);
+                        L.push('        items:');
+                        bcm.popup.items.forEach(it => {
+                            L.push(`          - { slot: ${it.slot}, val: ${q(it.value)} }`);
+                        });
+                    }
+                }
+                const acts = (e.actions || []).map(a => String(a).trim()).filter(Boolean);
+                if (acts.length) { L.push('    actions:'); acts.forEach(a => L.push(`      - ${q(a)}`)); }
+                else L.push('    actions: []');
+            }
             if (e.type === 'text') {
                 L.push(`    text: ${q(e.text || '')}`);
                 L.push(`    color: ${q(e.color || '#ffffff')}`);
@@ -2559,7 +3838,7 @@
                     L.push(`    map-data-cells: ${bm.n}`);
                 }
             }
-            if (slots.has(e.id) && !['button', 'input', 'item', 'text'].includes(e.type)) {
+            if (slots.has(e.id) && !['button', 'input', 'control', 'item', 'text'].includes(e.type)) {
                 L.push(`    bedrock-slot: ${slots.get(e.id)}`);
             }
             if (hasVisibility(e)) {
@@ -2568,11 +3847,56 @@
             if (e.tooltip && String(e.tooltip).trim()) {
                 L.push(`    tooltip: ${q(e.tooltip)}`);
             }
+            if (mouseInfo) {
+                const dm = mouseInfo.byEl.get(e.id);
+                if (dm) {
+                    if (dm.dlg && dm.dlg.length) {
+                        L.push(`    dlg: [ ${dm.dlg.map(t => `{ x: ${t.x}, w: ${t.w}, g: ${glyphEsc(t.cp)} }`).join(', ')} ]`);
+                    }
+                    if (dm.dlgOff && dm.dlgOff.length) {
+                        L.push(`    dlg-off: [ ${dm.dlgOff.map(t => `{ x: ${t.x}, w: ${t.w}, g: ${glyphEsc(t.cp)} }`).join(', ')} ]`);
+                    }
+                    if (dm.dlgText) {
+                        L.push(`    dlg-text: { x: ${dm.dlgText.x}, y: ${dm.dlgText.y}, w: ${dm.dlgText.w}, live: true }`);
+                    }
+                    if (dm.dlgHead) {
+                        L.push(`    dlg-head: { x: ${dm.dlgHead.x}, k: ${dm.dlgHead.k}, rows: [ ${dm.dlgHead.rows.map(cp => glyphEsc(cp)).join(', ')} ] }`);
+                    }
+                    if (dm.dlgControl) {
+                        const dc = dm.dlgControl;
+                        const tileFlow = (arr) => `[ ${arr.map(t => `{ x: ${t.x}, w: ${t.w}, g: ${glyphEsc(t.cp)} }`).join(', ')} ]`;
+                        L.push('    dlg-control:');
+                        L.push(`      values: [ ${dc.values.map(v => q(v)).join(', ')} ]`);
+                        L.push('      states:');
+                        dc.values.forEach(v => {
+                            L.push(`        ${q(v)}: ${tileFlow(dc.states[v] || [])}`);
+                        });
+                        L.push('      zones:');
+                        dc.zones.forEach(z => {
+                            const valPart = z.val !== '' && z.val != null ? `, val: ${q(z.val)}` : '';
+                            L.push(`        - { x: ${z.x}, y: ${z.y}, w: ${z.w}, h: ${z.h}, op: ${q(z.op)}${valPart} }`);
+                        });
+                        if (dc.popup) {
+                            const pp = dc.popup;
+                            L.push('      popup:');
+                            L.push(`        x: ${pp.x}`);
+                            L.push(`        y: ${pp.y}`);
+                            L.push(`        w: ${pp.w}`);
+                            L.push(`        h: ${pp.h}`);
+                            L.push(`        bg: ${tileFlow(pp.bg)}`);
+                            L.push('        items:');
+                            pp.items.forEach(it => {
+                                L.push(`          - { value: ${q(it.value)}, y: ${it.y}, h: ${it.h}, sel: ${tileFlow(it.sel)} }`);
+                            });
+                        }
+                    }
+                }
+            }
         });
         return L.join('\n') + '\n';
     }
 
-    function studioYaml(p, cursorGlyph, signature) {
+    function studioYaml(p, cursorGlyph, signature, hasMouse) {
         const s = p.settings;
         return [
             '# Written by KaizerHUD Studio (GUI Studio) on every export. Do not edit: export again instead.',
@@ -2581,6 +3905,11 @@
             `font: ${q(p.namespace + ':gui')}`,
             `skin-font: ${q(p.namespace + ':' + SKIN_FONT)}`,
             ...(p.menus.some(m => m.elements.some(e => !e.hidden && e.type === 'map')) ? [`map-font: ${q(p.namespace + ':' + MAP_FONT)}`] : []),
+            ...(hasMouse ? [
+                `dialog-font: ${q(p.namespace + ':dlg')}`,
+                `dialog-space-font: ${q(p.namespace + ':dlg_sp')}`,
+                `dialog-text-font: ${q(p.namespace + ':dlg_t')}`
+            ] : []),
             `pack-version: ${p.packVersion}`,
             `pack-signature: ${q(signature || '')}`,
             'cursor:',
@@ -2647,7 +3976,7 @@ when you install this one (KaizerCore warns about them on /kcore reload).
 
 Install
 -------
-1. Put KaizerCore-1.1.0.jar (or newer) in plugins/ (from GitHub Releases, or plugins/KaizerCore/target).
+1. Put KaizerCore-1.1.2.jar (or newer) in plugins/ (from GitHub Releases, or plugins/KaizerCore/target).
    Needed: Paper / Purpur / Folia 1.21+.
    Recommended: PacketEvents (locks the camera so the mouse moves a cursor),
                 PlaceholderAPI (placeholders in texts and labels),
@@ -2705,9 +4034,17 @@ ${creditText}`;
         const cursorW = cursorSrc ? Math.max(1, Math.round(cursorSrc.w * cursorH / cursorSrc.h)) : Math.round(8 * cursorH / 12);
         const cursorGlyph = glyphs.get('__cursor', cursorW, cursorH);
         cursorGlyph.file = 'cursor';
-        const menus = p.menus.map(m => ({ id: m.id, yml: menuYaml(p, m, tilesOf) }));
-        const signature = packSignature(p, glyphs);
-        return { glyphs, cursorSrc, cursorGlyph, menus, signature, studio: studioYaml(p, cursorGlyph, signature) };
+        const hasMouse = p.menus.some(m => m.javaMode === 'mouse');
+        const dlgTable = hasMouse ? new DlgTable(p.namespace) : null;
+        const mouseMenus = new Map();
+        const menus = p.menus.map(m => {
+            const mi = m.javaMode === 'mouse' ? mouseLayers(p, m, dlgTable) : null;
+            if (mi) mouseMenus.set(m.id, mi);
+            return { id: m.id, yml: menuYaml(p, m, tilesOf, mi) };
+        });
+        const mouseData = hasMouse ? { dlgTable, mouseMenus } : null;
+        const signature = packSignature(p, glyphs, mouseData);
+        return { glyphs, cursorSrc, cursorGlyph, menus, signature, hasMouse, dlgTable, mouseMenus, studio: studioYaml(p, cursorGlyph, signature, hasMouse) };
     }
 
     /* ───────────── pack signature (Live Sync) ─────────────
@@ -2734,12 +4071,44 @@ ${creditText}`;
         imageHashCache.set(im, { data: im.data, h });
         return h;
     }
-    function packSignature(p, glyphs) {
+    function packSignature(p, glyphs, mouseData) {
         const parts = [p.namespace];
         for (const g of glyphs.all()) {
             const t = g.tile ? `${g.tile.x},${g.tile.y},${g.tile.w},${g.tile.h}` : '';
             const pic = g.imageId === '__cursor' ? imageHash(p.cursor.image && p.images[p.cursor.image]) : imageHash(p.images[g.imageId]);
             parts.push(`${g.cp}|${g.imageId}|${g.fullW}x${g.fullH}|${t}|${g.detail || 1}|${g.ascent}|${pic}`);
+        }
+        if (mouseData && mouseData.dlgTable) {
+            parts.push('mouse:' + (p.settings.mouseHideWarning !== false ? '1' : '0'));
+            for (const g of mouseData.dlgTable.all()) {
+                parts.push(`dlg|${g.cp}|${g.file}|${g.ascent}|${g.height}`);
+            }
+            const visualKey = (item) => {
+                const e = item.el;
+                const imgId = item.state === 'off' ? (e.offImage || e.image) : e.image;
+                return [
+                    e.type, e.x, e.y, e.w, e.h, item.faceOnly ? 1 : 0, item.state || '',
+                    imgId ? imageHash(p.images[imgId]) : '', e.detail || 1,
+                    e.type === 'text' ? [e.text, e.color, e.scale, e.shadow, e.align] : '',
+                    e.type === 'button' && !item.faceOnly ? [e.label, e.labelColor, e.labelScale, e.labelShadow] : '',
+                    e.type === 'input' ? [e.bgColor, e.borderColor] : '',
+                    e.type === 'control' ? [e.skin === 'pixel' ? e.controlKind + ':px' : e.controlKind, e.min, e.max, e.step, e.unit, e.showArrows, e.showValue, e.choices, e.onLabel, e.offLabel, e.accentColor, e.bgColor, e.textColor, e.borderColor, item.controlValue || ''] : '',
+                    e.type === 'item' ? e.item : '',
+                    e.type === 'custom_model' ? e.modelId : ''
+                ];
+            };
+            for (const [mid, mi] of mouseData.mouseMenus.entries()) {
+                for (const ly of mi.layers) {
+                    if (ly.kind === 'bg') parts.push(`mbg|${mid}|${JSON.stringify(ly.items.map(visualKey))}`);
+                    else {
+                        if (ly.on) parts.push(`mon|${mid}|${ly.id}|${JSON.stringify(ly.on.items.map(visualKey))}`);
+                        if (ly.off) parts.push(`moff|${mid}|${ly.id}|${JSON.stringify(ly.off.items.map(visualKey))}`);
+                        if (ly.extraSpecs && ly.extraSpecs.length) {
+                            parts.push(`mext|${mid}|${ly.id}|${JSON.stringify(ly.extraSpecs.map(s => s.items.map(visualKey)))}`);
+                        }
+                    }
+                }
+            }
         }
         return cyrb53(parts.join('\n'));
     }
@@ -2780,7 +4149,7 @@ ${creditText}`;
     }
 
     /** The Java pack's content (pictures as glyphs + fonts), without pack.mcmeta */
-    async function javaPackFiles(p, files) {
+    async function javaPackFiles(p, files, warnings) {
         const ns = p.namespace;
         const { glyphs, cursorSrc } = files;
         const out = [];
@@ -2835,6 +4204,44 @@ ${creditText}`;
             prov.push({ type: 'space', advances: adv });
             out.push({ path: `assets/${ns}/font/${MAP_FONT}.json`, text: JSON.stringify({ providers: prov }, null, 2) + '\n' });
         }
+        if (files.hasMouse && files.dlgTable) {
+            if (typeof document !== 'undefined' && document.fonts && document.fonts.ready) {
+                try { await document.fonts.ready; } catch (err) { /* ignore */ }
+            }
+            const drawn = new Set();
+            for (const mi of files.mouseMenus.values()) {
+                for (const ly of mi.layers) {
+                    const specs = ly.kind === 'bg' ? [ly] : [ly.on, ly.off].concat(ly.extraSpecs || []).filter(Boolean);
+                    for (const sp of specs) {
+                        const tiles = await drawMouseLayer(p, sp, warnings);
+                        tiles.forEach(t => {
+                            if (drawn.has(t.file)) return;
+                            drawn.add(t.file);
+                            out.push({ path: `assets/${ns}/textures/gui/${t.file}.png`, base64: t.base64 });
+                        });
+                    }
+                }
+            }
+            const dlgProviders = files.dlgTable.all().map(g => ({
+                type: 'bitmap',
+                file: `${ns}:gui/${g.file}.png`,
+                ascent: g.ascent,
+                height: g.height,
+                chars: [String.fromCodePoint(g.cp)]
+            }));
+            out.push({ path: `assets/${ns}/font/dlg.json`, text: JSON.stringify({ providers: dlgProviders }, null, 2) + '\n' });
+            out.push({ path: `assets/${ns}/textures/gui/dlg_mark.png`, base64: dlgMarkPng() });
+            out.push({ path: `assets/${ns}/font/dlg_sp.json`, text: dlgSpaceFontJson(ns) });
+            for (let s = 0; s <= 8; s++) {
+                out.push({ path: `assets/${ns}/font/dlg_t${s}.json`, text: dlgTextFontJson(s) });
+            }
+            if (p.settings.mouseHideWarning !== false) {
+                const blank = transparentPixelPng();
+                ['warning_button.png', 'warning_button_highlighted.png', 'warning_button_disabled.png'].forEach(f => {
+                    out.push({ path: `assets/minecraft/textures/gui/sprites/dialog/${f}`, base64: blank });
+                });
+            }
+        }
         return out;
     }
 
@@ -2866,7 +4273,7 @@ ${creditText}`;
 
         /* Java pack */
         const host = PACK_HOSTS[p.settings.packHost] || PACK_HOSTS.itemsadder;
-        const javaContent = await javaPackFiles(p, files);
+        const javaContent = await javaPackFiles(p, files, problems);
         const mcmeta = { path: 'pack.mcmeta', text: packMcmeta(`KaizerCore menus (${ns})`) };
         const javaPack = (host.mcmeta ? [mcmeta] : []).concat(javaContent);
         // the same pack as one standalone zip (Live Sync: served by the plugin or written into the host folder)
@@ -2974,6 +4381,34 @@ ${creditText}`;
             for (const t of mapTextures()) bedrockPack.push(t);
         }
         bedrockPack.push({ path: 'ui/server_form.json', text: uiOut.serverFormJson });
+        if (uiOut.hudScreenJson) {
+            bedrockPack.push({ path: 'ui/hud_screen.json', text: uiOut.hudScreenJson });
+            for (const bt of bhudTexturesFor(p)) bedrockPack.push(bt.text ? { path: bt.path, text: bt.text } : { path: bt.path, base64: bt.base64 });
+            // Bake one crisp 3x static background sheet per Real mouse page so Bedrock Dynamic HUD only
+            // needs ~10 live BossBars instead of 100+, cutting UI CPU load and matching Java 100%.
+            if (typeof document !== 'undefined') {
+                if (document.fonts && document.fonts.ready) {
+                    try { await document.fonts.ready; } catch (err) { /* ignore */ }
+                }
+                for (const m of p.menus) {
+                    if (!GS.Mouse || !GS.Mouse.isMouse(m)) continue;
+                    const plan = planBedrockHudSheet(p, m);
+                    if (!plan.items.length || !plan.sheetPath) continue;
+                    const mw = Math.max(1, M().int(m.width, 320)), mh = Math.max(1, M().int(m.height, 200));
+                    const sc = Math.max(2, Math.min(4, Math.floor(2048 / Math.max(mw, mh))));
+                    const cv = document.createElement('canvas');
+                    cv.width = mw * sc; cv.height = mh * sc;
+                    const g = cv.getContext('2d');
+                    if (g) {
+                        g.scale(sc, sc);
+                        for (const item of plan.items) {
+                            await drawMouseElement(g, p, item, null);
+                        }
+                        bedrockPack.push({ path: `${plan.sheetPath}.png`, base64: cv.toDataURL('image/png').split(',')[1] });
+                    }
+                }
+            }
+        }
         for (const uf of uiOut.files) bedrockPack.push({ path: uf.path, text: uf.text });
         // Bedrock stretches a picture smoothly to the GUI scale (2-4x), so one kept at its own size came out blurry.
         // It goes out bigger instead (up to 4x, at most 2048 px), with sharp pixels like the Studio canvas; pictures
@@ -2988,6 +4423,47 @@ ${creditText}`;
             bedrockPack.push({ path: `textures/${texDir}/${id}.png`, base64: await sharpPng(im.data, im.w, im.h, smoothIds.has(id)) });
         }
         for (const [key, st] of strips) bedrockPack.push({ path: `textures/${texDir}/${key}.png`, base64: await stripPng(st.ids.map(id => p.images[id].data), st.w, st.h) });
+        // Inline control state sprites + dropdown popup sprites (3x crisp vector PNGs, identical to Java)
+        if (GS.Controls && typeof document !== 'undefined') {
+            if (document.fonts && document.fonts.ready) {
+                try { await document.fonts.ready; } catch (err) { /* ignore */ }
+            }
+            const CTRL_SCALE = 3;
+            for (const m of p.menus) {
+                const mSlug = M().slug(m.id, 'm');
+                for (const e of (m.elements || [])) {
+                    if (e.hidden || e.type !== 'control') continue;
+                    const eSlug = M().slug(e.id, 'c');
+                    if (GS.Controls.preload) await GS.Controls.preload(e);
+                    const vals = GS.Controls.valuesOf(e);
+                    const ew = Math.max(1, M().int(e.w, 64)), eh = Math.max(1, M().int(e.h, 18));
+                    vals.forEach((val, si) => {
+                        const cv = document.createElement('canvas');
+                        cv.width = ew * CTRL_SCALE; cv.height = eh * CTRL_SCALE;
+                        const g = cv.getContext('2d');
+                        if (g) { g.scale(CTRL_SCALE, CTRL_SCALE); GS.Controls.drawControl(g, e, val, ew, eh); }
+                        bedrockPack.push({ path: `textures/${texDir}/ctrl_${mSlug}_${eSlug}_s${si}.png`, base64: cv.toDataURL('image/png').split(',')[1] });
+                    });
+                    if (e.controlKind === 'dropdown') {
+                        const lay = GS.Controls.popupLayoutOf(e, m);
+                        lay.items.forEach((it, si) => {
+                            const cv = document.createElement('canvas');
+                            cv.width = lay.w * CTRL_SCALE; cv.height = lay.h * CTRL_SCALE;
+                            const g = cv.getContext('2d');
+                            if (g) {
+                                g.scale(CTRL_SCALE, CTRL_SCALE);
+                                GS.Controls.drawDropdownPopupBg(g, e, lay);
+                                g.save();
+                                g.translate(0, si * lay.itemH);
+                                GS.Controls.drawDropdownPopupSel(g, e, it.value, lay.w, lay.itemH);
+                                g.restore();
+                            }
+                            bedrockPack.push({ path: `textures/${texDir}/ctrl_${mSlug}_${eSlug}_pop_s${si}.png`, base64: cv.toDataURL('image/png').split(',')[1] });
+                        });
+                    }
+                }
+            }
+        }
 
         const packPaths = new Set(bedrockPack.map(f => f.path));
         const bedrockReport = validateBedrockUi(uiOut, { ns, packPaths });
@@ -3088,19 +4564,27 @@ ${creditText}`;
         }));
 
         /* Bedrock: one pack, the routers merged (every set fills its own slot) */
-        const skip = new Set(['manifest.json', 'ui/_ui_defs.json', 'ui/server_form.json']);
+        const skip = new Set(['manifest.json', 'ui/_ui_defs.json', 'ui/server_form.json', 'ui/hud_screen.json']);
         const bedrockPack = [];
         const seenBr = new Set();
         let serverForm = null;
+        let hudScreen = null;
         const defs = [];
         for (const x of parts) {
             for (const f of x.bedrockPack) {
                 if (f.path === 'ui/server_form.json') {
                     const doc = JSON.parse(f.text);
                     if (!serverForm) serverForm = doc;
-                    else Object.keys(doc).forEach(k => {
-                        if (doc[k] && Array.isArray(doc[k].controls) && !(serverForm[k] && Array.isArray(serverForm[k].controls))) serverForm[k] = doc[k];
-                    });
+                    else {
+                        if (doc.third_party_server_screen) serverForm.third_party_server_screen = doc.third_party_server_screen;
+                        Object.keys(doc).forEach(k => {
+                            if (doc[k] && Array.isArray(doc[k].controls) && !(serverForm[k] && Array.isArray(serverForm[k].controls))) serverForm[k] = doc[k];
+                        });
+                    }
+                    continue;
+                }
+                if (f.path === 'ui/hud_screen.json') {
+                    if (!hudScreen) hudScreen = f.text;
                     continue;
                 }
                 if (f.path === 'ui/_ui_defs.json') {
@@ -3136,7 +4620,8 @@ ${creditText}`;
         const serverFormJson = JSON.stringify(serverForm, null, 2) + '\n';
         bedrockPack.push({ path: 'ui/_ui_defs.json', text: defsJson });
         bedrockPack.push({ path: 'ui/server_form.json', text: serverFormJson });
-        const uiFiles = bedrockPack.filter(f => f.path.startsWith('ui/') && f.path !== 'ui/_ui_defs.json' && f.path !== 'ui/server_form.json');
+        if (hudScreen) bedrockPack.push({ path: 'ui/hud_screen.json', text: hudScreen });
+        const uiFiles = bedrockPack.filter(f => f.path.startsWith('ui/') && f.path !== 'ui/_ui_defs.json' && f.path !== 'ui/server_form.json' && f.path !== 'ui/hud_screen.json');
         const bedrockReport = validateBedrockUi({ defsJson, serverFormJson, files: uiFiles }, { ns: nss[0], packPaths: new Set(bedrockPack.map(f => f.path)) });
         if (bedrockReport.errors.length) {
             const err = new Error('Bedrock server_form validation failed:\n' + bedrockReport.errors.map(e => '• ' + e.msg).join('\n'));
@@ -3169,5 +4654,5 @@ delete that file from the Geyser packs folder — this pack replaces it.
         };
     }
 
-    GS.Export = { PACK_HOSTS, GUI_FORM_SLOTS, formSlotOf, guiFormBranch, bundleProblems, buildBundle, buildLive, buildLivePack, bedrockScale, BEDROCK_MAX_W, BEDROCK_MAX_H, build, bedrockMarker, slotMarker, bedrockSlots, hexToRgb, defaultCursorPng, menuYaml, bedrockUiFiles, serverFormJson, sharedFormRouter, validateBedrockUi, inspectBedrockUi, bedrockMotion, mapTextures };
+    GS.Export = { PACK_HOSTS, BEDROCK_TOOLTIP_STYLES, GUI_FORM_SLOTS, formSlotOf, guiFormBranch, bundleProblems, buildBundle, buildLive, buildLivePack, bedrockScale, BEDROCK_MAX_W, BEDROCK_MAX_H, build, bedrockMarker, slotMarker, bedrockSlots, hexToRgb, defaultCursorPng, menuYaml, bedrockUiFiles, serverFormJson, sharedFormRouter, validateBedrockUi, inspectBedrockUi, bedrockMotion, mapTextures, DlgTable, dlgTileGrid, mouseLayers, dlgSpaceFontJson, dlgTextFontJson, pluginFiles };
 })();

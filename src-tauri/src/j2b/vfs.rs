@@ -216,7 +216,8 @@ pub fn is_skipped_model_ref(model_ref: &str) -> bool {
     low_p.contains("player_model")
         || low_p.starts_with("entity/")
         || low_p.contains("destroy_stage_")
-        || (ns == "_iainternal" && (low_p.contains("gui") || low_p.contains("icon_blank")))
+        || (ns == "_iainternal"
+            && (low_p.contains("gui") || low_p.contains("icon_blank") || low_p.contains("humanoid_equipment")))
 }
 
 impl PackVfs {

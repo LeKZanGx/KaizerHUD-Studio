@@ -37,6 +37,13 @@ final class BedrockHexConverter {
 
     record ConvertResult(Component component, boolean changed) {}
 
+    /** Bedrock native DebugText (TEXT_DISPLAY hologram) truncates any single line past 128 UTF-8 bytes; keep 4B safety margin. */
+    private static final int MAX_DEBUG_TEXT_LINE_BYTES = 124;
+
+    private static final double[] GLYPH_PENALTIES = {0.0008, 0.0025, 0.008, 0.025, 0.08, 0.30, 1.0e6};
+    private static final double[] GLYPH_NOBOLD_PENALTIES = {0.0025, 0.015, 0.08, 1.0e6};
+    private static final double[] PLAIN_PENALTIES = {0.0, 0.002, 0.01, 0.05, 0.25, 1.0e6};
+
     ConvertResult convert(Component root) {
         if (root == null) return new ConvertResult(null, false);
         // Fast flat run-coalesced path for pure text trees (Holograms, TextDisplays, Scoreboards,
@@ -50,6 +57,189 @@ final class BedrockHexConverter {
             return new ConvertResult(Component.text(out.toString()), true);
         }
         return walk(root, Style.empty());
+    }
+
+    /**
+     * Converts a {@code TEXT_DISPLAY} hologram Component while strictly respecting Bedrock's native
+     * 128-byte per-line {@code DebugText} limit so long gradient/bold lines never get truncated.
+     */
+    ConvertResult convertForDebugText(Component root) {
+        if (root == null) return new ConvertResult(null, false);
+        if (!canFlatten(root) || !containsHexInTree(root, Style.empty())) {
+            return walk(root, Style.empty());
+        }
+        List<List<FlatAtom>> lines = new ArrayList<>();
+        lines.add(new ArrayList<>());
+        collectAtoms(root, Style.empty(), lines);
+
+        StringBuilder out = new StringBuilder(128);
+        FlatState state = new FlatState();
+        BedrockHexEngine.Mode mode = engine.getMode();
+        boolean glyphsAllowed = (mode == BedrockHexEngine.Mode.HYBRID_GLYPH);
+
+        for (int li = 0; li < lines.size(); li++) {
+            if (li > 0) out.append('\n');
+            List<FlatAtom> line = lines.get(li);
+
+            // Stage 0: full quality (69 base colors × 26 tints + bold)
+            FlatState trialState = state.copy();
+            String bestLine = encodeLine(line, trialState, glyphsAllowed, true, 0.0);
+            FlatState bestEndState = trialState;
+            int bestBytes = utf8Length(bestLine);
+
+            // Stage 1: tint-sticky glyphs (keeps full 69-color OKLab + bold while eliminating ping-pong tint switches)
+            if (bestBytes > MAX_DEBUG_TEXT_LINE_BYTES && glyphsAllowed) {
+                for (double pen : GLYPH_PENALTIES) {
+                    FlatState s = state.copy();
+                    String cand = encodeLine(line, s, true, true, pen);
+                    int b = utf8Length(cand);
+                    if (b < bestBytes) { bestLine = cand; bestEndState = s; bestBytes = b; }
+                    if (bestBytes <= MAX_DEBUG_TEXT_LINE_BYTES) break;
+                }
+            }
+            // Stage 2: drop §l re-emission on ultra-dense glyph lines while keeping 69-color OKLab glyphs
+            if (bestBytes > MAX_DEBUG_TEXT_LINE_BYTES && glyphsAllowed) {
+                for (double pen : GLYPH_NOBOLD_PENALTIES) {
+                    FlatState s = state.copy();
+                    String cand = encodeLine(line, s, true, false, pen);
+                    int b = utf8Length(cand);
+                    if (b < bestBytes) { bestLine = cand; bestEndState = s; bestBytes = b; }
+                    if (bestBytes <= MAX_DEBUG_TEXT_LINE_BYTES) break;
+                }
+            }
+            // Stage 3: 1-byte plain chars + 26 Bedrock tints (for 42+ char lines where 3-byte glyphs physically cannot fit)
+            if (bestBytes > MAX_DEBUG_TEXT_LINE_BYTES) {
+                for (double pen : PLAIN_PENALTIES) {
+                    FlatState s = state.copy();
+                    String cand = encodeLine(line, s, false, true, pen);
+                    int b = utf8Length(cand);
+                    if (b < bestBytes) { bestLine = cand; bestEndState = s; bestBytes = b; }
+                    if (bestBytes <= MAX_DEBUG_TEXT_LINE_BYTES) break;
+                }
+            }
+            // Stage 4: plain chars without bold + max sticky
+            if (bestBytes > MAX_DEBUG_TEXT_LINE_BYTES) {
+                FlatState s = state.copy();
+                String cand = encodeLine(line, s, false, false, 1.0e6);
+                int b = utf8Length(cand);
+                if (b < bestBytes) { bestLine = cand; bestEndState = s; bestBytes = b; }
+            }
+
+            out.append(bestLine);
+            state = bestEndState;
+        }
+        return new ConvertResult(Component.text(out.toString()), true);
+    }
+
+    private record FlatAtom(char ch, int rgb, char named, boolean bold, boolean italic, boolean obf) {}
+
+    private void collectAtoms(Component comp, Style inheritedStyle, List<List<FlatAtom>> lines) {
+        Style effective = comp.style().merge(inheritedStyle, Style.Merge.Strategy.IF_ABSENT_ON_TARGET);
+        if (comp instanceof TextComponent tc) {
+            String content = tc.content();
+            if (!content.isEmpty()) {
+                TextColor tcColor = effective.color();
+                int activeRgb = (tcColor != null && !(tcColor instanceof NamedTextColor)) ? tcColor.value() : -1;
+                char activeNamed = (tcColor instanceof NamedTextColor n) ? legacyCodeForNamed(n) : 0;
+                boolean curBold = effective.decoration(TextDecoration.BOLD) == TextDecoration.State.TRUE;
+                boolean curItalic = effective.decoration(TextDecoration.ITALIC) == TextDecoration.State.TRUE;
+                boolean curObf = effective.decoration(TextDecoration.OBFUSCATED) == TextDecoration.State.TRUE;
+
+                int len = content.length();
+                int i = 0;
+                while (i < len) {
+                    char c = content.charAt(i);
+                    if (parseLegacySectionHex && c == '§' && i + 13 < len
+                            && (content.charAt(i + 1) == 'x' || content.charAt(i + 1) == 'X')) {
+                        int parsed = parseSpigotHex(content, i, '§');
+                        if (parsed >= 0) { activeRgb = parsed; activeNamed = 0; i += 14; continue; }
+                    }
+                    if (parseAmpersandHex && c == '&' && i + 13 < len
+                            && (content.charAt(i + 1) == 'x' || content.charAt(i + 1) == 'X')) {
+                        int parsed = parseSpigotHex(content, i, '&');
+                        if (parsed >= 0) { activeRgb = parsed; activeNamed = 0; i += 14; continue; }
+                    }
+                    if (parseAmpersandHex && c == '&' && i + 7 < len && content.charAt(i + 1) == '#') {
+                        int parsed = parseSixHex(content, i + 2);
+                        if (parsed >= 0) { activeRgb = parsed; activeNamed = 0; i += 8; continue; }
+                    }
+                    if ((c == '§' || (parseAmpersandHex && c == '&')) && i + 1 < len) {
+                        char code = Character.toLowerCase(content.charAt(i + 1));
+                        if (isStandardLegacyColorOrReset(code)) {
+                            activeRgb = -1;
+                            activeNamed = (code == 'r') ? 'f' : code;
+                            if (code == 'r') { curBold = false; curItalic = false; curObf = false; }
+                            i += 2;
+                            continue;
+                        } else if (code == 'l') { curBold = true; i += 2; continue; }
+                        else if (code == 'o') { curItalic = true; i += 2; continue; }
+                        else if (code == 'k') { curObf = true; i += 2; continue; }
+                        else if (code == 'n' || code == 'm') { i += 2; continue; }
+                    }
+                    if (c == '\n') {
+                        lines.add(new ArrayList<>());
+                        i++;
+                        continue;
+                    }
+                    lines.get(lines.size() - 1).add(new FlatAtom(c, activeRgb, activeNamed, curBold, curItalic, curObf));
+                    i++;
+                }
+            }
+        }
+        for (Component child : comp.children()) {
+            collectAtoms(child, effective, lines);
+        }
+    }
+
+    private String encodeLine(List<FlatAtom> atoms, FlatState state, boolean useGlyphs, boolean allowBold, double switchPenalty) {
+        StringBuilder sb = new StringBuilder(atoms.size() * 4);
+        boolean firstRgbOfLine = true;
+        for (FlatAtom a : atoms) {
+            char c = a.ch();
+            boolean wantBold = allowBold && a.bold();
+            if (c == ' ' || c == '\u00A0') {
+                if (state.bold != wantBold || state.italic != a.italic() || state.obf != a.obf()) {
+                    state.transition(sb, state.color != 0 ? state.color : a.named(), wantBold, a.italic(), a.obf());
+                }
+                sb.append(c);
+                continue;
+            }
+            if (a.rgb() < 0 || BedrockHexEngine.isPrivateUseChar(c)) {
+                state.transition(sb, a.named(), wantBold, a.italic(), a.obf());
+                sb.append(c);
+                continue;
+            }
+            char stickyTint = firstRgbOfLine ? 0 : state.color;
+            firstRgbOfLine = false;
+            char tintCode;
+            char outChar;
+            if (useGlyphs && engine.isMappable(c)) {
+                BedrockHexEngine.MatchResult match = engine.matchGlyphForCharSticky(a.rgb(), c, stickyTint, switchPenalty);
+                tintCode = match.tint().code();
+                outChar = engine.toColoredGlyphChar(c, match.baseIndex());
+            } else {
+                BedrockHexEngine.MatchResult match = engine.matchPlainSticky(a.rgb(), stickyTint, switchPenalty);
+                tintCode = match.tint().code();
+                outChar = c;
+            }
+            state.transition(sb, tintCode, wantBold, a.italic(), a.obf());
+            sb.append(outChar);
+        }
+        return sb.toString();
+    }
+
+    private static int utf8Length(CharSequence s) {
+        int bytes = 0;
+        for (int i = 0, n = s.length(); i < n; i++) {
+            char c = s.charAt(i);
+            if (c < 0x80) bytes += 1;
+            else if (c < 0x800) bytes += 2;
+            else if (Character.isHighSurrogate(c) && i + 1 < n && Character.isLowSurrogate(s.charAt(i + 1))) {
+                bytes += 4;
+                i++;
+            } else bytes += 3;
+        }
+        return bytes;
     }
 
     private boolean canFlatten(Component comp) {
@@ -91,6 +281,15 @@ final class BedrockHexConverter {
             bold = false;
             italic = false;
             obf = false;
+        }
+
+        FlatState copy() {
+            FlatState c = new FlatState();
+            c.color = this.color;
+            c.bold = this.bold;
+            c.italic = this.italic;
+            c.obf = this.obf;
+            return c;
         }
 
         void transition(StringBuilder out, char targetColor, boolean wantBold, boolean wantItalic, boolean wantObf) {

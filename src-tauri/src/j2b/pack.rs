@@ -97,7 +97,7 @@ pub fn shorten_pack_paths(entries: &mut IndexMap<String, Vec<u8>>) {
         if new_key.ends_with(".json") {
             if let Ok(mut val) = serde_json::from_slice::<Value>(&bytes) {
                 rewrite_json_strings(&mut val, &tex_ref_map);
-                if let Ok(serialized) = serde_json::to_vec_pretty(&val) {
+                if let Ok(serialized) = serde_json::to_vec(&val) {
                     bytes = serialized;
                 }
             }
@@ -209,7 +209,7 @@ fn smart_merge_bedrock_file(name: &str, primary: &[u8], incoming: &[u8]) -> Opti
             for (k, v) in i_td {
                 p_td.entry(k.clone()).or_insert_with(|| v.clone());
             }
-            return serde_json::to_vec_pretty(&p_val).ok();
+            return serde_json::to_vec(&p_val).ok();
         }
         return None;
     }
@@ -235,7 +235,7 @@ fn smart_merge_bedrock_file(name: &str, primary: &[u8], incoming: &[u8]) -> Opti
                     p_arr.push(item.clone());
                 }
             }
-            return serde_json::to_vec_pretty(&p_val).ok();
+            return serde_json::to_vec(&p_val).ok();
         }
         return None;
     }
@@ -258,7 +258,7 @@ fn smart_merge_bedrock_file(name: &str, primary: &[u8], incoming: &[u8]) -> Opti
                     }
                 }
             }
-            return serde_json::to_vec_pretty(&p_val).ok();
+            return serde_json::to_vec(&p_val).ok();
         }
         return None;
     }
@@ -273,7 +273,7 @@ fn smart_merge_bedrock_file(name: &str, primary: &[u8], incoming: &[u8]) -> Opti
             for (k, v) in i_sd {
                 p_sd.entry(k.clone()).or_insert_with(|| v.clone());
             }
-            return serde_json::to_vec_pretty(&p_val).ok();
+            return serde_json::to_vec(&p_val).ok();
         }
         return None;
     }
@@ -288,7 +288,7 @@ fn smart_merge_bedrock_file(name: &str, primary: &[u8], incoming: &[u8]) -> Opti
                 }
                 p_obj.entry(k.clone()).or_insert_with(|| v.clone());
             }
-            return serde_json::to_vec_pretty(&p_val).ok();
+            return serde_json::to_vec(&p_val).ok();
         }
         return None;
     }
@@ -308,7 +308,7 @@ fn smart_merge_bedrock_file(name: &str, primary: &[u8], incoming: &[u8]) -> Opti
                     }
                 }
             }
-            return serde_json::to_vec_pretty(&p_val).ok();
+            return serde_json::to_vec(&p_val).ok();
         }
         return None;
     }
@@ -358,7 +358,7 @@ pub fn merge_bedrock_packs_to_file(
     let mut entries: IndexMap<String, Vec<u8>> = IndexMap::new();
     entries.insert(
         "manifest.json".into(),
-        serde_json::to_vec_pretty(&build_manifest(pack_name, namespace))
+        serde_json::to_vec(&build_manifest(pack_name, namespace))
             .map_err(|e| e.to_string())?,
     );
 
@@ -374,7 +374,7 @@ pub fn merge_bedrock_packs_to_file(
         let (cj, _) = crate::j2b::chest_gui::build_chest_screen_json(&[]);
         entries.insert(
             "ui/chest_screen.json".into(),
-            serde_json::to_vec_pretty(&cj).map_err(|e| e.to_string())?,
+            serde_json::to_vec(&cj).map_err(|e| e.to_string())?,
         );
     }
     inject_kaizer_display_entity_assets(&mut entries);
@@ -426,7 +426,7 @@ pub fn inject_kaizer_display_entity_assets(entries: &mut IndexMap<String, Vec<u8
             ]
         }]
     });
-    if let Ok(b) = serde_json::to_vec_pretty(&geo) {
+    if let Ok(b) = serde_json::to_vec(&geo) {
         entries
             .insert("models/entity/kaizer_item_display.geo.json".into(), b);
     }
@@ -502,7 +502,7 @@ pub fn inject_kaizer_display_entity_assets(entries: &mut IndexMap<String, Vec<u8
             }
         }
     });
-    if let Ok(b) = serde_json::to_vec_pretty(&anim) {
+    if let Ok(b) = serde_json::to_vec(&anim) {
         entries
             .insert("animations/kaizer_item_display.animation.json".into(), b);
     }
@@ -517,7 +517,7 @@ pub fn inject_kaizer_display_entity_assets(entries: &mut IndexMap<String, Vec<u8
             }
         }
     });
-    if let Ok(b) = serde_json::to_vec_pretty(&rc) {
+    if let Ok(b) = serde_json::to_vec(&rc) {
         entries
             .entry("render_controllers/kaizer_item_display.render_controllers.json".into())
             .or_insert(b);
@@ -542,7 +542,7 @@ pub fn inject_kaizer_display_entity_assets(entries: &mut IndexMap<String, Vec<u8
             }
         }
     });
-    if let Ok(b) = serde_json::to_vec_pretty(&entity_def) {
+    if let Ok(b) = serde_json::to_vec(&entity_def) {
         entries
             .entry("entity/kaizer_item_display.entity.json".into())
             .or_insert(b);
@@ -585,21 +585,105 @@ pub fn inject_kaizer_display_entity_assets(entries: &mut IndexMap<String, Vec<u8
             }
         }
     });
-    if let Ok(b) = serde_json::to_vec_pretty(&shulker_rc) {
+    if let Ok(b) = serde_json::to_vec(&shulker_rc) {
         entries
             .entry("render_controllers/shulker.render_controllers.json".into())
             .or_insert(b);
     }
 }
 
-/// Package Bedrock RP entries into a `.mcpack` byte buffer (deflated).
+/// Content-hash deduplicates `textures/zicons/*.png` and `textures/zitems/*.png` inside a Bedrock RP:
+/// merges identical PNG bytes into one shared file, rewrites `textures/item_texture.json`,
+/// `kaizer_elytras.json`, and `ui/ui_common.json`, and drops unreferenced duplicate `.png` entries.
+pub fn deduplicate_icon_textures(rp_entries: &mut IndexMap<String, Vec<u8>>) {
+    let Some(item_tex_bytes) = rp_entries.get("textures/item_texture.json").cloned() else {
+        return;
+    };
+    let Ok(mut item_tex_val) = serde_json::from_slice::<Value>(&item_tex_bytes) else {
+        return;
+    };
+
+    let mut by_png: HashMap<Vec<u8>, String> = HashMap::new();
+    let mut remap: HashMap<String, String> = HashMap::new();
+
+    if let Some(td) = item_tex_val.get("texture_data").and_then(|v| v.as_object()) {
+        for (_k, v) in td {
+            let Some(tpath) = v.get("textures").and_then(|s| s.as_str()) else {
+                continue;
+            };
+            if !tpath.starts_with("textures/zicons/") && !tpath.starts_with("textures/zitems/") {
+                continue;
+            }
+            let png_key = format!("{}.png", tpath);
+            let Some(bytes) = rp_entries.get(&png_key) else {
+                continue;
+            };
+            if let Some(existing) = by_png.get(bytes) {
+                if existing != tpath {
+                    remap.insert(tpath.to_string(), existing.clone());
+                }
+            } else {
+                by_png.insert(bytes.clone(), tpath.to_string());
+            }
+        }
+    }
+
+    if remap.is_empty() {
+        return;
+    }
+
+    if let Some(td) = item_tex_val.get_mut("texture_data").and_then(|v| v.as_object_mut()) {
+        for (_k, v) in td.iter_mut() {
+            if let Some(tpath) = v.get("textures").and_then(|s| s.as_str()).map(|s| s.to_string()) {
+                if let Some(canon) = remap.get(&tpath) {
+                    if let Some(obj) = v.as_object_mut() {
+                        obj.insert("textures".into(), Value::String(canon.clone()));
+                    }
+                }
+            }
+        }
+    }
+    if let Ok(b) = serde_json::to_vec(&item_tex_val) {
+        rp_entries.insert("textures/item_texture.json".into(), b);
+    }
+
+    for extra_json in ["kaizer_elytras.json", "ui/ui_common.json"] {
+        if let Some(raw) = rp_entries.get(extra_json).cloned() {
+            if let Ok(mut val) = serde_json::from_slice::<Value>(&raw) {
+                rewrite_json_strings(&mut val, &remap);
+                if let Ok(b) = serde_json::to_vec(&val) {
+                    rp_entries.insert(extra_json.into(), b);
+                }
+            }
+        }
+    }
+
+    let kept_targets: std::collections::HashSet<&String> = by_png.values().collect();
+    for old_path in remap.keys() {
+        if !kept_targets.contains(old_path) {
+            rp_entries.shift_remove(&format!("{}.png", old_path));
+        }
+    }
+}
+
+fn is_precompressed_asset(name: &str) -> bool {
+    let lo = name.to_ascii_lowercase();
+    lo.ends_with(".png")
+        || lo.ends_with(".ogg")
+        || lo.ends_with(".jpg")
+        || lo.ends_with(".jpeg")
+        || lo.ends_with(".fsb")
+}
+
+/// Package Bedrock RP entries into a `.mcpack` byte buffer (compressed JSON/lang, STORED binary PNG/OGG).
 pub fn zip_entries(entries: &IndexMap<String, Vec<u8>>, deflate: bool) -> Result<Vec<u8>, String> {
     let now = chrono::Local::now();
-    let mut opts = SimpleFileOptions::default().compression_method(if deflate {
+    let mut deflated_opts = SimpleFileOptions::default().compression_method(if deflate {
         zip::CompressionMethod::Deflated
     } else {
         zip::CompressionMethod::Stored
     });
+    let mut stored_opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     if let Ok(dt) = zip::DateTime::from_date_and_time(
         now.year().clamp(1980, 2107) as u16,
         now.month() as u8,
@@ -608,11 +692,17 @@ pub fn zip_entries(entries: &IndexMap<String, Vec<u8>>, deflate: bool) -> Result
         now.minute() as u8,
         now.second() as u8,
     ) {
-        opts = opts.last_modified_time(dt);
+        deflated_opts = deflated_opts.last_modified_time(dt);
+        stored_opts = stored_opts.last_modified_time(dt);
     }
 
     let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (name, bytes) in entries {
+        let opts = if !deflate || is_precompressed_asset(name) {
+            stored_opts
+        } else {
+            deflated_opts
+        };
         writer
             .start_file(name.as_str(), opts)
             .map_err(|e| e.to_string())?;
@@ -736,4 +826,51 @@ pub fn build_server_bundle_zip(
     bundle.insert("README_J2B.txt".into(), readme.into_bytes());
 
     zip_entries(&bundle, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zip::ZipArchive;
+
+    #[test]
+    fn deduplicates_identical_icon_pngs_and_stores_binaries_in_zip() {
+        let mut rp: IndexMap<String, Vec<u8>> = IndexMap::new();
+        let img = image::RgbaImage::from_pixel(16, 16, image::Rgba([255, 0, 80, 255]));
+        let png = crate::j2b::atlas::encode_rgba_png(&img).unwrap();
+        rp.insert("textures/zicons/kz_a.png".into(), png.clone());
+        rp.insert("textures/zicons/kz_b.png".into(), png);
+        rp.insert(
+            "textures/item_texture.json".into(),
+            serde_json::to_vec(&json!({
+                "texture_name": "atlas.items",
+                "texture_data": {
+                    "kz_a": { "textures": "textures/zicons/kz_a" },
+                    "kz_b": { "textures": "textures/zicons/kz_b" }
+                }
+            }))
+            .unwrap(),
+        );
+        rp.insert(
+            "manifest.json".into(),
+            serde_json::to_vec(&json!({"format_version": 2})).unwrap(),
+        );
+
+        deduplicate_icon_textures(&mut rp);
+        let zicon_cnt = rp.keys().filter(|k| k.starts_with("textures/zicons/")).count();
+        assert_eq!(zicon_cnt, 1, "Identical icon PNGs should collapse to 1 file");
+
+        let itex: Value = serde_json::from_slice(&rp["textures/item_texture.json"]).unwrap();
+        let ta = itex["texture_data"]["kz_a"]["textures"].as_str().unwrap();
+        let tb = itex["texture_data"]["kz_b"]["textures"].as_str().unwrap();
+        assert_eq!(ta, tb);
+
+        let zipped = zip_entries(&rp, true).unwrap();
+        let mut arc = ZipArchive::new(Cursor::new(zipped)).unwrap();
+        assert_eq!(arc.by_name("manifest.json").unwrap().compression(), zip::CompressionMethod::Deflated);
+        assert_eq!(
+            arc.by_name(&format!("{}.png", ta)).unwrap().compression(),
+            zip::CompressionMethod::Stored
+        );
+    }
 }

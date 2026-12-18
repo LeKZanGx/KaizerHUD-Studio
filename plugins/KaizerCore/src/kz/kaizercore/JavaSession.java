@@ -686,13 +686,13 @@ final class JavaSession {
         }
     }
 
-    private static boolean hasPlaceholders(MenuDef m) {
+    private boolean hasPlaceholders(MenuDef m) {
         for (MenuDef.Element e : m.elements) {
             if (e.type == MenuDef.Type.TEXT && (e.text.indexOf('%') >= 0 || e.text.indexOf('{') >= 0)) return true;
             if (e.type == MenuDef.Type.BUTTON && (e.label.indexOf('%') >= 0 || e.label.indexOf('{') >= 0)) return true;
             if (e.type == MenuDef.Type.INPUT) return true;
             if (e.isPlayer() && e.player.indexOf('%') >= 0 && !isViewer(e)) return true;
-            if (e.type == MenuDef.Type.ITEM && Items.dynamic(e.item)) return true;
+            if (e.type == MenuDef.Type.ITEM && Items.dynamic(plugin, e.item)) return true;
             if (!e.visibility.isEmpty() || !e.togglePapi.isEmpty()) return true;
             if (e.type == MenuDef.Type.PLAYER_MODEL && e.outfit) return true;
             if (e.type == MenuDef.Type.MAP) return true;   // the map follows the player
@@ -741,7 +741,7 @@ final class JavaSession {
                     models.get(e.id).refreshOutfit(player);
                 } else if (e.type == MenuDef.Type.ITEM && items.containsKey(e.id)) {
                     ItemStack dyn = plugin.dynamicItem(player, e.id);
-                    if (dyn != null || Items.dynamic(e.item)) {
+                    if (dyn != null || Items.dynamic(plugin, e.item)) {
                         DisplayHandle d = items.get(e.id);
                         if (d.isValid()) d.setItemStack(dyn != null ? dyn : Items.resolve(plugin, player, e.item, e.glint));
                     }

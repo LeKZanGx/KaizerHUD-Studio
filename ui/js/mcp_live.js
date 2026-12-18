@@ -164,7 +164,7 @@
             </div>
           </div>
           <div>
-            <div class="kz-upd-label" style="margin-bottom:6px">Client Configuration (<code>mcp_config.json</code> / Claude Desktop / Cursor):</div>
+            <div class="kz-upd-label" style="margin-bottom:6px">Client Configuration (Claude Desktop / Claude Code / Antigravity <code>mcp_config.json</code> / Gemini CLI <code>settings.json</code>):</div>
             <pre class="kz-mcp-pre" id="kz-mcp-snippet">${escHtml(snippet)}</pre>
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap">
               <span class="kz-upd-msg muted" style="margin:0">Bundled automatically on this PC. Requires Node.js 18+ in PATH.</span>
@@ -953,6 +953,30 @@
     // ── Creative Art: WebView SVG Rasterizer ──
     if (method === 'art.render_svg') {
       return await renderSvgToPng(params);
+    }
+
+    // ── Pixel Studio window (pixelstudio.js): MCP pixel_studio ──
+    if (method === 'pixel.read') {
+      return { pages: window.KzPixelStudio && KzPixelStudio.isOpen() ? KzPixelStudio.snapshot() : [] };
+    }
+    if (method === 'pixel.open') {
+      if (!window.KzPixelStudio) throw new Error('Pixel Studio is not loaded in this window');
+      if (KzPixelStudio.isOpen()) throw new Error('Pixel Studio is already open in the app: ask the user to save or close it first');
+      const pages = (params.pages || []).map((p) => ({
+        name: p.name, image: p.data, frames: Array.isArray(p.frames) && p.frames.length > 1 ? p.frames : null, fps: p.fps, doc: p.doc, target: false,
+      }));
+      if (!pages.length) throw new Error('No pictures to open');
+      await KzPixelStudio.open({
+        title: params.title || 'Pixel Studio · from AI',
+        saveLabel: isGui ? 'Add to menu' : 'Add to HUD',
+        pages,
+        onSave: (r) => {
+          if (isGui) [r].concat(r.extra || []).forEach((x, n) => GS.Editor.addPixelElement(x, n));
+          else if (window.HudPixel) HudPixel.addResults(r);
+        },
+      });
+      notify(`Opened ${pages.length} picture${pages.length > 1 ? 's' : ''} in Pixel Studio`);
+      return { opened: pages.length, workspace: WORKSPACE };
     }
 
     // ── Live HUD Studio ──
